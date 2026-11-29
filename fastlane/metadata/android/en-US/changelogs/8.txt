@@ -1,0 +1,2 @@
+• Markdown: the Edit/View buttons stay put, and lists, tables and images now render properly.
+• PDF: the three-dot menu no longer disappears by itself, and the reader has Single Page, Two Pages and Continuous Scroll layouts.

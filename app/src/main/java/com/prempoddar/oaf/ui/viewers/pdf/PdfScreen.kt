@@ -25,9 +25,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +59,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
@@ -82,10 +86,10 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Save
@@ -253,6 +257,8 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
 
     val list = rememberLazyListState()
     val hScroll = rememberScrollState()
+    // Two pages side by side is a spread; each list entry is one spread, or one page.
+    val per = if (state.layout == PdfLayout.TWO) 2 else 1
     var zoom by remember { mutableFloatStateOf(1f) }
     var renderZoom by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(zoom) { delay(220); renderZoom = zoom }
@@ -295,7 +301,19 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     val signatureFile = remember { File(context.filesDir, "signature.png") }
     val savedSignature = remember(padOpen) { if (signatureFile.exists()) BitmapFactory.decodeFile(signatureFile.path) else null }
 
-    fun scrollTo(page: Int) = scope.launch { list.animateScrollToItem(page.coerceIn(0, (state.pages.size - 1).coerceAtLeast(0))) }
+    fun scrollTo(page: Int) = scope.launch {
+        val last = (state.pages.size - 1).coerceAtLeast(0)
+        val at = page.coerceIn(0, last)
+        list.animateScrollToItem(if (state.layout == PdfLayout.SCROLL) at else at / per)
+    }
+
+    // Changing how pages sit keeps the page you were reading: both layouts index the same list,
+    // so a list index of p is page p * per, and the new layout wants page p / newPer.
+    fun setLayout(next: PdfLayout) {
+        val at = list.firstVisibleItemIndex * per
+        state.layout = next
+        scope.launch { list.scrollToItem(at / (if (next == PdfLayout.TWO) 2 else 1)) }
+    }
 
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
@@ -454,11 +472,13 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     }
 
     val firstVisible by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex } }
+    val shown = firstVisible * per
     val restricted = perms != com.prempoddar.oaf.pdf.PdfPermissions.ALL
     ViewerScaffold(
         title = (if (dirty) "• " else "") + source.name,
-        subtitle = if (state.pages.isEmpty()) "PDF" else "Page ${firstVisible + 1} of ${state.pages.size}" + if (restricted && !perms.modify) " · restricted" else "",
-        chrome = chrome, autoHide = state.mode == PdfMode.READ && !searching && state.selection == null,
+        subtitle = if (state.pages.isEmpty()) "PDF" else "Page ${(shown + 1).coerceAtMost(state.pages.size)} of ${state.pages.size}" + if (restricted && !perms.modify) " · restricted" else "",
+        chrome = chrome, autoHide = state.mode == PdfMode.READ && !searching && state.selection == null &&
+            !menu && !outlineOpen && !goTo && !watermarking && pending == null && !padOpen && !saving,
         onBack = { if (dirty) confirmLeave = true else onBack() },
         actions = {
             if (state.canUndo) IconButton(onClick = tap { state.undo() }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
@@ -546,6 +566,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
                     ModeTools(state, perms, paper, pagesSelected,
                         onPickPicture = { pickPicture.launch("image/*") },
                         onSign = { signing = null; padOpen = true },
+                        onLayout = ::setLayout,
                         onPages = { action ->
                             val sel = pagesSelected.sorted()
                             when (action) {
@@ -662,6 +683,24 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     }
 }
 
+/** Reading layouts: the long column, one page at a time, or two facing pages. */
+@Composable
+private fun LayoutSwitch(layout: PdfLayout, onPick: (PdfLayout) -> Unit) {
+    val paper = LocalPaper.current
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(
+            PdfLayout.SCROLL to ("Scroll" to Icons.Rounded.ViewAgenda),
+            PdfLayout.SINGLE to ("One" to Icons.AutoMirrored.Rounded.MenuBook),
+            PdfLayout.TWO to ("Two" to Icons.Rounded.ViewColumn),
+        ).forEach { (l, spec) ->
+            val (label, icon) = spec
+            IconButton(onClick = tap { onPick(l) }) {
+                Icon(icon, label, tint = if (layout == l) paper.accent else paper.muted)
+            }
+        }
+    }
+}
+
 /** The pages in a column, pinch to zoom; when zoomed in the column scrolls sideways too. */
 @Composable
 private fun PageList(
@@ -671,13 +710,24 @@ private fun PageList(
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(if (paper.dark) Color(0xFF0E0E0E) else Color(0xFFECE8E1))) {
         val viewW = maxWidth
+        val viewH = maxHeight
         val margin = 12.dp
+        val lay = state.layout
+        val paged = lay != PdfLayout.SCROLL
+        val perRow = if (lay == PdfLayout.TWO) 2 else 1
+        // A paged layout shows whole pages, one screenful each; the column just runs on.
+        // The tools sit below the page, so the page keeps clear of them.
+        val below = 104.dp
+        val availH = viewH - top - below
+        val rows = if (paged) (state.pages.size + perRow - 1) / perRow else state.pages.size
         val zoomNow = remember { mutableFloatStateOf(zoom) }
         zoomNow.floatValue = zoom
         val pagePx = with(density) { ((viewW - margin * 2) * renderZoom).roundToPx() }.coerceAtMost(3200)
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(lay) {
+                    // Pinch belongs to the column, where it means more of the page at once.
+                    if (lay != PdfLayout.SCROLL) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         // A pinch only zooms: the page doesn't drift with the fingers, and lifting one
@@ -695,26 +745,46 @@ private fun PageList(
                                 zoomNow.floatValue = new
                                 // Keep what's under the fingers there.
                                 hScroll.dispatchRawDelta((hScroll.value + c.x) * k - c.x - hScroll.value)
-                                val above = (0 until list.firstVisibleItemIndex).sumOf { i ->
-                                    val p = state.pages[i]
-                                    ((viewW.toPx() * old - margin.toPx() * 2) * p.height / p.width + 12.dp.toPx()).toDouble()
-                                }.toFloat() + list.firstVisibleItemScrollOffset
-                                list.dispatchRawDelta((above + c.y) * (k - 1))
+                                if (lay == PdfLayout.SCROLL) {
+                                    val above = (0 until list.firstVisibleItemIndex).sumOf { i ->
+                                        val p = state.pages[i]
+                                        ((viewW.toPx() * old - margin.toPx() * 2) * p.height / p.width + 12.dp.toPx()).toDouble()
+                                    }.toFloat() + list.firstVisibleItemScrollOffset
+                                    list.dispatchRawDelta((above + c.y) * (k - 1))
+                                }
                             }
                             if (pinching) e.changes.forEach { it.consume() }
                         } while (e.changes.any { it.pressed })
                     }
                 }
-                .horizontalScroll(hScroll, enabled = zoom > 1f),
+                // The column scrolls sideways once it is zoomed in; a paged layout never is wider than the screen.
+                .horizontalScroll(hScroll, enabled = lay == PdfLayout.SCROLL && zoom > 1f),
         ) {
             LazyColumn(
                 state = list,
-                modifier = Modifier.width(viewW * zoom).fillMaxHeight(),
-                contentPadding = PaddingValues(top = top + 12.dp, bottom = 180.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = if (lay == PdfLayout.SCROLL) Modifier.width(viewW * zoom).fillMaxHeight() else Modifier.fillMaxSize(),
+                contentPadding = if (lay == PdfLayout.SCROLL) PaddingValues(top = top + 12.dp, bottom = 180.dp) else PaddingValues(top = top + 4.dp, bottom = below),
+                verticalArrangement = if (lay == PdfLayout.SCROLL) Arrangement.spacedBy(12.dp) else Arrangement.Top,
+                flingBehavior = if (paged) rememberSnapFlingBehavior(list) else ScrollableDefaults.flingBehavior(),
             ) {
-                itemsIndexed(state.pages, key = { i, _ -> i }) { i, _ ->
-                    PdfPageView(state, i, pagePx, paper, actions, Modifier.fillMaxWidth().padding(horizontal = margin))
+                items(rows, key = { it }) { row ->
+                    if (lay == PdfLayout.SCROLL) {
+                        PdfPageView(state, row, pagePx, paper, actions, Modifier.fillMaxWidth().padding(horizontal = margin))
+                    } else {
+                        Row(
+                            Modifier.fillParentMaxHeight().fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(margin, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // A paged layout fits whole pages, so zoom stays out of it: it would only crop.
+                            val share = (viewW - margin * (perRow + 1)) / perRow
+                            for (p in row * perRow until ((row + 1) * perRow).coerceAtMost(state.pages.size)) {
+                                val info = state.pages[p]
+                                val fit = minOf(share, availH * info.width / info.height)
+                                PdfPageView(state, p, with(density) { (fit * renderZoom).roundToPx() }.coerceAtMost(3200), paper, actions, Modifier.width(fit))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -760,7 +830,7 @@ private fun Act(icon: ImageVector, label: String, on: Boolean = false, enabled: 
 @Composable
 private fun ModeTools(
     state: PdfState, perms: com.prempoddar.oaf.pdf.PdfPermissions, paper: Paper, pagesSelected: Set<Int>,
-    onPickPicture: () -> Unit, onSign: () -> Unit, onPages: (String) -> Unit,
+    onPickPicture: () -> Unit, onSign: () -> Unit, onPages: (String) -> Unit, onLayout: (PdfLayout) -> Unit,
 ) {
     Surface(color = paper.chrome, shadowElevation = 8.dp, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -820,12 +890,12 @@ private fun ModeTools(
                     Act(Icons.Rounded.ArrowUpward, "Move earlier", enabled = one) { onPages("up") }
                     Act(Icons.Rounded.ArrowDownward, "Move later", enabled = one) { onPages("down") }
                     Act(Icons.Rounded.FileCopy, "Duplicate", enabled = one) { onPages("copy") }
-                    Act(Icons.Rounded.NoteAdd, "Insert blank page") { onPages("blank") }
+                    Act(Icons.AutoMirrored.Rounded.NoteAdd, "Insert blank page") { onPages("blank") }
                     Act(Icons.Rounded.Delete, "Delete", enabled = any && pagesSelected.size < state.pages.size) { onPages("delete") }
                     Act(Icons.Rounded.PostAdd, "Save selected pages as a PDF", enabled = any) { onPages("extract") }
                     TextButton(onClick = tap { onPages("append") }) { Text("Add PDF…") }
                 }
-                PdfMode.READ -> Unit
+                PdfMode.READ -> LayoutSwitch(state.layout, onPick = onLayout)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 @Composable
@@ -834,7 +904,7 @@ private fun ModeTools(
                     onClick = tap { state.mode = m; state.tool = Tool.NONE; state.picked = null; state.selection = null },
                     label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
                 )
-                Mode(PdfMode.READ, "Read", Icons.Rounded.MenuBook, true)
+                Mode(PdfMode.READ, "Read", Icons.AutoMirrored.Rounded.MenuBook, true)
                 Mode(PdfMode.ANNOTATE, "Annotate", Icons.Rounded.BorderColor, perms.annotate)
                 Mode(PdfMode.FILL, "Fill & sign", Icons.Rounded.Draw, perms.fillForms)
                 Mode(PdfMode.EDIT, "Edit", Icons.Rounded.Edit, perms.modify)

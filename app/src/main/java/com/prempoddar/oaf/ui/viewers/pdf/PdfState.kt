@@ -25,6 +25,9 @@ import java.util.concurrent.Executors
 
 internal enum class PdfMode { READ, ANNOTATE, FILL, EDIT, PAGES }
 
+/** How reading pages sit on screen: a long column, one at a time, or two facing pages. */
+internal enum class PdfLayout { SCROLL, SINGLE, TWO }
+
 internal enum class Tool { NONE, PEN, MARKER, NOTE, RECT, ELLIPSE, ARROW, ERASER, ADD_TEXT, ADD_IMAGE, PLACE_SIGNATURE }
 
 /** A page's shape as shown, in points. */
@@ -58,6 +61,9 @@ internal class PdfState(val session: PdfSession, private val scope: CoroutineSco
         private set
 
     var mode by mutableStateOf(PdfMode.READ)
+
+    /** Reading only: one page, a spread, or the long column. Tools ignore it. */
+    var layout by mutableStateOf(PdfLayout.SCROLL)
     var tool by mutableStateOf(Tool.NONE)
     var color by mutableIntStateOf(0x2F5D8C)
     var strokeWidth by mutableFloatStateOf(2f)

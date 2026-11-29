@@ -208,7 +208,6 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
         chrome = chrome, autoHide = !editing, onBack = { if (dirty) confirmLeave = true else onBack() },
         actions = {
             val twoModes = loaded is TextLoaded.Small && (source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML)
-            if (twoModes) ModeSwitch(editing, onView = { editing = false; rendered = true; findOpen = false }, onEdit = { editing = true; rendered = false; chrome.show() })
             if (editing) {
                 IconButton(enabled = undo.isNotEmpty(), onClick = tap { redo += value; value = undo.removeAt(undo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
                 IconButton(enabled = redo.isNotEmpty(), onClick = tap { undo += value; value = redo.removeAt(redo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
@@ -217,6 +216,8 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             } else if (loaded is TextLoaded.Small && !twoModes) {
                 IconButton(onClick = tap { editing = true; rendered = false; pretty = false; chrome.show() }) { Icon(Icons.Rounded.Edit, "Edit") }
             }
+            // Placed after the edit-only icons: those grow leftwards, so View | Edit stays put.
+            if (twoModes) ModeSwitch(editing, onView = { editing = false; rendered = true; findOpen = false }, onEdit = { editing = true; rendered = false; chrome.show() })
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -256,7 +257,10 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                         value = v
                     }, highlighter = highlighter.takeIf { value.text.length < HIGHLIGHT_EDIT_LIMIT }, style = style, wrap = wrap, paper = paper)
                 }
-                rendered && source.kind == FileKind.MARKDOWN -> HtmlView(markdownToHtml(value.text.ifEmpty { l.text }, paper, fontScale), insets.calculateTopPadding(), chrome::toggle)
+                rendered && source.kind == FileKind.MARKDOWN -> HtmlView(
+                    markdownToHtml(value.text.ifEmpty { l.text }, paper, fontScale), insets.calculateTopPadding(), chrome::toggle,
+                    base = source.file?.parentFile?.let { android.net.Uri.fromFile(it).toString() + "/" },
+                )
                 rendered && source.kind == FileKind.HTML -> HtmlView(
                     value.text.ifEmpty { l.text }, insets.calculateTopPadding(), chrome::toggle, page = true,
                     base = source.file?.parentFile?.let { android.net.Uri.fromFile(it).toString() + "/" },
@@ -392,7 +396,7 @@ private fun HtmlView(html: String, top: androidx.compose.ui.unit.Dp, onTap: () -
                 // pictures and styles beside it. Markdown we render ourselves needs none of that.
                 settings.javaScriptEnabled = page
                 settings.domStorageEnabled = page
-                settings.allowFileAccess = page
+                settings.allowFileAccess = true
                 // OAF has no internet permission: pages show what's on the phone, nothing from the web.
                 settings.blockNetworkLoads = true
                 settings.loadWithOverviewMode = true
@@ -440,12 +444,17 @@ fun readerHtml(body: String, p: Paper, scale: Float = 1f): String {
         @font-face { font-family: Literata; src: url('font/literata.ttf'); }
         @font-face { font-family: Mono; src: url('font/jetbrains_mono.ttf'); }
         body { font-family: Literata, serif; font-size: ${17 * scale}px; line-height: 1.6; color: ${hex(p.ink)}; background: transparent; margin: 0 22px 60px; overflow-wrap: anywhere; }
-        h1, h2, h3 { line-height: 1.25; margin: 1.4em 0 .5em; } h1 { font-size: 1.7em } h2 { font-size: 1.35em } h3 { font-size: 1.15em }
-        a { color: ${hex(p.accent)}; } img { max-width: 100%; height: auto; }
+        h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 .5em; } h1 { font-size: 1.7em } h2 { font-size: 1.35em } h3 { font-size: 1.15em } h4 { font-size: 1em } h5, h6 { font-size: .95em }
+        p, ul, ol, dl, table, pre, blockquote { margin: 0 0 1em; }
+        ul, ol { padding-left: 1.5em; } li { margin: .2em 0; } li > ul, li > ol { margin: .2em 0; } li::marker { color: ${hex(p.accent)}; }
+        a { color: ${hex(p.accent)}; } strong, b { font-weight: 700; }
+        img { max-width: 100%; height: auto; display: block; margin: .8em auto; border-radius: 8px; }
         code, pre { font-family: Mono, monospace; font-size: .85em; background: ${hex(p.rule)}; border-radius: 6px; }
         code { padding: 1px 5px; } pre { padding: 12px; overflow-x: auto; } pre code { background: none; padding: 0 }
         blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid ${hex(p.rule)}; color: ${hex(p.muted)}; }
-        table { border-collapse: collapse; display: block; overflow-x: auto; } td, th { border: 1px solid ${hex(p.rule)}; padding: 6px 10px; }
+        table { border-collapse: collapse; display: block; width: max-content; max-width: 100%; overflow-x: auto; }
+        th, td { border: 1px solid ${hex(p.rule)}; padding: 7px 11px; text-align: left; vertical-align: top; }
+        th { background: ${hex(p.rule)}; font-weight: 700; }
         hr { border: 0; border-top: 1px solid ${hex(p.rule)}; }
         </style></head><body>$body</body></html>"""
 }

@@ -4,6 +4,7 @@ import com.prempoddar.oaf.data.sortFor
 import com.prempoddar.oaf.data.sortedAt
 import com.prempoddar.oaf.ui.design.tap
 import androidx.activity.compose.BackHandler
+import android.os.FileObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -60,7 +62,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
 import com.prempoddar.oaf.data.SortBy
@@ -69,6 +73,7 @@ import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.design.EmptyState
 import com.prempoddar.oaf.ui.design.PillTextField
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +141,32 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     var batch by remember { mutableStateOf<List<File>?>(null) }
     var details by remember { mutableStateOf<File?>(null) }
     var tick by remember { mutableStateOf(0) }
+    // The folder changes while it is open: new files, renames and deletions show up on their own.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val fsEvents = remember(dir.path) { Channel<Unit>(Channel.CONFLATED) }
+    DisposableEffect(dir.path) {
+        val observer = object : FileObserver(dir, FileObserver.ALL_EVENTS) {
+            override fun onEvent(event: Int, name: String?) { fsEvents.trySend(Unit) }
+        }
+        observer.startWatching()
+        onDispose { observer.stopWatching() }
+    }
+    LaunchedEffect(dir.path) {
+        // A copy or a delete fires many events; one refresh after the burst is enough.
+        for (event in fsEvents) {
+            delay(200)
+            tick++
+        }
+    }
+    LaunchedEffect(dir.path, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            tick++
+            while (true) {
+                delay(2000)
+                tick++
+            }
+        }
+    }
     val root = remember { Storage.roots(context).firstOrNull { start.path.startsWith(it.dir.path) } }
 
     fun go(f: File) { path = f.path; selected.clear(); query = null }

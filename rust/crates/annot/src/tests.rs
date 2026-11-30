@@ -980,6 +980,22 @@ fn the_eraser_cuts_strokes_and_removes_empty_drawings() {
     assert!(!list(&doc, 0).iter().any(|d| d.name(b"Subtype") == Some(b"Ink")));
 }
 
+#[test]
+fn the_eraser_in_object_mode_removes_whole_strokes() {
+    let mut doc = fixture();
+    let line = |y: f64| (0..=10).map(|k| [100.0 + k as f64 * 20.0, y]).collect::<Vec<_>>();
+    let shape = Shape::Ink { strokes: vec![line(500.0), line(400.0)] };
+    let i = add_annotation(&mut doc, &new(0, shape), &meta("i")).unwrap();
+    // A touch on the first line takes the whole line, the other one is left whole.
+    assert!(erase_ink_strokes(&mut doc, 0, i, &[[120.0, 500.0]], 5.0, &meta("e")).unwrap());
+    let d = &list(&doc, 0)[i];
+    let strokes = d.get(b"InkList").unwrap().as_array().unwrap().len();
+    assert_eq!(strokes, 1, "the touched stroke is gone, the other one is whole");
+    // A touch on the last one leaves nothing, so the drawing goes.
+    assert!(erase_ink_strokes(&mut doc, 0, i, &[[120.0, 400.0]], 5.0, &meta("e")).unwrap());
+    assert!(!list(&doc, 0).iter().any(|d| d.name(b"Subtype") == Some(b"Ink")));
+}
+
 /// A one-page document from object bodies (object 1 is the catalog, 3 the page).
 fn document_of(objs: &[&[u8]]) -> Document {
     let mut out = b"%PDF-1.7\n".to_vec();

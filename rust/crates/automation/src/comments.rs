@@ -716,6 +716,10 @@ impl Automation {
     /// The Eraser on page `page`: `path` is in page points from the top-left. The drawings whose
     /// box comes within `radius` of it are erased together, one undo step, later ones first (an
     /// emptied drawing is deleted, which moves the ones after it), as the desktop's eraser does.
+    /// `mode` is `free` (rub out the parts the path crosses) or `object` (remove whole strokes).
+    /// Shapes (a rectangle, an oval, an arrow) are removed as a whole when the path comes near
+    /// the line they are drawn along: their looks are drawn from their shape, not from a path,
+    /// so they cannot be rubbed out in part.
     pub(crate) fn comment_erase(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let info = self.doc(a)?.info.pages.get(page).cloned().ok_or_else(|| failed(format!("no page {}", page.saturating_add(1))))?;
@@ -740,28 +744,121 @@ impl Automation {
                 .filter(|r| r.is_finite() && *r > 0.0 && *r <= 200.0)
                 .ok_or_else(|| ToolError::InvalidArgs("radius must be a number above 0, at most 200".into()))?,
         };
+        let mode = a.opt_str("mode")?.unwrap_or("free");
+        if !matches!(mode, "free" | "object") {
+            return Err(ToolError::InvalidArgs("mode must be \"free\" or \"object\"".into()));
+        }
         let b = path.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])]);
-        let mut hits: Vec<usize> = self
-            .comments(a)?
-            .iter()
-            .filter(|c| c.page == page && c.subtype == "Ink" && !c.locked)
-            .filter(|c| {
-                let r = c.rect.map(f64::from);
-                r[0] <= b[2] + radius && r[2] >= b[0] - radius && r[1] <= b[3] + radius && r[3] >= b[1] - radius
-            })
-            .map(|c| c.index)
-            .collect();
+        // the drawings the path comes near: ink (rubbed out or taken whole) and shapes (taken whole)
+        let mut hits: Vec<(usize, bool)> = Vec::new();
+        for c in self.comments(a)? {
+            if c.page != page || c.locked {
+                continue;
+            }
+            match c.subtype.as_str() {
+                "Ink" => {
+                    let r = c.rect.map(f64::from);
+                    if r[0] <= b[2] + radius && r[2] >= b[0] - radius && r[1] <= b[3] + radius && r[3] >= b[1] - radius {
+                        hits.push((c.index, false));
+                    }
+                }
+                "Square" | "Circle" | "Line" | "Polygon" | "PolyLine" => {
+                    if path_hits_line(&path, &shape_line(&c), radius) {
+                        hits.push((c.index, true));
+                    }
+                }
+                _ => {}
+            }
+        }
         if hits.is_empty() {
             return Ok(json!({ "drawings": 0 }));
         }
-        hits.sort_unstable_by(|x, y| y.cmp(x));
+        // later ones first: deleting one moves the ones after it
+        hits.sort_unstable_by(|x, y| y.0.cmp(&x.0));
         let n = hits.len();
-        let edits = hits.into_iter().map(|index| Edit::EraseInk { page, index, path: path.clone(), radius }).collect();
+        let edits = hits
+            .into_iter()
+            .map(|(index, shape)| {
+                if shape {
+                    Edit::DeleteAnnotation { page, index }
+                } else if mode == "object" {
+                    Edit::EraseInkStrokes { page, index, path: path.clone(), radius }
+                } else {
+                    Edit::EraseInk { page, index, path: path.clone(), radius }
+                }
+            })
+            .collect();
         let mut out = self.apply(a, Edit::Batch { label: "Erase".into(), edits })?;
         if let Some(o) = out.as_object_mut() {
             o.insert("drawings".into(), json!(n));
         }
         Ok(out)
+    }
+}
+
+/// The distance from the point [p] to the segment [a]-[b].
+fn point_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    (p[0] - (a[0] + t * dx)).hypot(p[1] - (a[1] + t * dy))
+}
+
+/// Whether the segments [a]-[b] and [c]-[d] cross.
+fn segments_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    let opposite = |x: f64, y: f64| (x > 0.0 && y < 0.0) || (x < 0.0 && y > 0.0);
+    opposite(d1, d2) && opposite(d3, d4)
+}
+
+/// The distance between the segments [a]-[b] and [c]-[d].
+fn segment_distance(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
+    if segments_cross(a, b, c, d) {
+        return 0.0;
+    }
+    point_to_segment(a, c, d).min(point_to_segment(b, c, d)).min(point_to_segment(c, a, b)).min(point_to_segment(d, a, b))
+}
+
+/// Whether the eraser's path comes within [radius] of the line [line] is drawn along.
+fn path_hits_line(path: &[[f64; 2]], line: &[[f64; 2]], radius: f64) -> bool {
+    if line.len() < 2 {
+        return false;
+    }
+    if path.len() == 1 {
+        return line.windows(2).any(|l| point_to_segment(path[0], l[0], l[1]) <= radius);
+    }
+    path.windows(2).any(|w| line.windows(2).any(|l| segment_distance(w[0], w[1], l[0], l[1]) <= radius))
+}
+
+/// The line a shape is drawn along: a rectangle's border, an oval's outline, or the points of a
+/// line, a polygon or connected lines.
+fn shape_line(c: &Annotation) -> Vec<[f64; 2]> {
+    let r = c.rect.map(f64::from);
+    let border = || vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]], [r[0], r[1]]];
+    match c.subtype.as_str() {
+        "Square" => border(),
+        "Circle" => {
+            let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+            let (rx, ry) = ((r[2] - r[0]).abs() / 2.0, (r[3] - r[1]).abs() / 2.0);
+            (0..=32)
+                .map(|i| {
+                    let t = i as f64 / 32.0 * std::f64::consts::TAU;
+                    [cx + rx * t.cos(), cy + ry * t.sin()]
+                })
+                .collect()
+        }
+        _ => {
+            let mut pts: Vec<[f64; 2]> = c.points.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+            if pts.len() < 2 {
+                return border();
+            }
+            if c.subtype == "Polygon" && pts.first() != pts.last() {
+                pts.push(pts[0]);
+            }
+            pts
+        }
     }
 }
 

@@ -111,7 +111,7 @@ fun AppRoot(
     val fullWidthViewer = doc != null && vm.statusBarInDocuments
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (fullWidthViewer && doc != null) {
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { ViewerScreen(vm, doc) }
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { ViewerScreen(vm, doc, onClose) }
         }
         Box(
             Modifier.fillMaxSize()
@@ -120,7 +120,7 @@ fun AppRoot(
         ) {
             when {
                 fullWidthViewer -> Unit
-                doc != null -> ViewerScreen(vm, doc)
+                doc != null -> ViewerScreen(vm, doc, onClose)
                 else -> empty()
             }
             // here rather than in the file's row: a sheet inside a scrolling list has no height to fill

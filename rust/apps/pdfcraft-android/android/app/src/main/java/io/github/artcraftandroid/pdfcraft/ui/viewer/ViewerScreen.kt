@@ -79,10 +79,11 @@ import kotlinx.coroutines.launch
 /**
  * The document viewer: the pages, the top bar and the bottom quick toolbar (a tap on the page
  * hides and shows them, with the system bars), the scrubber and its page pill, Find, text
- * selection, the active tool's layer and sub-toolbar, and the sheets.
+ * selection, the active tool's layer and sub-toolbar, and the sheets. [onClose] leaves the viewer:
+ * the app closes the document, a host (OAF) goes back to its own screen.
  */
 @Composable
-fun ViewerScreen(vm: AppViewModel, doc: OpenDocument) {
+fun ViewerScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit = { vm.closeDocument() }) {
     val c = pdfColors
     val ctl = doc.controller
     val scope = rememberCoroutineScope()
@@ -377,7 +378,7 @@ fun ViewerScreen(vm: AppViewModel, doc: OpenDocument) {
                             // while drawing, the strokes not yet added have their own undo and redo
                             canUndo = doc.localUndo?.canUndo?.invoke() ?: (doc.info.undo != null),
                             canRedo = doc.localUndo?.canRedo?.invoke() ?: (doc.info.redo != null),
-                            onBack = { if (ctl.tool != ViewerTool.None) vm.leaveTool(doc) else vm.closeDocument() },
+                            onBack = { if (ctl.tool != ViewerTool.None) vm.leaveTool(doc) else onClose() },
                             onUndo = { vm.undo(doc) },
                             onRedo = { vm.redo(doc) },
                             readingAloud = vm.readAloud != null,

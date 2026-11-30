@@ -438,8 +438,8 @@ private fun Modifier.slideToWhenChosen(selected: Boolean): Modifier {
 
 /** A sub-toolbar tool: 62 dp apart, as the reference spaces them. */
 @Composable
-fun SubTool(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
-    SubButton(icon, description, selected, onClick, enabled, width = 62.dp)
+fun SubTool(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true, slide: Boolean = true) {
+    SubButton(icon, description, selected, onClick, enabled, width = 62.dp, slide = slide)
 }
 
 /** Fill & Sign's text tool: an "A" in a dashed box (a field to type in). */
@@ -480,11 +480,14 @@ fun SubProperty(icon: ImageVector, description: String, selected: Boolean, onCli
 }
 
 @Composable
-private fun SubButton(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean, width: Dp, shaded: Boolean = false) {
+private fun SubButton(icon: ImageVector, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean, width: Dp, shaded: Boolean = false, slide: Boolean = true) {
     val c = pdfColors
     val tint = if (selected && !shaded) c.toolAccent else c.icon
+    // Only a chosen tool slides into view; a toggle that is on by default (snap to shape) must not
+    // scroll the bar on open, or the pen and the erasers start off screen.
+    val slideMod = if (slide) Modifier.slideToWhenChosen(selected && !shaded) else Modifier
     Box(
-        Modifier.width(width).height(54.dp).slideToWhenChosen(selected && !shaded).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        Modifier.width(width).height(54.dp).then(slideMod).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         if (shaded && selected) Box(Modifier.requiredSize(40.dp).background(c.pressed, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))

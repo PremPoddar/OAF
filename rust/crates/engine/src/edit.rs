@@ -187,6 +187,14 @@ pub enum Edit {
         path: Vec<[f64; 2]>,
         radius: f64,
     },
+    /// The Eraser in object mode: remove the whole strokes of drawing `(page, index)` the path
+    /// comes near.
+    EraseInkStrokes {
+        page: usize,
+        index: usize,
+        path: Vec<[f64; 2]>,
+        radius: f64,
+    },
     /// Replace Text: strike out `quads` and add a grouped caret holding `text`.
     ReplaceText {
         page: usize,

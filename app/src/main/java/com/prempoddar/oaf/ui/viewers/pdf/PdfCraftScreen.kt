@@ -1,8 +1,13 @@
 package com.prempoddar.oaf.ui.viewers.pdf
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModelProvider
 import com.prempoddar.oaf.io.DocSource
 import io.github.artcraftandroid.pdfcraft.ui.AppViewModel
 import io.github.artcraftandroid.pdfcraft.ui.PdfCraftHost
@@ -13,11 +18,22 @@ import io.github.artcraftandroid.pdfcraft.ui.PdfCraftHost
  */
 @Composable
 fun PdfScreen(source: DocSource, onBack: () -> Unit) {
-    val vm: AppViewModel = viewModel()
+    // The view model lives as long as the activity (as in PdfCraft's own app), so saving a
+    // document goes on even after this screen has gone.
+    val activity = LocalContext.current.activity() ?: return
+    val vm: AppViewModel = remember(activity) {
+        ViewModelProvider(activity, activity.defaultViewModelProviderFactory).get(AppViewModel::class.java)
+    }
     LaunchedEffect(source.uri) { vm.open(source.uri) }
     PdfCraftHost(vm, onClose = {
         // The document is saved (or offered as a copy) before OAF's screen goes away.
-        vm.closeDocument()
-        onBack()
+        vm.closeDocument { onBack() }
     })
+}
+
+/** The activity the screen is in, however many contexts wrap it. */
+private fun Context.activity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
 }

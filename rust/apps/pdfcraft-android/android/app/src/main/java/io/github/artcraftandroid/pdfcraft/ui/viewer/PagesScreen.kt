@@ -65,6 +65,8 @@ import io.github.artcraftandroid.pdfcraft.ui.AppViewModel
 import io.github.artcraftandroid.pdfcraft.ui.BarIcon
 import io.github.artcraftandroid.pdfcraft.ui.LucideIcons
 import io.github.artcraftandroid.pdfcraft.ui.OpenDocument
+import io.github.artcraftandroid.pdfcraft.ui.PdfDialog
+import io.github.artcraftandroid.pdfcraft.ui.PdfField
 import io.github.artcraftandroid.pdfcraft.ui.PdfSheet
 import io.github.artcraftandroid.pdfcraft.ui.SheetRow
 import io.github.artcraftandroid.pdfcraft.ui.SheetTitle
@@ -83,6 +85,8 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
     val selected = remember { mutableStateMapOf<Int, Boolean>() }
     val thumbs = remember(doc.info.generation) { mutableStateMapOf<Int, ImageBitmap>() }
     var insertMenu by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    var moveToPage by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     val columns = if (landscape) 4 else 2
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = doc.viewer.currentPage)
@@ -96,18 +100,8 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
         selected.clear()
         onClose()
     }
-    // the tick leaves organizing for the grid of pages; back from the grid returns to the document
-    fun back() {
-        if (exporting != null) {
-            close()
-        } else if (organizing) {
-            vm.organizing = false
-            selected.clear()
-        } else {
-            close()
-        }
-    }
-    BackHandler(onBack = ::back)
+    // Back leaves the grid, in organizing mode too: it goes back to where the grid was opened from
+    BackHandler(onBack = ::close)
     // organizing starts with the page being read ticked, as the reference's does
     LaunchedEffect(organizing) { if (organizing && selected.isEmpty()) selected[doc.viewer.currentPage] = true }
     val picked = selected.filterValues { it }.keys.sorted()
@@ -127,9 +121,9 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
         ) {
             Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
                 if (organizing) {
-                    BarIcon(LucideIcons.Check, stringResource(if (picked.isEmpty()) R.string.common_done else R.string.common_back), ::back, tint = c.toolAccent)
+                    BarIcon(LucideIcons.Check, stringResource(if (picked.isEmpty()) R.string.common_done else R.string.common_back), ::close, tint = c.toolAccent)
                 } else {
-                    BarIcon(LucideIcons.ArrowLeft, stringResource(R.string.common_back), ::back, iconSize = 27.dp)
+                    BarIcon(LucideIcons.ArrowLeft, stringResource(R.string.common_back), ::close, iconSize = 27.dp)
                 }
             }
             Text(
@@ -186,8 +180,9 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
                                                 dragFrom = null
                                                 dragTo = null
                                                 if (from != null && to != null && to != from) {
-                                                    // engine positions count before the move: dropping after a later page lands one further on
-                                                    val target = if (to > from) to + 2 else to + 1
+                                                    // the page lands where it was dropped: `to` is where it
+                                                    // ends up in the document, counted from 1
+                                                    val target = to + 1
                                                     vm.runTool(doc, "page_move", mapOf("pages" to listOf(from + 1), "to" to target))
                                                 }
                                             },
@@ -263,6 +258,7 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
                 OrganizeItem(LucideIcons.Share2, stringResource(R.string.common_share), enabled) { vm.writeImages(doc, exporting, picked, share = true) }
             } else if (organizing) {
                 OrganizeItem(LucideIcons.FilePlus, stringResource(R.string.pages_insert_page), true) { insertMenu = true }
+                OrganizeItem(LucideIcons.ArrowUpDown, stringResource(R.string.pages_move), enabled) { moveMenu = true }
                 OrganizeItem(LucideIcons.FileOutput, stringResource(R.string.pages_extract), enabled) { vm.extractPages(doc, picked) }
                 OrganizeItem(LucideIcons.Trash2, stringResource(R.string.common_delete), enabled && picked.size < doc.pageCount) {
                     vm.runTool(doc, "page_delete", mapOf("pages" to picked.map { it + 1 }))
@@ -317,6 +313,42 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
             SheetRow(LucideIcons.FileStack, stringResource(R.string.pages_from_file), { insertMenu = false; vm.pickInsertFile(doc, at) })
             SheetRow(LucideIcons.Camera, stringResource(R.string.pages_from_scan), { insertMenu = false; vm.insertScanAt = doc to at; vm.startScan() })
             Spacer(Modifier.height(12.dp))
+        }
+    }
+    if (moveMenu) {
+        // where the chosen pages go: the engine's `to` is where the first of them ends up
+        fun move(to: Int) {
+            vm.runTool(doc, "page_move", mapOf("pages" to picked.map { it + 1 }, "to" to to))
+            selected.clear()
+        }
+        val one = picked.size == 1
+        val at = picked.firstOrNull() ?: 0
+        PdfSheet(onDismiss = { moveMenu = false }, dim = true) {
+            SheetTitle(stringResource(R.string.pages_move))
+            SheetRow(LucideIcons.ChevronsLeft, stringResource(R.string.pages_move_to_start), { moveMenu = false; move(1) })
+            SheetRow(LucideIcons.ChevronUp, stringResource(R.string.pages_move_up), onClick = { moveMenu = false; move(at) }, enabled = one && at > 0)
+            SheetRow(LucideIcons.ChevronDown, stringResource(R.string.pages_move_down), onClick = { moveMenu = false; move(at + 2) }, enabled = one && at < doc.pageCount - 1)
+            SheetRow(LucideIcons.ChevronsRight, stringResource(R.string.pages_move_to_end), { moveMenu = false; move(doc.pageCount + 1) })
+            SheetRow(LucideIcons.ArrowUpDown, stringResource(R.string.pages_move_to_page), { moveMenu = false; moveToPage = true })
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+    if (moveToPage) {
+        var number by remember { mutableStateOf("") }
+        val page = number.trim().toIntOrNull() ?: 0
+        PdfDialog(
+            onDismiss = { moveToPage = false },
+            title = stringResource(R.string.pages_move_to_page_title),
+            confirm = stringResource(R.string.common_ok),
+            confirmEnabled = page in 1..doc.pageCount,
+            onConfirm = {
+                vm.runTool(doc, "page_move", mapOf("pages" to picked.map { it + 1 }, "to" to page))
+                selected.clear()
+                moveToPage = false
+            },
+            dismiss = stringResource(R.string.common_cancel),
+        ) {
+            PdfField(number, { number = it.filter(Char::isDigit) }, stringResource(R.string.pages_move_to_page_hint))
         }
     }
 }

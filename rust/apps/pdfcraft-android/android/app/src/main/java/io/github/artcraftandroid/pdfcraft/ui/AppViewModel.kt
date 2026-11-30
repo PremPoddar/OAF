@@ -267,17 +267,20 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     var readOnlyPrompt by mutableStateOf<OpenDocument?>(null)
         private set
 
-    /** Leave the viewer: changes are saved first, as the reference does (no prompt). */
-    fun closeDocument() {
-        val doc = document ?: return
-        val eng = engine ?: return
+    /** Leave the viewer: changes are saved first, as the reference does (no prompt). [then] runs
+     *  once the document is closed, so a host can go back to its own screen. */
+    fun closeDocument(then: () -> Unit = {}) {
+        val doc = document ?: run { then(); return }
+        val eng = engine ?: run { then(); return }
         if (doc.controller.tool != ViewerTool.None) leaveTool(doc)
         viewModelScope.launch {
             // changes the file's place can't take (known read-only, or found so now) are offered as a copy
             if ((doc.info.dirty || doc.notWrittenBack) && (!doc.writable || !save(doc, quiet = true))) {
                 readOnlyPrompt = doc
+                afterClose = then
                 return@launch
             }
+            then()
             document = null
             saveAndClose(eng, doc)
             readingMode = false
@@ -286,13 +289,19 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
     }
 
+    /** What the host does once the document is closed (it may have to wait for a copy to be saved). */
+    private var afterClose: (() -> Unit)? = null
+
     /** The read-only prompt's answer: keep the changes in a copy, or drop them. */
     fun answerReadOnly(saveCopy: Boolean?) {
         val doc = readOnlyPrompt ?: return
         readOnlyPrompt = null
         val eng = engine ?: return
         when (saveCopy) {
-            null -> return
+            null -> {
+                afterClose = null
+                return
+            }
             true -> saveCopyAs(doc, then = {
                 document = null
                 viewModelScope.launch {
@@ -300,6 +309,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     refreshRecents()
                     if (doc.fromOtherApp) leave.trySend(Unit)
                 }
+                afterClose?.invoke()
+                afterClose = null
             })
             false -> {
                 document = null
@@ -308,6 +319,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     refreshRecents()
                     if (doc.fromOtherApp) leave.trySend(Unit)
                 }
+                afterClose?.invoke()
+                afterClose = null
             }
         }
     }
@@ -420,11 +433,12 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /**
      * The Eraser (#57): rub [path] (points on page [page]) out of the drawings it crosses, within
-     * [radius] points: one step of the document's history, as the desktop's Eraser.
+     * [radius] points: one step of the document's history, as the desktop's Eraser. [mode] is
+     * `free` (what is dragged over) or `object` (whole strokes and shapes).
      */
-    fun eraseInk(doc: OpenDocument, page: Int, path: List<androidx.compose.ui.geometry.Offset>, radius: Float) {
+    fun eraseInk(doc: OpenDocument, page: Int, path: List<androidx.compose.ui.geometry.Offset>, radius: Float, mode: String = "free") {
         if (path.isEmpty()) return
-        runTool(doc, "comment_erase", mapOf("page" to page + 1, "path" to path.map { listOf(it.x.toDouble(), it.y.toDouble()) }, "radius" to radius.toDouble()))
+        runTool(doc, "comment_erase", mapOf("page" to page + 1, "path" to path.map { listOf(it.x.toDouble(), it.y.toDouble()) }, "radius" to radius.toDouble(), "mode" to mode))
     }
 
     /** Undo: inside a tool that keeps its own history (Draw) only that; else the document's last edit, named in a message. */

@@ -10,4 +10,15 @@
     <string name="toolbar_shape_rect">Rectangle</string>
     <string name="toolbar_shape_oval">Oval</string>
     <string name="toolbar_shape_arrow">Arrow</string>
+    <!-- The eraser that takes whole strokes and shapes. -->
+    <string name="toolbar_eraser_object">Erase whole</string>
+    <!-- Moving pages to a chosen place in Organize pages. -->
+    <string name="pages_move">Move</string>
+    <string name="pages_move_to_start">To the beginning</string>
+    <string name="pages_move_up">Move up</string>
+    <string name="pages_move_down">Move down</string>
+    <string name="pages_move_to_end">To the end</string>
+    <string name="pages_move_to_page">To a page…</string>
+    <string name="pages_move_to_page_title">Move to page</string>
+    <string name="pages_move_to_page_hint">Page number</string>
 </resources>

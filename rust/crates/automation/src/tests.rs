@@ -550,3 +550,22 @@ fn tool_file_reads_refuse_inputs_exceeding_512_mib() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_eraser_removes_shapes_and_whole_strokes() {
+    let mut a = Automation::new();
+    let id = search_document(&mut a, 1);
+    json(&mut a, "comment_add", json!({ "doc": id.0, "page": 1, "type": "rectangle", "rect": [50.0, 50.0, 150.0, 150.0] }));
+    json(&mut a, "comment_add", json!({ "doc": id.0, "page": 1, "type": "ink", "strokes": [[[20.0, 250.0], [80.0, 250.0]]] }));
+    // The eraser over the rectangle's border takes the whole shape.
+    let out = json(&mut a, "comment_erase", json!({ "doc": id.0, "page": 1, "path": [[50.0, 100.0]], "radius": 5.0 }));
+    assert_eq!(out["drawings"], 1);
+    let listed = json(&mut a, "comment_list", json!({ "doc": id.0 }));
+    let types: Vec<&str> = listed["comments"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
+    assert_eq!(types, ["Ink"], "the rectangle is gone, the ink is not");
+    // In object mode the whole stroke goes.
+    let out = json(&mut a, "comment_erase", json!({ "doc": id.0, "page": 1, "path": [[30.0, 250.0]], "radius": 5.0, "mode": "object" }));
+    assert_eq!(out["drawings"], 1);
+    let listed = json(&mut a, "comment_list", json!({ "doc": id.0 }));
+    assert_eq!(listed["count"], 0);
+}

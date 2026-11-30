@@ -32,6 +32,9 @@ enum class ViewerTool {
 /** The shape drawn when Draw is in a shape mode. */
 enum class ShapeMode { None, Rect, Oval, Arrow }
 
+/** Which eraser Draw uses: rub out what is dragged over, or take whole strokes and shapes. */
+enum class EraserMode { None, Free, Object }
+
 /** The text-markup sub-tools, in the sub-toolbar's order. */
 enum class TextMarkup { Highlight, Underline, Strikethrough }
 
@@ -57,8 +60,9 @@ class ViewerController {
 
     var sheet by mutableStateOf(ViewerSheet.None)
 
-    /** Draw's Eraser is chosen instead of the pen (#57). */
-    var drawEraser by mutableStateOf(false)
+    /** Draw's Eraser is chosen instead of the pen (#57): free (rub out what is dragged over) or
+     *  object (take whole strokes and shapes). */
+    var eraser by mutableStateOf(EraserMode.None)
 
     /** When not [ShapeMode.None], Draw commits a shape instead of ink. */
     var drawShape by mutableStateOf(ShapeMode.None)

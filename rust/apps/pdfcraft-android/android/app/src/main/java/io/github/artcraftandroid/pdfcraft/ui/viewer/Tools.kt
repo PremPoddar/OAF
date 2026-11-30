@@ -76,8 +76,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A stroke being drawn: its page and points (in the page's points). */
-class InkStroke(val page: Int) {
+/** A stroke being drawn: its page and points (in the page's points), and the style it was drawn with. */
+class InkStroke(val page: Int, val color: Color, val opacity: Float, val width: Float) {
     val points = mutableStateListOf<Offset>()
 
     /** The clean shape shown while the finger is held still (press and hold to snap). */
@@ -202,27 +202,24 @@ private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
     val undone = remember { mutableStateListOf<InkStroke>() }
     var current by remember { mutableStateOf<InkStroke?>(null) }
     val prefs = vm.toolPrefs
-    val color = prefs.color(StyledTool.Ink)
-    val opacity = prefs.opacity(StyledTool.Ink)
-    val width = prefs.inkWidth
-    // what is drawn is added as one ink comment per page when the tool is left, in the
-    // colour and width set then
+    // what is drawn is added as one ink comment per page and style when the tool is left: a
+    // stroke keeps the colour, opacity and width it was drawn with, so changing the width
+    // later does not change the strokes already drawn
     DisposableEffect(doc) {
         doc.commitTool = {
-            val color = prefs.color(StyledTool.Ink)
-            val opacity = prefs.opacity(StyledTool.Ink)
-            val width = prefs.inkWidth
             val byPage = strokes.filter { it.points.size >= 2 }.groupBy { it.page }
             for ((page, list) in byPage) {
-                vm.runTool(
-                    doc, "comment_add",
-                    mapOf(
-                        "page" to page + 1, "type" to "ink",
-                        "strokes" to list.map { s -> s.points.map { listOf(it.x.toDouble(), it.y.toDouble()) } },
-                        "color" to color.hex(), "opacity" to opacity.toDouble(), "width" to width.toDouble(),
-                        "author" to prefs.author.ifBlank { null },
-                    ),
-                )
+                for ((style, group) in list.groupBy { Triple(it.color, it.opacity, it.width) }) {
+                    vm.runTool(
+                        doc, "comment_add",
+                        mapOf(
+                            "page" to page + 1, "type" to "ink",
+                            "strokes" to group.map { s -> s.points.map { listOf(it.x.toDouble(), it.y.toDouble()) } },
+                            "color" to style.first.hex(), "opacity" to style.second.toDouble(), "width" to style.third.toDouble(),
+                            "author" to prefs.author.ifBlank { null },
+                        ),
+                    )
+                }
             }
             strokes.clear()
             undone.clear()
@@ -260,15 +257,16 @@ private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
             doc,
             onDown = { p ->
                 val at = doc.viewer.screenToPage(p) ?: return@toolGestures
-                if (doc.controller.drawEraser || eraserTip) {
+                if (doc.controller.eraser != EraserMode.None || eraserTip) {
                     // what was drawn here and not added yet is added first, so it can be erased too
                     if (strokes.any { it.points.size >= 2 }) doc.commitTool?.invoke()
-                    rubbing = InkStroke(at.page).also { it.points.add(Offset(at.x, at.y)) }
+                    rubbing = InkStroke(at.page, Color.Transparent, 0f, 0f).also { it.points.add(Offset(at.x, at.y)) }
                     return@toolGestures
                 }
                 stillAt = p
                 movedAt = System.currentTimeMillis()
-                current = InkStroke(at.page).also { it.points.add(Offset(at.x, at.y)); strokes.add(it) }
+                current = InkStroke(at.page, prefs.color(StyledTool.Ink), prefs.opacity(StyledTool.Ink), prefs.inkWidth)
+                    .also { it.points.add(Offset(at.x, at.y)); strokes.add(it) }
                 undone.clear()
             },
             onMove = { p ->
@@ -288,7 +286,10 @@ private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
             onUp = { _, _ ->
                 rubbing?.let { r ->
                     rubbing = null
-                    vm.eraseInk(doc, r.page, r.points.toList(), eraserRadius / doc.viewer.pixelsPerPoint(r.page))
+                    // the object eraser takes whole strokes and shapes, the free one what is
+                    // dragged over; a pen's eraser end follows the eraser chosen
+                    val mode = if (doc.controller.eraser == EraserMode.Object) "object" else "free"
+                    vm.eraseInk(doc, r.page, r.points.toList(), eraserRadius / doc.viewer.pixelsPerPoint(r.page), mode)
                     return@toolGestures
                 }
                 val s = current
@@ -322,8 +323,8 @@ private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
                     if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
                 }
                 drawPath(
-                    path, color.copy(alpha = opacity),
-                    style = Stroke(width = width * doc.viewer.pixelsPerPoint(s.page), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    path, s.color.copy(alpha = s.opacity),
+                    style = Stroke(width = s.width * doc.viewer.pixelsPerPoint(s.page), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
             // the eraser's path, as wide as it rubs
@@ -517,8 +518,18 @@ fun ToolSubToolbar(vm: AppViewModel, doc: OpenDocument) {
         ViewerTool.Draw -> SubToolbar {
             val snapOn = stringResource(R.string.toolbar_snap_on)
             val snapOff = stringResource(R.string.toolbar_snap_off)
-            SubTool(LucideIcons.PenLine, stringResource(R.string.toolbar_draw_freeform), !ctl.drawEraser, { ctl.drawEraser = false })
-            SubTool(LucideIcons.Eraser, stringResource(R.string.toolbar_eraser), ctl.drawEraser, { ctl.drawEraser = true })
+            SubTool(LucideIcons.PenLine, stringResource(R.string.toolbar_draw_freeform), ctl.eraser == EraserMode.None && ctl.drawShape == ShapeMode.None, {
+                ctl.eraser = EraserMode.None
+                ctl.drawShape = ShapeMode.None
+            })
+            SubTool(LucideIcons.Eraser, stringResource(R.string.toolbar_eraser), ctl.eraser == EraserMode.Free, {
+                ctl.eraser = if (ctl.eraser == EraserMode.Free) EraserMode.None else EraserMode.Free
+                ctl.drawShape = ShapeMode.None
+            })
+            SubTool(LucideIcons.Lasso, stringResource(R.string.toolbar_eraser_object), ctl.eraser == EraserMode.Object, {
+                ctl.eraser = if (ctl.eraser == EraserMode.Object) EraserMode.None else EraserMode.Object
+                ctl.drawShape = ShapeMode.None
+            })
             SubDivider()
             SubProperty(LucideIcons.Menu, stringResource(R.string.toolbar_line_thickness), picker == Picker.Width, { toggle(Picker.Width) })
             ColorDot(prefs.color(StyledTool.Ink), picker == Picker.Color) { toggle(Picker.Color) }
@@ -526,11 +537,17 @@ fun ToolSubToolbar(vm: AppViewModel, doc: OpenDocument) {
             SubTool(LucideIcons.Shapes, stringResource(R.string.toolbar_snap_to_shape), prefs.snapToShape, {
                 prefs.updateSnapToShape(!prefs.snapToShape)
                 vm.tell(if (prefs.snapToShape) snapOn else snapOff)
-            })
+            }, slide = false)
             SubDivider()
-            SubTool(LucideIcons.RectangleHorizontal, stringResource(R.string.toolbar_shape_rect), ctl.drawShape == ShapeMode.Rect, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Rect) ShapeMode.None else ShapeMode.Rect; ctl.drawEraser = false })
-            SubTool(LucideIcons.Circle, stringResource(R.string.toolbar_shape_oval), ctl.drawShape == ShapeMode.Oval, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Oval) ShapeMode.None else ShapeMode.Oval; ctl.drawEraser = false })
-            SubTool(LucideIcons.ArrowUpRight, stringResource(R.string.toolbar_shape_arrow), ctl.drawShape == ShapeMode.Arrow, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Arrow) ShapeMode.None else ShapeMode.Arrow; ctl.drawEraser = false })
+            // The shape layer replaces the draw layer, so ink not yet added is added first.
+            fun pickShape(s: ShapeMode) {
+                if (ctl.drawShape != s) doc.commitTool?.invoke()
+                ctl.drawShape = if (ctl.drawShape == s) ShapeMode.None else s
+                ctl.eraser = EraserMode.None
+            }
+            SubTool(LucideIcons.RectangleHorizontal, stringResource(R.string.toolbar_shape_rect), ctl.drawShape == ShapeMode.Rect, { pickShape(ShapeMode.Rect) })
+            SubTool(LucideIcons.Circle, stringResource(R.string.toolbar_shape_oval), ctl.drawShape == ShapeMode.Oval, { pickShape(ShapeMode.Oval) })
+            SubTool(LucideIcons.ArrowUpRight, stringResource(R.string.toolbar_shape_arrow), ctl.drawShape == ShapeMode.Arrow, { pickShape(ShapeMode.Arrow) })
         }
         ViewerTool.Comment -> SubToolbar {
             SubTool(LucideIcons.MessageSquareText, stringResource(R.string.toolbar_text_comment), ctl.commentMode == CommentMode.Text, { ctl.commentMode = CommentMode.Text })

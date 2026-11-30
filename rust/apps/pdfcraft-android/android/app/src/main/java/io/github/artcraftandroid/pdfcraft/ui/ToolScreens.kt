@@ -496,12 +496,35 @@ fun CombineScreen(vm: AppViewModel) {
                 confirmEnabled = name.isNotBlank(),
             ) { PdfField(name, { name = it }, stringResource(R.string.common_file_name), focus = focus) }
         }
+        vm.combinePasswordFor?.let { ask ->
+            var pw by remember(ask) { mutableStateOf("") }
+            PdfDialog(
+                onDismiss = { vm.answerCombinePassword(null) },
+                title = stringResource(if (ask.owner) R.string.combine_owner_title else R.string.combine_password_title),
+                confirm = stringResource(R.string.common_open),
+                onConfirm = { vm.answerCombinePassword(pw) },
+            ) {
+                Text(
+                    stringResource(if (ask.owner) R.string.combine_owner_body else R.string.combine_password_body, files.getOrNull(ask.index)?.name.orEmpty()),
+                    color = c.text, fontSize = 14.sp,
+                )
+                PdfField(pw, { pw = it }, stringResource(R.string.combine_password_hint), password = true, error = ask.wrong)
+                if (ask.wrong) Text(stringResource(R.string.combine_password_wrong), color = c.red, fontSize = 13.sp)
+            }
+        }
     }
 }
 
 
-/** A file picked for a tool: where it is, its name and size. */
-data class PickedFile(val uri: android.net.Uri, val name: String, val size: Long?)
+/** A file picked for a tool: where it is, its name and size, and the password Combine used for it. */
+data class PickedFile(
+    val uri: android.net.Uri,
+    val name: String,
+    val size: Long?,
+    val password: String? = null,
+    /** [password] is the permissions password: a second refusal is final. */
+    val owner: Boolean = false,
+)
 
 /** What a file picker was opened for. */
 enum class FilePickKind { Combine, Create, Insert, Open, DigitalId }

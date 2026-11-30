@@ -9,6 +9,15 @@
     <string name="add_pages_photos">From photos</string>
     <string name="add_pages_file">From a PDF file</string>
     <string name="msg_busy_adding_pages">Adding pages…</string>
+    <!-- Combine asking for a protected file's password. -->
+    <string name="combine_password_title">Password needed</string>
+    <string name="combine_password_body">%1$s is protected. Enter its password to combine it.</string>
+    <string name="combine_password_hint">Password</string>
+    <string name="combine_password_wrong">Wrong password. Try again.</string>
+    <string name="combine_owner_title">Permissions password needed</string>
+    <string name="combine_owner_body">%1$s does not allow its pages to be copied. Enter its permissions password, or cancel to leave it out.</string>
+    <string name="msg_combine_not_allowed">%1$s could not be added.</string>
+    <string name="msg_combine_unreadable">%1$s could not be read.</string>
     <!-- OAF's extra PDF features, shown in PdfCraft's More sheet. -->
     <string name="oaf_watermark">Watermark</string>
     <string name="oaf_watermark_hint">Text…</string>

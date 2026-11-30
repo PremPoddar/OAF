@@ -2269,13 +2269,70 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     /** Combine the gathered files, in order, into [name].pdf. */
-    fun combine(name: String) = job(text(R.string.msg_busy_combining)) { eng ->
-        val paths = withContext(Dispatchers.IO) { combineFiles.map { copyIn(it.uri).absolutePath } }
+    /** A file Combine needs a password for: its index, whether the last try was wrong, and whether
+     *  the password asked for is the permissions one. */
+    data class CombinePassword(val index: Int, val wrong: Boolean = false, val owner: Boolean = false)
+
+    var combinePasswordFor by mutableStateOf<CombinePassword?>(null)
+        private set
+    private var combineName: String? = null
+
+    fun combine(name: String) {
+        val files = combineFiles
+        if (files.size !in 2..12) return
+        combineName = name
+        viewModelScope.launch {
+            val eng = engine ?: return@launch
+            val copies = withContext(Dispatchers.IO) { files.map { copyIn(it.uri) } }
+            for ((index, copy) in copies.withIndex()) {
+                val file = files[index]
+                val checked = withContext(Dispatchers.IO) {
+                    runCatching {
+                        eng.tool("doc_combine_check", mapOf("path" to copy.absolutePath, "password" to file.password))
+                    }.getOrNull()
+                } ?: continue
+                when (checked.optString("problem")) {
+                    "password" -> { combinePasswordFor = CombinePassword(index); return@launch }
+                    "wrong_password" -> { combinePasswordFor = CombinePassword(index, wrong = true, owner = file.owner); return@launch }
+                    "not_permitted" -> {
+                        // an open password doesn't lift the copying restriction; the permissions one does
+                        if (!file.owner) combinePasswordFor = CombinePassword(index, owner = true)
+                        else tell(text(R.string.msg_combine_not_allowed, file.name))
+                        return@launch
+                    }
+                    "unreadable" -> {
+                        tell(text(R.string.msg_combine_unreadable, file.name))
+                        return@launch
+                    }
+                }
+            }
+            runCombine(name, files.toList(), copies)
+        }
+    }
+
+    private fun runCombine(name: String, files: List<PickedFile>, copies: List<File>) = job(text(R.string.msg_busy_combining)) { eng ->
         val out = tempFile("pdf")
-        eng.tool("doc_combine", mapOf("paths" to paths, "out" to out.absolutePath))
+        eng.tool("doc_combine", mapOf(
+            "paths" to copies.map { it.absolutePath },
+            "passwords" to files.map { it.password },
+            "out" to out.absolutePath,
+        ))
         toolScreen = null
         combineFiles.clear()
+        combinePasswordFor = null
         deliver(out, DocumentFiles.safeName(name))
+    }
+
+    fun answerCombinePassword(password: String?) {
+        val ask = combinePasswordFor ?: return
+        combinePasswordFor = null
+        val file = combineFiles.getOrNull(ask.index) ?: return
+        if (password == null) {
+            tell(text(R.string.msg_combine_not_allowed, file.name))
+            return
+        }
+        combineFiles[ask.index] = file.copy(password = password, owner = ask.owner)
+        combineName?.let { combine(it) }
     }
 
     /**

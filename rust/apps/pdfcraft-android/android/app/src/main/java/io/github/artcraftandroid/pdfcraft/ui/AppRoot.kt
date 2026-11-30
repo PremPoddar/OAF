@@ -70,7 +70,15 @@ import io.github.artcraftandroid.pdfcraft.ui.viewer.ViewerScreen
 
 /** Home or the viewer, and everything that can come over them: tools, settings, dialogs, snackbars. */
 @Composable
-fun AppRoot(vm: AppViewModel, onBrowse: () -> Unit, onPickSignatureImage: () -> Unit) {
+fun AppRoot(
+    vm: AppViewModel,
+    onBrowse: () -> Unit,
+    onPickSignatureImage: () -> Unit,
+    /** What the screen shows while no document is open (OAF shows its own, not Home). */
+    empty: @Composable () -> Unit = { HomeRoot(vm, onBrowse) },
+    /** What Back does when a document is open (OAF leaves its PDF screen). */
+    onClose: () -> Unit = { vm.closeDocument() },
+) {
     val c = pdfColors
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) {
@@ -95,7 +103,7 @@ fun AppRoot(vm: AppViewModel, onBrowse: () -> Unit, onPickSignatureImage: () -> 
         }
     }
     // Back in the viewer closes the document (saving it) and returns to Home
-    androidx.activity.compose.BackHandler(enabled = doc != null && vm.toolScreen == null) { vm.closeDocument() }
+    androidx.activity.compose.BackHandler(enabled = doc != null && vm.toolScreen == null) { onClose() }
     // sideways, the camera cutout and the navigation bar sit at the sides: content stays between
     // them, on black, as the reference's does. With Extra Features' status bar in documents the
     // page goes under the camera too, as it does upright (#45): the viewer is laid out full width
@@ -113,7 +121,7 @@ fun AppRoot(vm: AppViewModel, onBrowse: () -> Unit, onPickSignatureImage: () -> 
             when {
                 fullWidthViewer -> Unit
                 doc != null -> ViewerScreen(vm, doc)
-                else -> HomeRoot(vm, onBrowse)
+                else -> empty()
             }
             // here rather than in the file's row: a sheet inside a scrolling list has no height to fill
             if (doc == null) vm.fileSheet?.let { (r, recent) -> io.github.artcraftandroid.pdfcraft.ui.home.FileSheet(vm, r, recent) { vm.fileSheet = null } }

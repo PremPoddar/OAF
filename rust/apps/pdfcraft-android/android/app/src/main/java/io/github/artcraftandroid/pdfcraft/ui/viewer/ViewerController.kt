@@ -29,6 +29,9 @@ enum class ViewerTool {
     Edit,
 }
 
+/** The shape drawn when Draw is in a shape mode. */
+enum class ShapeMode { None, Rect, Oval, Arrow }
+
 /** The text-markup sub-tools, in the sub-toolbar's order. */
 enum class TextMarkup { Highlight, Underline, Strikethrough }
 
@@ -56,6 +59,9 @@ class ViewerController {
 
     /** Draw's Eraser is chosen instead of the pen (#57). */
     var drawEraser by mutableStateOf(false)
+
+    /** When not [ShapeMode.None], Draw commits a shape instead of ink. */
+    var drawShape by mutableStateOf(ShapeMode.None)
 
     /** The active tool's open picker (colour, thickness, text size), and Fill & Sign's Sign panel. */
     var picker by mutableStateOf(Picker.None)

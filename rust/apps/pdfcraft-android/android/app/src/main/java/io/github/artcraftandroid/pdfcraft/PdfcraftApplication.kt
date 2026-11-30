@@ -10,7 +10,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 
-class PdfcraftApplication : Application() {
+/** OAF's own application extends this one, so the engine is shared with OAF's process. */
+open class PdfcraftApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The engine, loaded once per process on a background thread and shared by the activities. */

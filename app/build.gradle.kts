@@ -1,5 +1,3 @@
-import javax.inject.Inject
-import org.gradle.process.ExecOperations
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -10,75 +8,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// The Rust half of the PDF viewer: the vendored PdfCraft engine (rust/), built for Android with
-// cargo-ndk and exposed to Kotlin through UniFFI-generated bindings. See rust/README for upstream.
-val cargoWorkspaceDir: File = rootProject.file("rust")
+// The Rust half of the PDF viewer (the vendored PdfCraft engine in rust/) and PdfCraft's own
+// Android app are built by the :pdfcraft module; this app uses them. See rust/README for upstream.
 val rustAbis: List<String> =
     providers.gradleProperty("oaf.rustAbis").getOrElse("arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-
-/** rustup's `cargo` (Android Studio may not see rustup's PATH), else `cargo` from PATH; `CARGO` overrides. */
-val cargoExecutable: String = run {
-    val exe = if (System.getProperty("os.name").lowercase().startsWith("windows")) "cargo.exe" else "cargo"
-    val rustup = File(System.getProperty("user.home"), ".cargo/bin/$exe")
-    providers.environmentVariable("CARGO").orNull ?: if (rustup.isFile) rustup.absolutePath else exe
-}
-
-/** Builds `libpdfcraft_android.so` (release profile) for each ABI with cargo-ndk. */
-abstract class CargoNdkBuild : DefaultTask() {
-    @get:Inject abstract val execOperations: ExecOperations
-    @get:Input abstract val cargo: Property<String>
-    @get:Input abstract val workspaceDir: Property<String>
-    @get:Input abstract val ndkDir: Property<String>
-    @get:Input abstract val abis: ListProperty<String>
-    @get:Input abstract val apiLevel: Property<Int>
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun build() {
-        val targets = abis.get().flatMap { listOf("-t", it) }
-        val out = outputDir.get().asFile.absolutePath
-        val cargoHome = System.getenv("CARGO_HOME")?.takeIf { it.isNotBlank() } ?: File(System.getProperty("user.home"), ".cargo").absolutePath
-        val remap = listOf(
-            "--remap-path-prefix=${File(workspaceDir.get()).absolutePath}=/pdfcraft",
-            "--remap-path-prefix=$cargoHome=/cargo",
-        )
-        execOperations.exec {
-            workingDir(workspaceDir.get())
-            environment("ANDROID_NDK_HOME", ndkDir.get())
-            environment("CARGO_ENCODED_RUSTFLAGS", remap.joinToString("\u001f"))
-            commandLine(
-                listOf(cargo.get(), "ndk") + targets +
-                    listOf("--platform", apiLevel.get().toString(), "-o", out, "build", "--release", "--locked", "-p", "pdfcraft-android", "--lib"),
-            )
-        }
-        // cargo-ndk copies every shared library cargo left behind (dylib builds of a few
-        // dependencies); the app's library links them statically, so only it ships
-        File(out).walk().filter { it.isFile && it.name != "libpdfcraft_android.so" }.forEach { it.delete() }
-    }
-}
-
-/** Generates the Kotlin bindings from the library cargo built (UniFFI library mode). */
-abstract class UniffiBindgen : DefaultTask() {
-    @get:Inject abstract val execOperations: ExecOperations
-    @get:Input abstract val cargo: Property<String>
-    @get:Input abstract val workspaceDir: Property<String>
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val library: RegularFileProperty
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val out = outputDir.get().asFile
-        out.deleteRecursively()
-        out.mkdirs()
-        execOperations.exec {
-            workingDir(workspaceDir.get())
-            commandLine(
-                cargo.get(), "run", "--quiet", "--locked", "-p", "pdfcraft-android-bindgen", "--",
-                "generate", library.get().asFile.absolutePath, "--language", "kotlin", "--out-dir", out.absolutePath, "--no-format",
-            )
-        }
-    }
-}
 
 // Release signing is read from a git-ignored keystore.properties (see keystore.properties.sample).
 // Until it's filled in, release builds are signed with the debug key so they still install.
@@ -164,32 +97,6 @@ android {
     }
 }
 
-androidComponents {
-    onVariants { variant ->
-        val name = variant.name.replaceFirstChar { it.uppercase() }
-        val cargoBuild = tasks.register<CargoNdkBuild>("cargoBuild$name") {
-            group = "rust"
-            description = "Builds libpdfcraft_android.so for $rustAbis"
-            cargo.set(cargoExecutable)
-            workspaceDir.set(cargoWorkspaceDir.absolutePath)
-            ndkDir.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
-            abis.set(rustAbis)
-            apiLevel.set(29)
-            // cargo knows what changed
-            outputs.upToDateWhen { false }
-        }
-        val bindgen = tasks.register<UniffiBindgen>("uniffiBindgen$name") {
-            group = "rust"
-            description = "Generates the Kotlin bindings of libpdfcraft_android.so"
-            cargo.set(cargoExecutable)
-            workspaceDir.set(cargoWorkspaceDir.absolutePath)
-            library.set(cargoBuild.flatMap { it.outputDir.file("${rustAbis.first()}/libpdfcraft_android.so") })
-        }
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoBuild, CargoNdkBuild::outputDir)
-        variant.sources.java?.addGeneratedSourceDirectory(bindgen, UniffiBindgen::outputDir)
-    }
-}
-
 // The engine's licence notices travel with the app, copied as they are from rust/.
 val engineLicences = layout.buildDirectory.dir("generated/engineLicences")
 val copyEngineLicences by tasks.registering(Copy::class) {
@@ -203,6 +110,8 @@ android.sourceSets.getByName("main").assets.srcDir(engineLicences)
 tasks.named("preBuild").configure { dependsOn(copyEngineLicences) }
 
 dependencies {
+    // PdfCraft's own Android app: the engine, its Kotlin bindings and the PDF viewer.
+    implementation(project(":pdfcraft"))
     implementation(libs.material.color.utilities)
     implementation(libs.mlkit.document.scanner)
     implementation(libs.mlkit.subject)
@@ -210,6 +119,7 @@ dependencies {
     implementation(libs.exifinterface)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

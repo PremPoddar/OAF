@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "OAF"
 include(":app")
+include(":pdfcraft")

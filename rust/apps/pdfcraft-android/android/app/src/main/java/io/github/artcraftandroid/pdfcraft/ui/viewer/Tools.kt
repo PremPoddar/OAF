@@ -103,7 +103,7 @@ fun ToolLayer(vm: AppViewModel, doc: OpenDocument) {
     val tool = doc.controller.tool
     if (tool == ViewerTool.None || tool == ViewerTool.Edit) return
     when (tool) {
-        ViewerTool.Draw -> DrawLayer(vm, doc)
+        ViewerTool.Draw -> if (doc.controller.drawShape == ShapeMode.None) DrawLayer(vm, doc) else ShapeLayer(vm, doc)
         ViewerTool.Markup -> MarkupLayer(vm, doc)
         ViewerTool.Comment -> TapLayer(doc) { p ->
             if (doc.controller.commentMode == CommentMode.Voice) vm.startVoice(doc, p) else vm.notePrompt = NotePrompt(doc, p)
@@ -340,6 +340,87 @@ private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
 }
 
 @Composable
+private fun ShapeLayer(vm: AppViewModel, doc: OpenDocument) {
+    val ctl = doc.controller
+    val prefs = vm.toolPrefs
+    val color = prefs.color(StyledTool.Ink)
+    val width = prefs.inkWidth
+    data class Drag(val page: Int, val start: Offset, val end: Offset)
+    var drag by remember { mutableStateOf<Drag?>(null) }
+    Box(Modifier.fillMaxSize().toolGestures(
+        doc,
+        onDown = { p ->
+            val at = doc.viewer.screenToPage(p) ?: return@toolGestures
+            drag = Drag(at.page, Offset(at.x, at.y), Offset(at.x, at.y))
+        },
+        onMove = { p ->
+            val d = drag ?: return@toolGestures
+            val at = doc.viewer.screenToPage(p, nearest = true) ?: return@toolGestures
+            if (at.page == d.page) drag = d.copy(end = Offset(at.x, at.y))
+        },
+        onUp = { _, _ ->
+            val d = drag ?: return@toolGestures
+            drag = null
+            if ((d.end - d.start).getDistance() < 4f) return@toolGestures
+            val page = d.page
+            val l = minOf(d.start.x, d.end.x); val t = minOf(d.start.y, d.end.y)
+            val r = maxOf(d.start.x, d.end.x); val b = maxOf(d.start.y, d.end.y)
+            val type = when (ctl.drawShape) {
+                ShapeMode.Rect -> "rectangle"
+                ShapeMode.Oval -> "oval"
+                ShapeMode.Arrow -> "arrow"
+                else -> return@toolGestures
+            }
+            val args = mutableMapOf<String, Any?>(
+                "page" to page + 1,
+                "type" to type,
+                "color" to color.hex(),
+                "width" to width.toDouble(),
+                "author" to prefs.author.ifBlank { null },
+            )
+            when (type) {
+                "rectangle", "oval" -> args["rect"] = listOf(l.toDouble(), t.toDouble(), r.toDouble(), b.toDouble())
+                "arrow" -> {
+                    args["from"] = listOf(d.start.x.toDouble(), d.start.y.toDouble())
+                    args["to"] = listOf(d.end.x.toDouble(), d.end.y.toDouble())
+                }
+            }
+            vm.runTool(doc, "comment_add", args)
+        },
+        onCancel = { drag = null },
+        penDraws = true,
+    )) {
+        Canvas(Modifier.fillMaxSize()) {
+            val d = drag ?: return@Canvas
+            val s = d.start; val e = d.end
+            val l = minOf(s.x, e.x); val t = minOf(s.y, e.y)
+            val r = maxOf(s.x, e.x); val b = maxOf(s.y, e.y)
+            val pp = doc.viewer.pixelsPerPoint(d.page)
+            when (ctl.drawShape) {
+                ShapeMode.Rect -> drawRect(
+                    color.copy(alpha = 0.6f),
+                    topLeft = doc.viewer.pageToScreen(d.page, l, t),
+                    size = Size((r - l) * pp, (b - t) * pp),
+                    style = Stroke(width = width * pp),
+                )
+                ShapeMode.Oval -> drawOval(
+                    color.copy(alpha = 0.6f),
+                    topLeft = doc.viewer.pageToScreen(d.page, l, t),
+                    size = Size((r - l) * pp, (b - t) * pp),
+                    style = Stroke(width = width * pp),
+                )
+                ShapeMode.Arrow -> {
+                    val from = doc.viewer.pageToScreen(d.page, s.x, s.y)
+                    val to = doc.viewer.pageToScreen(d.page, e.x, e.y)
+                    drawLine(color.copy(alpha = 0.6f), from, to, strokeWidth = width * pp)
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
 private fun MarkupLayer(vm: AppViewModel, doc: OpenDocument) {
     val scope = rememberCoroutineScope()
     var drag by remember { mutableStateOf<MarkupDrag?>(null) }
@@ -446,6 +527,10 @@ fun ToolSubToolbar(vm: AppViewModel, doc: OpenDocument) {
                 prefs.updateSnapToShape(!prefs.snapToShape)
                 vm.tell(if (prefs.snapToShape) snapOn else snapOff)
             })
+            SubDivider()
+            SubTool(LucideIcons.RectangleHorizontal, stringResource(R.string.toolbar_shape_rect), ctl.drawShape == ShapeMode.Rect, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Rect) ShapeMode.None else ShapeMode.Rect; ctl.drawEraser = false })
+            SubTool(LucideIcons.Circle, stringResource(R.string.toolbar_shape_oval), ctl.drawShape == ShapeMode.Oval, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Oval) ShapeMode.None else ShapeMode.Oval; ctl.drawEraser = false })
+            SubTool(LucideIcons.ArrowUpRight, stringResource(R.string.toolbar_shape_arrow), ctl.drawShape == ShapeMode.Arrow, { ctl.drawShape = if (ctl.drawShape == ShapeMode.Arrow) ShapeMode.None else ShapeMode.Arrow; ctl.drawEraser = false })
         }
         ViewerTool.Comment -> SubToolbar {
             SubTool(LucideIcons.MessageSquareText, stringResource(R.string.toolbar_text_comment), ctl.commentMode == CommentMode.Text, { ctl.commentMode = CommentMode.Text })

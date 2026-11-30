@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- OAF's extra PDF features, shown in PdfCraft's More sheet. -->
+    <string name="oaf_watermark">Watermark</string>
+    <string name="oaf_watermark_hint">Text…</string>
+    <string name="oaf_flatten_form">Flatten form</string>
+    <string name="oaf_split_pages">Split into pages</string>
+    <string name="oaf_open_with">Open with…</string>
+    <!-- Draw sub-toolbar shape tools. -->
+    <string name="toolbar_shape_rect">Rectangle</string>
+    <string name="toolbar_shape_oval">Oval</string>
+    <string name="toolbar_shape_arrow">Arrow</string>
+</resources>

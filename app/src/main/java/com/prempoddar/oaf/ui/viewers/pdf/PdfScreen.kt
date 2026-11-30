@@ -767,17 +767,21 @@ private fun PageList(
                     if (lay == PdfLayout.SCROLL) {
                         PdfPageView(state, row, pagePx, paper, actions, Modifier.fillMaxWidth().padding(horizontal = margin))
                     } else {
-                        Row(
+                        Box(
                             Modifier.fillParentMaxHeight().fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(margin, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
+                            contentAlignment = Alignment.Center,
                         ) {
-                            // A paged layout fits whole pages, so zoom stays out of it: it would only crop.
-                            val share = (viewW - margin * (perRow + 1)) / perRow
-                            for (p in row * perRow until ((row + 1) * perRow).coerceAtMost(state.pages.size)) {
-                                val info = state.pages[p]
-                                val fit = minOf(share, availH * info.width / info.height)
-                                PdfPageView(state, p, with(density) { (fit * renderZoom).roundToPx() }.coerceAtMost(3200), paper, actions, Modifier.width(fit))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(margin, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // A paged layout fits whole pages, so zoom stays out of it: it would only crop.
+                                val share = (viewW - margin * (perRow + 1)) / perRow
+                                for (p in row * perRow until ((row + 1) * perRow).coerceAtMost(state.pages.size)) {
+                                    val info = state.pages[p]
+                                    val fit = minOf(share, availH * info.width / info.height)
+                                    PdfPageView(state, p, with(density) { (fit * renderZoom).roundToPx() }.coerceAtMost(3200), paper, actions, Modifier.width(fit))
+                                }
                             }
                         }
                     }

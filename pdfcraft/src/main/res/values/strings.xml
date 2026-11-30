@@ -25,6 +25,15 @@
     <string name="unlock_password_body">%1$s allows this change only with its permissions password. Enter it to remove the password.</string>
     <string name="unlock_password_hint">Password</string>
     <string name="unlock_password_wrong">Wrong password. Try again.</string>
+    <!-- Compressing to a chosen size. -->
+    <string name="tools_compress_custom">Custom size</string>
+    <string name="tools_compress_custom_desc">Make it as small as a size you choose</string>
+    <string name="tools_compress_size_hint">Size</string>
+    <string name="tools_compress_kb">KB</string>
+    <string name="tools_compress_mb">MB</string>
+    <string name="tools_compress_current">Current size: %1$s</string>
+    <string name="tools_compress_range">Between %1$s and %2$s</string>
+    <string name="msg_compress_target_unreachable">Could not make it that small. The smallest was %1$s.</string>
     <!-- OAF's extra PDF features, shown in PdfCraft's More sheet. -->
     <string name="oaf_watermark">Watermark</string>
     <string name="oaf_watermark_hint">Text…</string>

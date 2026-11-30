@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.annotation.StringRes
+import io.github.artcraftandroid.pdfcraft.PdfCompression
 import io.github.artcraftandroid.pdfcraft.R
 import io.github.artcraftandroid.pdfcraft.engine.toBitmap
 import io.github.artcraftandroid.pdfcraft.ui.viewer.formatSize
@@ -246,21 +247,56 @@ private fun ToolChoice(selected: Boolean, name: String, description: String?, on
     }
 }
 
-/** Compress PDF: one of three levels (medium by default), then a smaller copy in Downloads. */
+/** Compress PDF: one of three levels (medium by default) or a size of your own, then a smaller copy in Downloads. */
 @Composable
 fun CompressScreen(vm: AppViewModel, doc: OpenDocument) {
     val c = pdfColors
     var level by remember { mutableStateOf(1) }
+    var custom by remember { mutableStateOf(false) }
+    var sizeText by remember { mutableStateOf("") }
+    var inMb by remember { mutableStateOf(false) }
+    val current = doc.info.fileSize.toLong()
+    val target = PdfCompression.parseSize(sizeText, kb = !inMb)
+    val targetOk = PdfCompression.validTarget(target, current)
     val levels = listOf(
         stringResource(R.string.tools_compress_high) to stringResource(R.string.tools_compress_high_desc),
         stringResource(R.string.tools_compress_medium) to stringResource(R.string.tools_compress_medium_desc),
         stringResource(R.string.tools_compress_low) to stringResource(R.string.tools_compress_low_desc),
     )
-    ToolPage(stringResource(R.string.common_tool_compress), { vm.toolScreen = null }, stringResource(R.string.tools_compress_action), true, { vm.compress(doc, level) }) {
+    ToolPage(
+        stringResource(R.string.common_tool_compress), { vm.toolScreen = null }, stringResource(R.string.tools_compress_action),
+        if (custom) targetOk else true,
+        { if (custom) vm.compressTo(doc, target!!) else vm.compress(doc, level) },
+    ) {
         OutlinedFileCard(vm, doc)
         Text(stringResource(R.string.tools_compression_level), color = c.label, fontSize = 15.sp, modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 4.dp))
-        levels.forEachIndexed { i, (name, desc) -> ToolChoice(level == i, name, desc) { level = i } }
+        levels.forEachIndexed { i, (name, desc) -> ToolChoice(!custom && level == i, name, desc) { level = i; custom = false } }
+        ToolChoice(custom, stringResource(R.string.tools_compress_custom), stringResource(R.string.tools_compress_custom_desc)) { custom = true }
+        if (custom) {
+            PdfField(
+                sizeText, { sizeText = it }, stringResource(R.string.tools_compress_size_hint),
+                modifier = Modifier.padding(horizontal = 24.dp).padding(top = 12.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                UnitChoice(stringResource(R.string.tools_compress_kb), !inMb) { inMb = false }
+                UnitChoice(stringResource(R.string.tools_compress_mb), inMb) { inMb = true }
+            }
+            Text(stringResource(R.string.tools_compress_current, formatSize(current)), color = c.text, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            Text(stringResource(R.string.tools_compress_range, formatSize(PdfCompression.MIN_TARGET_BYTES), formatSize(current - 1)), color = if (targetOk) c.text else c.red, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 24.dp))
+        }
     }
+}
+
+/** One unit (KB or MB) of the custom size, picked with a tap. */
+@Composable
+private fun UnitChoice(unit: String, selected: Boolean, onClick: () -> Unit) {
+    val c = pdfColors
+    Text(
+        unit, color = if (selected) c.toolAccent else c.text, fontSize = 15.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp),
+    )
 }
 
 /** A password field of Set password: its label above an outlined box, with the eye to show it. */

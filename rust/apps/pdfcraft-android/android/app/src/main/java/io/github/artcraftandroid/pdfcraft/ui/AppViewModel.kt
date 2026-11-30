@@ -1,6 +1,7 @@
 package io.github.artcraftandroid.pdfcraft.ui
 
 import android.app.ActivityManager
+import io.github.artcraftandroid.pdfcraft.PdfCompression
 import io.github.artcraftandroid.pdfcraft.ui.home.FileTool
 import io.github.artcraftandroid.pdfcraft.ui.viewer.FillElement
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -2247,12 +2248,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Compress PDF at [level] (0 high, 1 medium, 2 low compression). */
     fun compress(doc: OpenDocument, level: Int) = job(text(R.string.msg_busy_compressing)) { eng ->
-        val (ppi, above, quality) = when (level) {
-            0 -> Triple(72, 108, 40)
-            2 -> Triple(300, 450, 80)
-            else -> Triple(150, 225, 60)
-        }
-        val images = mapOf("downsample" to true, "ppi" to ppi, "above_ppi" to above, "compression" to "jpeg", "quality" to quality)
+        val s = PdfCompression.preset(level)
+        val images = mapOf("downsample" to true, "ppi" to s.ppi, "above_ppi" to s.abovePpi, "compression" to "jpeg", "quality" to s.quality)
         val out = tempFile("pdf")
         eng.tool("doc_optimize", mapOf(
             "doc" to doc.id, "path" to out.absolutePath, "color" to images, "gray" to images,
@@ -2266,6 +2263,35 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             return@job
         }
         deliver(out, "${doc.title}_compressed.pdf")
+    }
+
+    /** Make the document at most [target] bytes: the best result that fits is kept, or none. */
+    fun compressTo(doc: OpenDocument, target: Long) = job(text(R.string.msg_busy_compressing)) { eng ->
+        var smallest = Long.MAX_VALUE
+        for (settings in PdfCompression.attempts()) {
+            val out = tempFile("pdf")
+            val images = mapOf(
+                "downsample" to true, "ppi" to settings.ppi, "above_ppi" to settings.abovePpi,
+                "compression" to "jpeg", "quality" to settings.quality,
+            )
+            eng.tool("doc_optimize", mapOf(
+                "doc" to doc.id, "path" to out.absolutePath, "color" to images, "gray" to images,
+                "discard_thumbnails" to true, "remove_unreferenced_dests" to true,
+            ))
+            if (!out.exists()) {
+                out.delete()
+                continue
+            }
+            val size = out.length()
+            if (size < smallest) smallest = size
+            if (size <= target) {
+                toolScreen = null
+                deliver(out, "${doc.title}_compressed.pdf")
+                return@job
+            }
+            out.delete()
+        }
+        tell(text(R.string.msg_compress_target_unreachable, android.text.format.Formatter.formatShortFileSize(getApplication(), smallest)))
     }
 
     /** Combine the gathered files, in order, into [name].pdf. */

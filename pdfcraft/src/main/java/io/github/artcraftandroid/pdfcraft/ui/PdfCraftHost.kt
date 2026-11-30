@@ -40,6 +40,7 @@ fun PdfCraftHost(vm: AppViewModel, onClose: () -> Unit) {
     val saveCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> vm.copyTo(uri) }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> vm.addImage(uri) }
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> vm.onPhotosPicked(uris) }
+    val pickPagePhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris -> vm.onPagePhotosPicked(uris) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> vm.onScanPhoto(ok) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> vm.onMicPermission(granted) }
     // The view model asks for one kind of file at a time, so the picker that answers keeps the kind.
@@ -66,6 +67,7 @@ fun PdfCraftHost(vm: AppViewModel, onClose: () -> Unit) {
         }
         launch { for (u in vm.imagePicks) pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         launch { for (u in vm.photoPicks) pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        launch { for (u in vm.pagePhotoPicks) pickPagePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         launch {
             for (f in vm.cameraShots) {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)

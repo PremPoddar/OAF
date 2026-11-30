@@ -3,6 +3,12 @@
     <!-- Leaving an edited document. -->
     <string name="root_close_title">Save changes?</string>
     <string name="root_close_body">Save your changes to %1$s before closing?</string>
+    <!-- Pages added to the open document. -->
+    <string name="sheet_add_pages">Add pages</string>
+    <string name="add_pages_scan">Scan pages</string>
+    <string name="add_pages_photos">From photos</string>
+    <string name="add_pages_file">From a PDF file</string>
+    <string name="msg_busy_adding_pages">Adding pages…</string>
     <!-- OAF's extra PDF features, shown in PdfCraft's More sheet. -->
     <string name="oaf_watermark">Watermark</string>
     <string name="oaf_watermark_hint">Text…</string>

@@ -454,6 +454,7 @@ fun ViewerScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit = { vm
                 ViewerSheet.MoreTools -> MoreToolsSheet(vm, doc)
                 ViewerSheet.Signatures -> SignaturesSheet(vm, doc)
                 ViewerSheet.Properties -> PropertiesSheet(vm, doc)
+                ViewerSheet.AddPages -> AddPagesSheet(vm, doc)
                 ViewerSheet.None -> Unit
             }
         }

@@ -2140,6 +2140,35 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     var insertScanAt: Pair<OpenDocument, Int>? = null
     private var insertFileAt: Pair<OpenDocument, Int>? = null
 
+    /** Photos picked to become pages of the open document. */
+    val pagePhotoPicks = Channel<Unit>(Channel.BUFFERED)
+    private var insertPhotosAt: Pair<OpenDocument, Int>? = null
+
+    fun pickPhotosForPages(doc: OpenDocument, at: Int) {
+        insertPhotosAt = doc to at
+        pagePhotoPicks.trySend(Unit)
+    }
+
+    fun onPagePhotosPicked(uris: List<Uri>) {
+        val (doc, at) = insertPhotosAt ?: return
+        insertPhotosAt = null
+        if (uris.isEmpty()) return
+        job(text(R.string.msg_busy_adding_pages)) { eng ->
+            val files = withContext(Dispatchers.IO) { uris.map { copyIn(it) } }
+            val out = tempFile("pdf")
+            val created = eng.tool("doc_create", mapOf(
+                "from" to "images", "paths" to files.map { it.absolutePath }, "dpi" to 150,
+            )).optLong("doc")
+            try {
+                eng.tool("doc_save", mapOf("doc" to created, "path" to out.absolutePath, "full" to true))
+            } finally {
+                runCatching { eng.tool("doc_close", mapOf("doc" to created, "discard_changes" to true)) }
+            }
+            eng.tool("page_insert_file", mapOf("doc" to doc.id, "path" to out.absolutePath, "at" to at))
+            refresh(doc)
+        }
+    }
+
     fun pickFiles(kind: FilePickKind) {
         filePicks.trySend(kind)
     }

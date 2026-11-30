@@ -77,7 +77,9 @@ class PdfSession private constructor(
     fun redo() { if (canRedo) { execute("edit_redo"); unsaved++ } }
 
     fun execute(tool: String, args: Map<String, Any?> = emptyMap()): JSONObject {
-        val out = engine.execute(tool, toJson(args).toString())
+        // Every tool takes the document; callers only name it when they have more than one.
+        val full = if ("doc" in args) args else args + ("doc" to doc.toLong())
+        val out = engine.execute(tool, toJson(full).toString())
         return if (out.trimStart().startsWith("{")) JSONObject(out) else JSONObject()
     }
 

@@ -135,6 +135,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.pdf.Box as PBox
@@ -485,7 +486,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
             } else IconButton(onClick = tap { searching = true; chrome.show() }) { Icon(Icons.Rounded.Search, "Find") }
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(menu, onDismissRequest = { menu = false }, offset = DpOffset(x = (-260).dp, y = 0.dp)) {
                     if (dirty) DropdownMenuItem(text = { Text("Find…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; searching = true })
                     DropdownMenuItem(text = { Text("Contents") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Toc, null) }, onClick = tap { menu = false; outlineOpen = true })
                     DropdownMenuItem(text = { Text("Go to page…") }, onClick = tap { menu = false; goTo = true })

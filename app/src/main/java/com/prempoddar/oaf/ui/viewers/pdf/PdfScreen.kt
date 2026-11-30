@@ -768,7 +768,7 @@ private fun PageList(
                         PdfPageView(state, row, pagePx, paper, actions, Modifier.fillMaxWidth().padding(horizontal = margin))
                     } else {
                         Box(
-                            Modifier.fillParentMaxHeight().fillMaxWidth(),
+                            Modifier.fillMaxWidth().height(availH),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(

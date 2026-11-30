@@ -1,209 +1,82 @@
 package com.prempoddar.oaf.pdf
 
-import android.graphics.Path
-import android.graphics.PointF
-import com.tom_roush.pdfbox.contentstream.PDFGraphicsStreamEngine
-import com.tom_roush.pdfbox.contentstream.operator.Operator
-import com.tom_roush.pdfbox.cos.COSArray
-import com.tom_roush.pdfbox.cos.COSBase
-import com.tom_roush.pdfbox.cos.COSFloat
-import com.tom_roush.pdfbox.cos.COSName
-import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
-import com.tom_roush.pdfbox.pdfwriter.ContentStreamWriter
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
-import com.tom_roush.pdfbox.pdmodel.common.PDStream
-import com.tom_roush.pdfbox.pdmodel.font.PDFont
-import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
-import com.tom_roush.pdfbox.pdmodel.font.PDType3Font
-import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
-import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImage
-import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-import com.tom_roush.pdfbox.util.Matrix
-import com.tom_roush.pdfbox.util.Vector
-import java.io.InputStream
-import kotlin.math.abs
-import kotlin.math.sqrt
+import android.graphics.Bitmap
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
-/** Something on a page that can be picked: a line of text, a picture, a drawn shape, or an embedded drawing. */
+/** Something on a page that can be picked: a line of text or a picture. */
 class PdfElement internal constructor(
     val kind: Kind,
-    /** Indexes of the content-stream operators that make it. */
-    internal val ops: List<Int>,
+    /** Paragraph number, added-content index or image number, depending on [source]. */
+    internal val ref: Int,
+    internal val source: Source,
     val box: Box,
     val text: String = "",
-    internal val info: TextInfo? = null,
-    /** The pieces a tap can land on: each text operator's box for a line, otherwise just [box]. */
+    /** The pieces a tap can land on; one box for everything the engine lists. */
     val parts: List<Box> = listOf(box),
+    /** Points, for showing and keeping the text's size when it's edited. */
+    val fontSize: Float = 0f,
+    /** RGB of the text. */
+    val color: Int = 0,
+    val fontName: String = "",
 ) {
     enum class Kind { TEXT, IMAGE, SHAPE, OBJECT }
 
-    /** Points, for showing and keeping the text's size when it's edited. */
-    val fontSize get() = info?.let { it.size * it.scale } ?: 0f
-    /** RGB of the text. */
-    val color get() = info?.color ?: 0
-    val fontName get() = info?.font?.name.orEmpty()
+    internal enum class Source { PARAGRAPH, ADDED_TEXT, ADDED_IMAGE, IMAGE, FORM }
 }
 
-internal class TextInfo(
-    val tm: Matrix, val ctm: Matrix, val endTm: Matrix, val size: Float, val hScale: Float,
-    val font: PDFont?, val fontResource: COSName?, val color: Int,
-) {
-    /** Size as it appears on the page, through the text and graphics matrices. */
-    val scale: Float get() = tm.multiply(ctm).let { sqrt(it.scaleY * it.scaleY + it.shearY * it.shearY) }
-}
-
-/** Fonts used when text is edited or added and the document's own font can't be reused. */
+/** Fonts offered when text is added; the engine's three standard families. */
 enum class FontFamilyChoice { SANS, SERIF, MONO }
 
-fun interface FontSource {
-    fun open(family: FontFamilyChoice): InputStream
-}
-
 object PdfContent {
-    private val TEXT_OPS = setOf("Tj", "TJ", "'", "\"")
-    private val PATH_BUILD = setOf("m", "l", "c", "v", "y", "h", "re")
-    private val PATH_PAINT = setOf("S", "s", "f", "F", "f*", "B", "B*", "b", "b*")
-
-    private class OpRecord(val index: Int, val kind: PdfElement.Kind, var box: Box?, val text: StringBuilder = StringBuilder(), var info: TextInfo? = null)
-
-    private class Scanner(page: PDPage, val geom: PageGeom) : PDFGraphicsStreamEngine(page) {
-        var index = -1
-        var depth = 0
-        val records = LinkedHashMap<Int, OpRecord>()
-        var fontResource: COSName? = null
-        private var pathStart = -1
-        private var pathBox: Box? = null
-        private var pathClip = false
-        private var current = PointF()
-        private var pendingText: Triple<Matrix, Matrix, Int>? = null
-
-        private fun displayBox(points: List<PointF>): Box = points.map { geom.toDisplay(it.x, it.y) }.let { p ->
-            Box(p.minOf { it.first }, p.minOf { it.second }, p.maxOf { it.first }, p.maxOf { it.second })
-        }
-
-        private fun addToCurrent(kind: PdfElement.Kind, b: Box) {
-            val rec = records.getOrPut(index) { OpRecord(index, if (depth > 0) PdfElement.Kind.OBJECT else kind, null) }
-            rec.box = rec.box?.union(b) ?: b
-        }
-
-        /** Above zero while an operator runs other operators itself (' runs T* and Tj, TD runs TL and Td). */
-        private var nesting = 0
-
-        override fun processOperator(operator: Operator, operands: MutableList<COSBase>) {
-            val name = operator.name
-            val top = nesting == 0 && depth == 0
-            if (top) {
-                index++
-                if (name == "Tf") fontResource = operands.firstOrNull() as? COSName
-                if (name in PATH_BUILD && pathStart < 0) pathStart = index
-                if (name in TEXT_OPS) {
-                    val gs = graphicsState
-                    val color = runCatching { gs.nonStrokingColor.toRGB() }.getOrDefault(0)
-                    pendingText = Triple(textMatrix.clone(), gs.currentTransformationMatrix.clone(), color)
-                }
-            }
-            nesting++
-            try { super.processOperator(operator, operands) } finally { nesting-- }
-            if (top && name in TEXT_OPS) {
-                val (tm, ctm, color) = pendingText ?: return
-                val ts = graphicsState.textState
-                // For ' and " the line moves first, so the start is the new line's matrix.
-                val start = if (name == "Tj" || name == "TJ") tm else textLineMatrix.clone()
-                val rec = records.getOrPut(index) { OpRecord(index, PdfElement.Kind.TEXT, null) }
-                rec.info = TextInfo(start, ctm, textMatrix.clone(), ts.fontSize, ts.horizontalScaling / 100f, ts.font, fontResource, color)
-            }
-        }
-
-        override fun showForm(form: PDFormXObject) { depth++; try { super.showForm(form) } finally { depth-- } }
-
-        override fun showGlyph(textRenderingMatrix: Matrix, font: PDFont, code: Int, displacement: Vector) {
-            val w = displacement.x
-            val corners = listOf(0f to -0.22f, w to -0.22f, 0f to 0.8f, w to 0.8f).map { (x, y) -> textRenderingMatrix.transformPoint(x, y) }
-            addToCurrent(PdfElement.Kind.TEXT, displayBox(corners))
-            if (depth == 0) records[index]?.text?.append(runCatching { font.toUnicode(code) }.getOrNull() ?: "")
-        }
-
-        override fun drawImage(pdImage: PDImage) {
-            val m = graphicsState.currentTransformationMatrix
-            addToCurrent(PdfElement.Kind.IMAGE, displayBox(listOf(m.transformPoint(0f, 0f), m.transformPoint(1f, 0f), m.transformPoint(0f, 1f), m.transformPoint(1f, 1f))))
-        }
-
-        private fun grow(x: Float, y: Float) {
-            val (dx, dy) = geom.toDisplay(x, y)
-            val b = Box(dx, dy, dx, dy)
-            if (depth > 0) addToCurrent(PdfElement.Kind.OBJECT, b) else pathBox = pathBox?.union(b) ?: b
-        }
-
-        override fun appendRectangle(p0: PointF, p1: PointF, p2: PointF, p3: PointF) { listOf(p0, p1, p2, p3).forEach { grow(it.x, it.y) }; current = p0 }
-        override fun moveTo(x: Float, y: Float) { grow(x, y); current = PointF(x, y) }
-        override fun lineTo(x: Float, y: Float) { grow(x, y); current = PointF(x, y) }
-        override fun curveTo(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) { grow(x1, y1); grow(x2, y2); grow(x3, y3); current = PointF(x3, y3) }
-        override fun getCurrentPoint(): PointF = current
-        override fun closePath() = Unit
-        override fun clip(windingRule: Path.FillType) { if (depth == 0) pathClip = true }
-        override fun endPath() = finishPath(paint = false)
-        override fun strokePath() = finishPath(paint = true)
-        override fun fillPath(windingRule: Path.FillType) = finishPath(paint = true)
-        override fun fillAndStrokePath(windingRule: Path.FillType) = finishPath(paint = true)
-        override fun shadingFill(shadingName: COSName) = Unit
-
-        private fun finishPath(paint: Boolean) {
-            if (depth > 0) return
-            val box = pathBox
-            if (paint && !pathClip && pathStart >= 0 && box != null) {
-                // Hairlines get some thickness so they can be tapped.
-                val pad = 0.004f
-                val rec = OpRecord(pathStart, PdfElement.Kind.SHAPE, Box(box.l - pad, box.t - pad, box.r + pad, box.b + pad))
-                rec.text.append(index.toString()) // last operator of the path
-                records[pathStart] = rec
-            }
-            pathStart = -1; pathBox = null; pathClip = false
-        }
-    }
-
-    /** Everything that can be picked on page [pageIndex], text gathered into lines. */
-    fun elements(doc: PDDocument, pageIndex: Int): List<PdfElement> {
-        val page = doc.getPage(pageIndex)
-        val geom = PageGeom(page)
-        val scanner = Scanner(page, geom)
-        runCatching { scanner.processPage(page) }
+    /** Everything that can be picked on page [pageIndex] (0-based): text paragraphs, added text, pictures. */
+    fun elements(session: PdfSession, pageIndex: Int): List<PdfElement> {
+        val info = session.document().pages.getOrNull(pageIndex) ?: return emptyList()
+        val (w, h) = info.width to info.height
         val out = ArrayList<PdfElement>()
-        var line: MutableList<OpRecord>? = null
-        fun flushLine() {
-            val l = line ?: return
-            line = null
-            val text = StringBuilder()
-            l.forEachIndexed { i, r ->
-                if (i > 0) {
-                    val prev = l[i - 1].box!!; val b = r.box!!
-                    if (b.l - prev.r > prev.height * 0.2f && !text.endsWith(" ") && !r.text.startsWith(" ")) text.append(' ')
-                }
-                text.append(r.text)
-            }
-            out += PdfElement(PdfElement.Kind.TEXT, l.map { it.index }, l.map { it.box!! }.reduce(Box::union), text.toString(), l.first().info, l.map { it.box!! })
+
+        val paragraphs = session.execute("text_paragraphs", mapOf("doc" to session.doc.toLong(), "page" to pageIndex + 1))
+        paragraphs.optJSONArray("paragraphs")?.objects()?.forEach { p ->
+            val text = p.optString("text")
+            if (text.isBlank()) return@forEach
+            out += PdfElement(
+                PdfElement.Kind.TEXT, p.optInt("paragraph"), PdfElement.Source.PARAGRAPH,
+                PageGeom.boxOf(p.optJSONArray("rect").floats(), w, h), text,
+                fontSize = p.optDouble("size", 0.0).toFloat(),
+                color = rgb(p.optString("color")),
+                fontName = p.optString("font"),
+            )
         }
-        for (rec in scanner.records.values.sortedBy { it.index }) {
-            val box = rec.box ?: continue
-            when (rec.kind) {
-                PdfElement.Kind.TEXT -> {
-                    if (rec.text.isBlank()) continue
-                    val l = line
-                    val last = l?.lastOrNull()?.box
-                    // Same baseline and close by: part of the same line.
-                    if (l != null && last != null && abs(last.b - box.b) < last.height * 0.35f && box.l >= last.l && box.l - last.r < last.height * 2.5f) l += rec
-                    else { flushLine(); line = mutableListOf(rec) }
-                }
-                PdfElement.Kind.SHAPE -> {
-                    flushLine()
-                    val last = rec.text.toString().toIntOrNull() ?: rec.index
-                    out += PdfElement(PdfElement.Kind.SHAPE, (rec.index..last).toList(), box)
-                }
-                else -> { flushLine(); out += PdfElement(rec.kind, listOf(rec.index), box) }
+
+        val added = session.execute("content_list", mapOf("doc" to session.doc.toLong()))
+        added.optJSONArray("items")?.objects()?.forEach { item ->
+            if (item.optInt("page") != pageIndex + 1) return@forEach
+            val box = PageGeom.boxOf(item.optJSONArray("rect").floats(), w, h)
+            val index = item.optInt("index")
+            if (item.optString("type") == "text") {
+                out += PdfElement(
+                    PdfElement.Kind.TEXT, index, PdfElement.Source.ADDED_TEXT, box, item.optString("text"),
+                    fontSize = item.optDouble("size", 0.0).toFloat(),
+                    fontName = item.optString("font"),
+                )
+            } else {
+                out += PdfElement(PdfElement.Kind.IMAGE, index, PdfElement.Source.ADDED_IMAGE, box)
             }
         }
-        flushLine()
+
+        val images = session.execute("page_images", mapOf("doc" to session.doc.toLong(), "page" to pageIndex + 1))
+        images.optJSONArray("images")?.objects()?.forEach { image ->
+            val rect = image.optJSONArray("visible_rect") ?: image.optJSONArray("rect") ?: return@forEach
+            val form = image.optString("kind") == "form"
+            out += PdfElement(
+                if (form) PdfElement.Kind.OBJECT else PdfElement.Kind.IMAGE,
+                image.optInt("image"),
+                if (form) PdfElement.Source.FORM else PdfElement.Source.IMAGE,
+                PageGeom.boxOf(rect.floats(), w, h),
+                image.optString("name"),
+            )
+        }
         return out
     }
 
@@ -237,69 +110,81 @@ object PdfContent {
         return elements.map { it to distance(it.box) }.filter { it.second < 0.03f }.sortedBy { it.second }.map { it.first }
     }
 
-    // ---------------------------------------------------------------- rewriting
-
-    private fun rewrite(doc: PDDocument, page: PDPage, replace: (index: Int, op: Operator, operands: List<COSBase>) -> List<Any>?) {
-        val parser = PDFStreamParser(page)
-        val tokens = ArrayList<Any>()
-        var operands = ArrayList<COSBase>()
-        var index = -1
-        while (true) {
-            val token = parser.parseNextToken() ?: break
-            if (token is Operator) {
-                index++
-                val r = replace(index, token, operands)
-                if (r == null) { tokens.addAll(operands); tokens += token } else tokens.addAll(r)
-                operands = ArrayList()
-            } else if (token is COSBase) operands += token
+    /** Removes elements. Text is removed from its paragraph, leaving the rest of the page as it was. */
+    fun delete(session: PdfSession, pageIndex: Int, elements: List<PdfElement>) {
+        val page = pageIndex + 1
+        // Each kind has its own numbering, so delete each group from the end: removing one of the
+        // added items or pictures shifts the ones after it down.
+        val groups = elements.groupBy { e ->
+            when (e.source) {
+                PdfElement.Source.ADDED_TEXT, PdfElement.Source.ADDED_IMAGE -> 0
+                PdfElement.Source.IMAGE, PdfElement.Source.FORM -> 1
+                PdfElement.Source.PARAGRAPH -> 2
+            }
         }
-        tokens.addAll(operands)
-        val stream = PDStream(doc)
-        stream.createOutputStream(COSName.FLATE_DECODE).use { ContentStreamWriter(it).writeTokens(tokens) }
-        page.setContents(stream)
-    }
-
-    /** Removes elements. Text is replaced by an equal gap so the rest of its line stays where it was. */
-    fun delete(doc: PDDocument, pageIndex: Int, elements: List<PdfElement>) {
-        val page = doc.getPage(pageIndex)
-        // Text operators need their own advance, which only a fresh scan knows.
-        val scan = Scanner(page, PageGeom(page)).also { runCatching { it.processPage(page) } }
-        val remove = elements.flatMap { it.ops }.toSet()
-        rewrite(doc, page) { i, op, operands ->
-            if (i !in remove) return@rewrite null
-            when (op.name) {
-                "Tj", "TJ", "'", "\"" -> {
-                    val info = scan.records[i]?.info
-                    val gap = info?.let { advanceGap(it) }
-                    val move = buildList<Any> {
-                        if (op.name == "'") add(Operator.getOperator("T*"))
-                        if (op.name == "\"") {
-                            add(operands[0]); add(Operator.getOperator("Tw")); add(operands[1]); add(Operator.getOperator("Tc")); add(Operator.getOperator("T*"))
-                        }
-                        if (gap != null && gap != 0f) { add(COSArray().apply { add(COSFloat(gap)) }); add(Operator.getOperator("TJ")) }
-                    }
-                    move
+        for (group in groups.values) {
+            for (e in group.sortedByDescending { it.ref }) {
+                when (e.source) {
+                    PdfElement.Source.PARAGRAPH -> session.mutate("text_edit", mapOf("doc" to session.doc.toLong(), "page" to page, "paragraph" to e.ref, "text" to ""))
+                    PdfElement.Source.ADDED_TEXT, PdfElement.Source.ADDED_IMAGE ->
+                        session.mutate("content_delete", mapOf("doc" to session.doc.toLong(), "page" to page, "index" to e.ref))
+                    PdfElement.Source.IMAGE, PdfElement.Source.FORM ->
+                        session.mutate("image_edit", mapOf("doc" to session.doc.toLong(), "page" to page, "image" to e.ref, "action" to "delete"))
                 }
-                else -> emptyList()
             }
         }
     }
 
-    /** The TJ adjustment that moves the text position as far as the removed text did. */
-    private fun advanceGap(info: TextInfo): Float? {
-        val a = info.tm.scaleX; val b = info.tm.shearY
-        val dx = info.endTm.translateX - info.tm.translateX
-        val dy = info.endTm.translateY - info.tm.translateY
-        val norm = a * a + b * b
-        if (norm == 0f || info.size == 0f || info.hScale == 0f) return null
-        val tx = (dx * a + dy * b) / norm
-        return -tx / (info.size * info.hScale) * 1000f
+    /** Replaces a paragraph's or added text's words. Empty text deletes it. */
+    fun replaceText(session: PdfSession, pageIndex: Int, element: PdfElement, text: String) {
+        if (text == element.text) return
+        val page = pageIndex + 1
+        when (element.source) {
+            PdfElement.Source.PARAGRAPH -> session.mutate("text_edit", mapOf(
+                "doc" to session.doc.toLong(), "page" to page, "paragraph" to element.ref, "text" to text,
+            ))
+            PdfElement.Source.ADDED_TEXT -> if (text.isEmpty()) {
+                session.mutate("content_delete", mapOf("doc" to session.doc.toLong(), "page" to page, "index" to element.ref))
+            } else {
+                session.mutate("content_update", mapOf("doc" to session.doc.toLong(), "page" to page, "index" to element.ref, "text" to text))
+            }
+            else -> error("Not text")
+        }
     }
 
-    private fun isSubset(font: PDFont) = font.name?.let { it.length > 7 && it[6] == '+' && it.substring(0, 6).all(Char::isUpperCase) } == true
+    /** Adds text with its top-left at ([x], [y]) on the page as shown (display 0–1). */
+    fun addText(session: PdfSession, pageIndex: Int, x: Float, y: Float, text: String, sizePt: Float, rgb: Int, family: FontFamilyChoice) {
+        val info = session.document().pages.getOrNull(pageIndex) ?: return
+        session.mutate("page_add_text", mapOf(
+            "doc" to session.doc.toLong(),
+            "page" to pageIndex + 1,
+            "text" to text,
+            "at" to listOf(x * info.width, y * info.height),
+            "width" to ((1f - x) * info.width).coerceAtLeast(sizePt * 4),
+            "font" to when (family) { FontFamilyChoice.SERIF -> "times"; FontFamilyChoice.MONO -> "courier"; else -> "helvetica" },
+            "size" to sizePt,
+            "color" to colour(rgb),
+        ))
+    }
 
-    private fun canShow(font: PDFont, text: String) = font !is PDType3Font && !isSubset(font) && runCatching { font.encode(text) }.isSuccess
+    /** Draws a picture filling [box] (display 0–1). */
+    fun addImage(session: PdfSession, pageIndex: Int, box: Box, bitmap: Bitmap) {
+        val info = session.document().pages.getOrNull(pageIndex) ?: return
+        val file = File.createTempFile("oaf-image", ".png")
+        try {
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            session.mutate("page_add_image", mapOf(
+                "doc" to session.doc.toLong(),
+                "page" to pageIndex + 1,
+                "path" to file.absolutePath,
+                "rect" to PageGeom.rect(box, info.width, info.height),
+            ))
+        } finally {
+            file.delete()
+        }
+    }
 
+    /** Which family a source font name belongs to, for keeping the look when adding text. */
     fun familyFor(fontName: String): FontFamilyChoice {
         val n = fontName.lowercase()
         return when {
@@ -309,60 +194,17 @@ object PdfContent {
         }
     }
 
-    /**
-     * Replaces a line of text. The document's own font is kept when it has every character needed;
-     * otherwise (usually because only the characters already used were embedded) a matching
-     * family is substituted.
-     */
-    fun replaceText(doc: PDDocument, pageIndex: Int, element: PdfElement, text: String, fonts: FontSource) {
-        val info = element.info ?: error("Not text")
-        delete(doc, pageIndex, listOf(element))
-        if (text.isEmpty()) return
-        val page = doc.getPage(pageIndex)
-        val own = info.font?.takeIf { f -> text.lines().all { canShow(f, it) } }
-        val font = own ?: PDType0Font.load(doc, fonts.open(familyFor(info.font?.name.orEmpty())), true)
-        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-            cs.beginText()
-            cs.setFont(font, info.size)
-            cs.setNonStrokingColor((info.color shr 16 and 0xFF) / 255f, (info.color shr 8 and 0xFF) / 255f, (info.color and 0xFF) / 255f)
-            cs.setTextMatrix(info.tm.multiply(info.ctm))
-            text.lines().forEachIndexed { i, l ->
-                if (i > 0) cs.newLineAtOffset(0f, -info.size * 1.2f)
-                cs.showText(showable(font, l))
-            }
-            cs.endText()
-        }
-    }
+    private fun colour(rgb: Int) = "#%06X".format(rgb and 0xFFFFFF)
 
-    private fun showable(font: PDFont, s: String): String = if (runCatching { font.encode(s) }.isSuccess) s else s.map { c -> if (runCatching { font.encode(c.toString()) }.isSuccess) c else '?' }.joinToString("")
+    private fun rgb(hex: String): Int = runCatching { hex.removePrefix("#").toLong(16).toInt() }.getOrDefault(0)
+}
 
-    /** Adds text with its top-left at ([x], [y]) on the page as shown, upright however the page is rotated. */
-    fun addText(doc: PDDocument, pageIndex: Int, x: Float, y: Float, text: String, sizePt: Float, rgb: Int, family: FontFamilyChoice, fonts: FontSource) {
-        val page = doc.getPage(pageIndex)
-        val geom = PageGeom(page)
-        val font = PDType0Font.load(doc, fonts.open(family), true)
-        val (ux, uy) = geom.toUser(x, y + sizePt * 0.85f / geom.displayHeight)
-        val theta = Math.toRadians(geom.rotation.toDouble())
-        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-            cs.beginText()
-            cs.setFont(font, sizePt)
-            cs.setNonStrokingColor((rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f)
-            cs.setTextMatrix(Matrix.getRotateInstance(theta, ux, uy))
-            text.lines().forEachIndexed { i, l ->
-                if (i > 0) cs.newLineAtOffset(0f, -sizePt * 1.25f)
-                cs.showText(showable(font, l))
-            }
-            cs.endText()
-        }
-    }
+private fun JSONArray?.floats(): List<Float> {
+    val a = this ?: return emptyList()
+    return (0 until a.length()).map { a.optDouble(it, 0.0).toFloat() }
+}
 
-    /** Draws a picture filling [box] (display coordinates), upright however the page is rotated. */
-    fun addImage(doc: PDDocument, pageIndex: Int, box: Box, image: PDImageXObject) {
-        val page = doc.getPage(pageIndex)
-        val geom = PageGeom(page)
-        val (ux, uy) = geom.toUser(box.l, box.b)
-        val w = box.width * geom.displayWidth; val h = box.height * geom.displayHeight
-        val m = Matrix(w, 0f, 0f, h, 0f, 0f).multiply(Matrix.getRotateInstance(Math.toRadians(geom.rotation.toDouble()), ux, uy))
-        PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { it.drawImage(image, m) }
-    }
+private fun JSONArray?.objects(): List<JSONObject> {
+    val a = this ?: return emptyList()
+    return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 }

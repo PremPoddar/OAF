@@ -41,6 +41,11 @@ import com.prempoddar.oaf.ui.design.Appearance
 import com.prempoddar.oaf.ui.design.AppearanceScreen
 import com.prempoddar.oaf.ui.design.Credit
 import com.prempoddar.oaf.ui.design.LayeredIcon
+import com.prempoddar.oaf.ui.design.SettingsGroup
+import com.prempoddar.oaf.ui.design.SettingsRow
+import com.prempoddar.oaf.ui.viewers.NoticesScreen
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
 import kotlinx.coroutines.launch
 import com.prempoddar.oaf.ui.browser.StorageScreen
 import com.prempoddar.oaf.ui.viewers.ViewerHost
@@ -169,7 +174,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
                 credits = listOf(
                     Credit("pdf.js", "Apache 2.0"),
                     Credit("docx-preview", "Apache 2.0"), Credit("JSZip", "MIT"), Credit("SheetJS", "Apache 2.0"),
-                    Credit("PdfBox-Android", "Apache 2.0"), Credit("Apache POI", "Apache 2.0"),
+                    Credit("PdfCraft for Android", "MIT OR Apache-2.0"), Credit("Apache POI", "Apache 2.0"),
                     Credit("Apache Commons Compress", "Apache 2.0"), Credit("XZ for Java", "Public domain"),
                     Credit("junrar", "UnRAR licence"), Credit("commonmark-java", "BSD 2-Clause"),
                     Credit("AndroidSVG", "Apache 2.0"), Credit("AndroidX Media3", "Apache 2.0"),
@@ -177,8 +182,14 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
                     Credit("Literata, Inter, JetBrains Mono", "SIL Open Font License"),
                 ),
                 onBack = back,
+                extra = {
+                    SettingsGroup("Licences") {
+                        SettingsRow("PdfCraft notices", "NOTICE and ATTRIBUTION", Icons.Rounded.Code, onClick = { nav.navigate("notices") })
+                    }
+                },
             )
         }
+        composable("notices") { NoticesScreen(onBack = back) }
         composable("view/{key}?outside={outside}", arguments = listOf(navArgument("outside") { type = NavType.BoolType; defaultValue = false })) { e ->
             val key = java.net.URLDecoder.decode(e.arguments!!.getString("key")!!, "UTF-8")
             // Kept for the life of this screen: a new source on every redraw would start loading again.

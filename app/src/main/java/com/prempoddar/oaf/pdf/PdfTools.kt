@@ -1,243 +1,187 @@
 package com.prempoddar.oaf.pdf
 
-import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDChoice
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDField
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDPushButton
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField
-import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import io.github.artcraftandroid.pdfcraft.core.MobileSession
+import org.json.JSONObject
 import java.io.File
 
 /** A form field's box on one page. Radio groups have one per button, each with its own [onValue]. */
 class PdfField(
     val name: String, val kind: Kind, val page: Int, val box: Box, val value: String, val readOnly: Boolean,
-    val options: List<String> = emptyList(), val multiline: Boolean = false, val maxLength: Int = -1, val onValue: String? = null,
+    val options: List<String> = emptyList(), val multiline: Boolean = false, val maxLength: Int = -1,
+    val onValue: String? = null, val checked: Boolean = false,
 ) {
     enum class Kind { TEXT, CHECK, RADIO, CHOICE, SIGNATURE, BUTTON }
-    val checked get() = onValue != null && value == onValue
 }
 
 object PdfForms {
-    fun fields(doc: PDDocument): List<PdfField> {
-        val form = doc.documentCatalog.acroForm ?: return emptyList()
-        val out = ArrayList<PdfField>()
-        for (f in form.fieldTree) {
-            val kind = when (f) {
-                is PDTextField -> PdfField.Kind.TEXT
-                is PDCheckBox -> PdfField.Kind.CHECK
-                is PDRadioButton -> PdfField.Kind.RADIO
-                is PDChoice -> PdfField.Kind.CHOICE
-                is PDSignatureField -> PdfField.Kind.SIGNATURE
-                is PDPushButton -> PdfField.Kind.BUTTON
-                else -> continue
+    fun fields(session: PdfSession): List<PdfField> {
+        val info = session.document()
+        return session.engine.widgets(session.doc).mapNotNull { w ->
+            val page = w.page.toInt()
+            val size = info.pages.getOrNull(page) ?: return@mapNotNull null
+            val kind = when (w.kind) {
+                "text" -> PdfField.Kind.TEXT
+                "checkbox" -> PdfField.Kind.CHECK
+                "radio" -> PdfField.Kind.RADIO
+                "combo", "list" -> PdfField.Kind.CHOICE
+                "signature" -> PdfField.Kind.SIGNATURE
+                else -> PdfField.Kind.BUTTON
             }
-            val value = runCatching { f.valueAsString }.getOrDefault("")
-            f.widgets.forEach { w ->
-                val page = w.page?.let { doc.pages.indexOf(it) }?.takeIf { it >= 0 } ?: pageOfWidget(doc, w.cosObject) ?: return@forEach
-                val r = w.rectangle ?: return@forEach
-                val box = PageGeom(doc.getPage(page)).boxOf(r.lowerLeftX, r.lowerLeftY, r.upperRightX, r.upperRightY)
-                // A check box or radio button's "on" name is the appearance state other than Off.
-                val on = runCatching { w.appearance?.normalAppearance?.subDictionary?.keys?.map { it.name }?.firstOrNull { it != "Off" } }.getOrNull()
-                out += PdfField(
-                    f.fullyQualifiedName, kind, page, box, value, f.isReadOnly,
-                    options = (f as? PDChoice)?.optionsDisplayValues.orEmpty(),
-                    multiline = (f as? PDTextField)?.isMultiline == true,
-                    maxLength = (f as? PDTextField)?.maxLen ?: -1,
-                    onValue = if (kind == PdfField.Kind.CHECK || kind == PdfField.Kind.RADIO) on else null,
-                )
-            }
-        }
-        return out
-    }
-
-    private fun pageOfWidget(doc: PDDocument, widget: Any): Int? = doc.pages.indexOfFirst { p -> p.annotations.any { it.cosObject === widget } }.takeIf { it >= 0 }
-
-    private fun field(doc: PDDocument, name: String): PDField = doc.documentCatalog.acroForm?.getField(name) ?: error("No field $name")
-
-    /** Sets a text or choice field. Appearances are regenerated; if the form's fonts don't allow that, readers are asked to draw them. */
-    fun setText(doc: PDDocument, name: String, value: String) {
-        val f = field(doc, name)
-        try {
-            f.setValue(value)
-        } catch (e: Exception) {
-            doc.documentCatalog.acroForm.needAppearances = true
-            f.cosObject.setString(com.tom_roush.pdfbox.cos.COSName.V, value)
+            // The engine gives export and display text in pairs; people pick by display text.
+            val labels = w.options.chunked(2).map { pair -> pair.getOrElse(1) { pair[0] } }
+            PdfField(
+                w.field, kind, page, PageGeom.boxOf(w.rect, size.width, size.height),
+                w.value.orEmpty(), w.readOnly, labels, w.multiline, w.maxLength?.toInt() ?: -1,
+                w.export, w.on,
+            )
         }
     }
 
-    fun setChecked(doc: PDDocument, name: String, onValue: String?, checked: Boolean) {
-        when (val f = field(doc, name)) {
-            is PDCheckBox -> if (checked) f.check() else f.unCheck()
-            is PDRadioButton -> if (checked && onValue != null) f.setValue(onValue) else f.setValue("Off")
-            else -> Unit
+    /** Sets a text or choice field. */
+    fun setText(session: PdfSession, name: String, value: String) = fill(session, name, value)
+
+    /** Checks or unchecks a check box or radio button. */
+    fun setChecked(session: PdfSession, name: String, onValue: String?, checked: Boolean) {
+        val widget = session.engine.widgets(session.doc).firstOrNull { it.field == name } ?: return
+        when (widget.kind) {
+            "checkbox" -> fill(session, name, checked)
+            "radio" -> if (checked && onValue != null) fill(session, name, onValue) else fill(session, name, JSONObject.NULL)
         }
+    }
+
+    private fun fill(session: PdfSession, name: String, value: Any) {
+        session.mutate("form_fill", mapOf(
+            "doc" to session.doc.toLong(),
+            "values" to mapOf(name to value),
+        ))
     }
 
     /** Turns the form into ordinary page content, so it can't be changed any more. */
-    fun flatten(doc: PDDocument) {
-        val form = doc.documentCatalog.acroForm ?: return
-        runCatching { form.refreshAppearances() }
-        form.flatten()
+    fun flatten(session: PdfSession) {
+        session.mutate("doc_flatten", mapOf("doc" to session.doc.toLong(), "comments" to false, "fields" to true))
     }
-
-    fun hasXfa(doc: PDDocument) = doc.documentCatalog.acroForm?.hasXFA() == true
 }
 
 class OutlineItem(val title: String, val level: Int, val page: Int?)
 
 object PdfPages {
-    fun outline(doc: PDDocument): List<OutlineItem> {
-        val root = doc.documentCatalog.documentOutline ?: return emptyList()
-        val out = ArrayList<OutlineItem>()
-        fun walk(node: PDOutlineNode, level: Int) {
-            var item = node.firstChild
-            var guard = 0
-            while (item != null && guard++ < 10_000) {
-                val page = runCatching { item.findDestinationPage(doc) }.getOrNull()?.let { p -> doc.pages.indexOf(p).takeIf { it >= 0 } }
-                out += OutlineItem(item.title.orEmpty().trim(), level, page)
-                if (level < 8) walk(item, level + 1)
-                item = item.nextSibling
-            }
-        }
-        walk(root, 0)
-        return out
-    }
+    fun outline(session: PdfSession): List<OutlineItem> =
+        session.engine.outline(session.doc).map { OutlineItem(it.title.trim(), it.level.toInt(), it.page?.toInt()) }
 
-    fun rotate(doc: PDDocument, pages: Collection<Int>, degrees: Int) = pages.forEach { i ->
-        val p = doc.getPage(i)
-        p.rotation = ((p.rotation + degrees) % 360 + 360) % 360
-    }
+    fun rotate(session: PdfSession, pages: Collection<Int>, degrees: Int) = session.mutate("page_rotate", mapOf(
+        "doc" to session.doc.toLong(), "pages" to pages.sorted().map { it + 1 }, "degrees" to degrees,
+    ))
 
-    fun delete(doc: PDDocument, pages: Collection<Int>) {
-        require(pages.size < doc.numberOfPages) { "A PDF needs at least one page" }
-        pages.sortedDescending().forEach { doc.removePage(it) }
+    fun delete(session: PdfSession, pages: Collection<Int>) {
+        require(pages.size < session.pageCount) { "A PDF needs at least one page" }
+        session.mutate("page_delete", mapOf("doc" to session.doc.toLong(), "pages" to pages.sorted().map { it + 1 }))
     }
 
     /** Moves page [from] so it ends up at position [to]. */
-    fun move(doc: PDDocument, from: Int, to: Int) {
+    fun move(session: PdfSession, from: Int, to: Int) {
         if (from == to) return
-        val tree = doc.pages
-        val page = tree.get(from)
-        tree.remove(from)
-        if (to >= tree.count) tree.add(page) else tree.insertBefore(page, tree.get(to))
+        session.mutate("page_move", mapOf("doc" to session.doc.toLong(), "pages" to listOf(from + 1), "to" to to + 1))
     }
 
     /** A blank page after [after] (-1 for the start), the size of its neighbour. */
-    fun insertBlank(doc: PDDocument, after: Int) {
-        val ref = doc.getPage(after.coerceIn(0, doc.numberOfPages - 1))
-        val page = PDPage(PDRectangle(ref.mediaBox.width, ref.mediaBox.height))
-        if (after < 0) doc.pages.insertBefore(page, doc.getPage(0)) else if (after >= doc.numberOfPages - 1) doc.addPage(page) else doc.pages.insertAfter(page, doc.getPage(after))
+    fun insertBlank(session: PdfSession, after: Int) {
+        session.mutate("page_insert_blank", mapOf("doc" to session.doc.toLong(), "at" to after + 2))
     }
 
-    fun duplicate(doc: PDDocument, index: Int) {
-        val src = doc.getPage(index)
-        val copy = PDPage(com.tom_roush.pdfbox.cos.COSDictionary(src.cosObject).apply {
-            removeItem(com.tom_roush.pdfbox.cos.COSName.PARENT)
-            // Annotations belong to one page each; the copy starts without them.
-            removeItem(com.tom_roush.pdfbox.cos.COSName.ANNOTS)
-        })
-        doc.pages.insertAfter(copy, src)
+    fun duplicate(session: PdfSession, index: Int) {
+        session.mutate("page_duplicate", mapOf("doc" to session.doc.toLong(), "pages" to listOf(index + 1)))
     }
 
     /** Writes [pages] (in that order) to a new PDF. */
-    fun extract(doc: PDDocument, pages: List<Int>, out: File) {
-        PDDocument().use { target ->
-            pages.forEach { i -> target.importPage(doc.getPage(i)).rotation = doc.getPage(i).rotation }
-            target.save(out)
-        }
+    fun extract(session: PdfSession, pages: List<Int>, out: File) {
+        session.execute("page_extract", mapOf(
+            "doc" to session.doc.toLong(), "pages" to pages.sorted().map { it + 1 }, "out" to out.absolutePath,
+        ))
     }
 
     /** One PDF per page in [dir], named "[base] - page N.pdf"; returns them in order. */
-    fun split(doc: PDDocument, dir: File, base: String): List<File> = (0 until doc.numberOfPages).map { i ->
-        File(dir, "$base - page ${i + 1}.pdf").also { extract(doc, listOf(i), it) }
+    fun split(session: PdfSession, dir: File, base: String): List<File> = (0 until session.pageCount).map { i ->
+        File(dir, "$base - page ${i + 1}.pdf").also { extract(session, listOf(i), it) }
     }
 
     /**
-     * Makes the file smaller by shrinking pictures larger than [maxSide] pixels and storing them as
-     * JPEG at [quality]; text and drawings are untouched. Returns how many pictures changed.
+     * Makes the file smaller by downsampling pictures and recompressing them (Acrobat's Reduce
+     * File Size); text and drawings are untouched. Returns how many pictures changed.
      */
-    fun compressImages(doc: PDDocument, maxSide: Int = 1600, quality: Float = 0.7f): Int {
-        var changed = 0
-        doc.pages.forEach { page ->
-            val res = page.resources ?: return@forEach
-            res.xObjectNames.toList().forEach { name ->
-                val image = res.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject ?: return@forEach
-                // Small pictures and ones with see-through parts (which JPEG would lose) stay as they are.
-                if (image.width * image.height < 300 * 300 || image.cosObject.containsKey(com.tom_roush.pdfbox.cos.COSName.SMASK)) return@forEach
-                val bitmap = runCatching { image.image }.getOrNull() ?: return@forEach
-                val scale = minOf(1f, maxSide.toFloat() / maxOf(bitmap.width, bitmap.height))
-                val small = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
-                val jpeg = com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(doc, small, quality)
-                // Only keep it if it really is smaller.
-                if (encodedSize(jpeg.cosObject) < encodedSize(image.cosObject)) { res.put(name, jpeg); changed++ }
-            }
-        }
-        return changed
-    }
-
-    private fun encodedSize(s: com.tom_roush.pdfbox.cos.COSStream): Long =
-        runCatching { s.createRawInputStream().use { input -> var n = 0L; val b = ByteArray(65536); while (true) { val r = input.read(b); if (r < 0) break; n += r }; n } }.getOrDefault(Long.MAX_VALUE)
-
-    /** [text] across every page, faint and diagonal, under whatever is drawn on top later. */
-    fun watermark(doc: PDDocument, text: String, opacity: Float = 0.15f) {
-        val font = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD
-        val state = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = opacity }
-        doc.pages.forEach { page ->
-            val box = page.cropBox
-            val diagonal = kotlin.math.hypot(box.width, box.height)
-            val size = (diagonal / (font.getStringWidth(text) / 1000f) * 0.7f).coerceIn(12f, 140f)
-            val width = font.getStringWidth(text) / 1000f * size
-            val angle = kotlin.math.atan2(box.height, box.width)
-            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page, com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
-                cs.setGraphicsStateParameters(state)
-                cs.setNonStrokingColor(0.6f, 0.6f, 0.6f)
-                cs.beginText()
-                cs.setFont(font, size)
-                // Centred on the page, along the diagonal.
-                val cx = box.lowerLeftX + box.width / 2 - kotlin.math.cos(angle) * width / 2
-                val cy = box.lowerLeftY + box.height / 2 - kotlin.math.sin(angle) * width / 2
-                cs.setTextMatrix(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(angle.toDouble(), cx, cy))
-                cs.showText(text)
-                cs.endText()
-            }
+    fun compressImages(session: PdfSession): Int {
+        val tmp = File.createTempFile("oaf-small", ".pdf")
+        return try {
+            val out = session.execute("doc_optimize", mapOf(
+                "doc" to session.doc.toLong(), "path" to tmp.absolutePath, "preset" to "standard",
+            ))
+            if (out.optLong("bytes_after") >= out.optLong("bytes_before")) return 0
+            session.replaceWith(tmp)
+            out.optInt("images_resampled") + out.optInt("images_recompressed")
+        } finally {
+            tmp.delete()
         }
     }
 
-    /**
-     * Adds every page of [other] at the end. The returned source must stay open until [doc] has
-     * been saved, because the copied pages still read from it.
-     */
-    fun append(doc: PDDocument, other: File, password: String? = null): PDDocument {
-        val src = PDDocument.load(other, password.orEmpty())
-        src.isAllSecurityToBeRemoved = true
-        PDFMergerUtility().appendDocument(doc, src)
-        return src
+    /** [text] across every page, faint and diagonal. */
+    fun watermark(session: PdfSession, text: String, opacity: Float = 0.15f) {
+        session.mutate("doc_watermark", mapOf(
+            "doc" to session.doc.toLong(), "text" to text, "opacity" to opacity,
+        ))
+    }
+
+    /** Adds every page of [other] at the end. */
+    fun append(session: PdfSession, other: File) {
+        session.mutate("page_insert_file", mapOf(
+            "doc" to session.doc.toLong(), "path" to other.absolutePath, "at" to session.pageCount + 1,
+        ))
     }
 }
 
-/** Pictures into a PDF: one per page, each page shaped to its picture and A4 wide. */
+/** Pictures into a PDF: one per page, each page shaped to its picture. */
 object ImagesToPdf {
-    fun make(context: android.content.Context, uris: List<android.net.Uri>, out: File) {
-        PDDocument().use { doc ->
-            uris.forEach { uri ->
-                val bitmap = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
-                    d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
-                    val scale = maxOf(info.size.width, info.size.height) / 2400f
-                    if (scale > 1) d.setTargetSize((info.size.width / scale).toInt(), (info.size.height / scale).toInt())
-                }
-                val image = com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory.createFromImage(doc, bitmap, 0.85f)
-                val w = 595f; val h = w * bitmap.height / bitmap.width
-                val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(w, h))
-                doc.addPage(page)
-                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, w, h) }
+    fun make(context: Context, uris: List<Uri>, out: File) {
+        val session = MobileSession()
+        val files = ArrayList<File>()
+        try {
+            for (uri in uris) {
+                val bitmap = decodeScaled(context, uri, 2400) ?: continue
+                val file = File.createTempFile("oaf-picture", ".jpg")
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                files += file
             }
-            doc.save(out)
+            if (files.isEmpty()) return
+            val created = JSONObject(session.execute("doc_create", toJson(mapOf(
+                "from" to "images", "paths" to files.map { it.absolutePath }, "dpi" to 150,
+            )).toString()))
+            val doc = created.optLong("doc").toULong()
+            session.execute("doc_save", toJson(mapOf(
+                "doc" to doc.toLong(), "path" to out.absolutePath, "full" to true,
+            )).toString())
+            runCatching { session.close(doc, true) }
+        } finally {
+            files.forEach { it.delete() }
         }
     }
+
+    private fun decodeScaled(context: Context, uri: Uri, max: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / sample > max || bounds.outHeight / sample > max) sample *= 2
+        val bitmap = context.contentResolver.openInputStream(uri)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        // ImageDecoder copes with formats BitmapFactory cannot (HEIF); its software allocator keeps
+        // the JPEG encoder happy.
+        if (bitmap.width > 0) bitmap else ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = maxOf(info.size.width, info.size.height) / max.toFloat()
+            if (scale > 1) d.setTargetSize((info.size.width / scale).toInt(), (info.size.height / scale).toInt())
+        }
+    }.getOrNull()
 }

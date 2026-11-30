@@ -136,11 +136,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.prempoddar.oaf.R
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.pdf.Box as PBox
 import com.prempoddar.oaf.pdf.FontFamilyChoice
-import com.prempoddar.oaf.pdf.FontSource
 import com.prempoddar.oaf.pdf.OutlineItem
 import com.prempoddar.oaf.pdf.PdfAnnot
 import com.prempoddar.oaf.pdf.PdfAnnots
@@ -156,10 +154,10 @@ import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import com.prempoddar.oaf.ui.viewers.openElsewhere
 import com.prempoddar.oaf.ui.viewers.shareSource
-import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -182,10 +180,7 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
         value = Opening.Loading
         value = withContext(Dispatchers.IO) {
             try {
-                // Each opening gets its own folder: closing an earlier view of the same PDF deletes
-                // its folder, and must not take this one's working copy with it.
-                val work = File(context.cacheDir, "pdf/${source.uri.toString().hashCode().toUInt()}-${System.nanoTime()}")
-                Opening.Ready(PdfSession.open(source.local(context), work, password))
+                Opening.Ready(PdfSession.open(source.local(context), password))
             } catch (e: PdfSession.PasswordNeeded) {
                 Opening.NeedsPassword(wrong = password != null)
             } catch (e: Throwable) {
@@ -245,15 +240,12 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     val chrome = rememberChrome()
-    val state = remember { PdfState(session, scope, RenderHost()) { msg -> scope.launch { Toast.makeText(context, msg, Toast.LENGTH_LONG).show() } } }
+    val state = remember { PdfState(session, scope, RenderHost(session)) { msg -> scope.launch { Toast.makeText(context, msg, Toast.LENGTH_LONG).show() } } }
     LaunchedEffect(Unit) {
         runCatching { state.start() }.onFailure { Toast.makeText(context, "Couldn't draw this PDF: ${it.message ?: it.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
     }
     DisposableEffect(Unit) { onDispose { state.close() } }
     val perms = session.permissions
-    val fonts = remember {
-        FontSource { family -> context.resources.openRawResource(when (family) { FontFamilyChoice.SERIF -> R.font.literata; FontFamilyChoice.MONO -> R.font.jetbrains_mono; else -> R.font.inter }) }
-    }
 
     val list = rememberLazyListState()
     val hScroll = rememberScrollState()
@@ -275,7 +267,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
         scope.launch {
             val count = runCatching {
                 val dir = File(context.cacheDir, "split").apply { deleteRecursively(); mkdirs() }
-                val files = state.work { PdfPages.split(it.doc, dir, source.name.removeSuffix(".pdf")) }
+                val files = state.work { PdfPages.split(it, dir, source.name.removeSuffix(".pdf")) }
                 withContext(Dispatchers.IO) {
                     val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
                     files.forEach { f ->
@@ -328,7 +320,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
         scope.launch {
             val ok = runCatching {
                 val tmp = File(context.cacheDir, "extract.pdf")
-                state.work { PdfPages.extract(it.doc, pages, tmp) }
+                state.work { PdfPages.extract(it, pages, tmp) }
                 withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }; tmp.delete() }
             }.isSuccess
             Toast.makeText(context, if (ok) "Saved ${pages.size} page${if (pages.size == 1) "" else "s"}" else "Couldn't save the pages", Toast.LENGTH_SHORT).show()
@@ -358,8 +350,13 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
             saving = true
             val ok = runCatching {
                 if (!source.canWrite(context)) error("read-only")
-                val b = bytes()
-                withContext(Dispatchers.IO) { source.openOutput(context).use { it.write(b) } }
+                if (source.file != null) {
+                    // The engine writes the file itself, as an update, so signatures stay valid.
+                    state.work { it.saveTo() }
+                } else {
+                    val b = bytes()
+                    withContext(Dispatchers.IO) { source.openOutput(context).use { it.write(b) } }
+                }
             }.isSuccess
             saving = false
             if (ok) { state.markSaved(); Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show(); then() } else saveCopy.launch(source.name)
@@ -367,7 +364,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     }
 
     fun placeImage(bitmap: Bitmap, page: Int, box: PBox, what: String) {
-        state.change(what) { doc -> PdfContent.addImage(doc, page, box, LosslessFactory.createFromImage(doc, bitmap)) }
+        state.change(what) { PdfContent.addImage(it, page, box, bitmap) }
     }
 
     /** A box [widthFraction] of the page wide, centred on a tap, shaped like [bitmap]. */
@@ -532,8 +529,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
                     ActionBar {
                         if (perms.copy) Act(Icons.Rounded.ContentCopy, "Copy") {
                             scope.launch {
-                                val t = state.text(sel.page).text
-                                val s = t.substring(sel.range.first.coerceIn(0, t.length), (sel.range.last + 1).coerceIn(0, t.length))
+                                val s = state.text(sel.page).textOf(sel.range)
                                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", s))
                                 state.selection = null
                                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
@@ -597,12 +593,12 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
             onDelete = { pending = null; state.change("delete the note") { PdfAnnots.delete(it, p.page, p.annot.index) } })
         is Pending.TextAt -> AddTextDialog(onDismiss = { pending = null }) { text, size, family ->
             pending = null
-            state.change("add the text") { PdfContent.addText(it, p.page, p.x, p.y, text, size, state.color, family, fonts) }
+            state.change("add the text") { PdfContent.addText(it, p.page, p.x, p.y, text, size, state.color, family) }
             state.tool = Tool.NONE
         }
         is Pending.EditText -> TextDialog("Edit text", p.element.text, multiline = false, onDismiss = { pending = null }) { text ->
             pending = null
-            state.change("change the text") { PdfContent.replaceText(it, p.page, p.element, text, fonts) }
+            state.change("change the text") { PdfContent.replaceText(it, p.page, p.element, text) }
         }
         null -> Unit
     }
@@ -633,7 +629,7 @@ private fun PdfBody(source: DocSource, session: PdfSession, onBack: () -> Unit) 
     }
 
     if (outlineOpen) {
-        val items by produceState<List<OutlineItem>?>(null) { value = state.work { PdfPages.outline(it.doc) } }
+        val items by produceState<List<OutlineItem>?>(null) { value = state.work { PdfPages.outline(it) } }
         AlertDialog(
             onDismissRequest = { outlineOpen = false },
             title = { Text("Contents") },
@@ -987,7 +983,6 @@ private fun decodeScaled(context: Context, uri: Uri, max: Int): Bitmap? = runCat
 /** Prints the PDF as it is now, changes included. */
 private fun print(context: Context, name: String, state: PdfState) {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-    val file = state.session.file
     manager.print(name, object : PrintDocumentAdapter() {
         override fun onLayout(old: PrintAttributes?, new: PrintAttributes?, cancel: CancellationSignal?, callback: LayoutResultCallback, extras: Bundle?) {
             if (cancel?.isCanceled == true) { callback.onLayoutCancelled(); return }
@@ -995,7 +990,8 @@ private fun print(context: Context, name: String, state: PdfState) {
         }
         override fun onWrite(pages: Array<out PageRange>?, destination: ParcelFileDescriptor, cancel: CancellationSignal?, callback: WriteResultCallback) {
             runCatching {
-                file.inputStream().use { input -> FileOutputStream(destination.fileDescriptor).use { input.copyTo(it) } }
+                // The engine keeps unsaved changes in memory, so the print job needs a copy.
+                runBlocking { state.work { s -> FileOutputStream(destination.fileDescriptor).use { s.saveTo(it) } } }
             }.onSuccess { callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES)) }.onFailure { callback.onWriteFailed(it.message) }
         }
     }, null)

@@ -62,10 +62,11 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.browser.humanSize
 import com.prempoddar.oaf.ui.rememberChrome
-import com.tom_roush.fontbox.ttf.OTFParser
-import com.tom_roush.fontbox.ttf.TTFParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 
 @Composable
@@ -173,6 +174,78 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
 
 private class FontInfo(val typeface: Typeface?, val fields: List<Pair<String, String>>)
 
+/** The names and glyph count in a font file's sfnt tables, for the font screen. */
+private fun fontFields(file: File): List<Pair<String, String>> {
+    val bytes = file.readBytes()
+    if (bytes.size < 12) return emptyList()
+    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+    val base = if (buf.getInt(0) == 0x74746366) buf.getInt(12) else 0 // ttcf: first font in the collection
+    if (base < 0 || base + 12 > bytes.size) return emptyList()
+    val tables = buf.getShort(base + 4).toInt() and 0xFFFF
+    var nameAt = -1
+    var maxpAt = -1
+    for (i in 0 until tables) {
+        val record = base + 12 + i * 16
+        if (record + 16 > bytes.size) break
+        when (buf.getInt(record)) {
+            0x6E616D65 -> nameAt = buf.getInt(record + 8) // name
+            0x6D617870 -> maxpAt = buf.getInt(record + 8) // maxp
+        }
+    }
+    val fields = LinkedHashMap<String, String>()
+    if (nameAt >= 0 && nameAt + 6 <= bytes.size) {
+        val count = buf.getShort(nameAt + 2).toInt() and 0xFFFF
+        val strings = nameAt + (buf.getShort(nameAt + 4).toInt() and 0xFFFF)
+        val wanted = mapOf(1 to "Family", 2 to "Style", 6 to "PostScript", 5 to "Version", 9 to "Designer", 8 to "Maker", 0 to "Copyright", 13 to "Licence")
+        for (i in 0 until count) {
+            val record = nameAt + 6 + i * 12
+            if (record + 12 > bytes.size) break
+            val platform = buf.getShort(record).toInt() and 0xFFFF
+            val language = buf.getShort(record + 4).toInt() and 0xFFFF
+            val id = buf.getShort(record + 6).toInt() and 0xFFFF
+            val label = wanted[id] ?: continue
+            // English Windows names first, then the old Mac table.
+            if (!((platform == 3 && language == 0x409) || (platform == 1 && language == 0))) continue
+            val length = buf.getShort(record + 8).toInt() and 0xFFFF
+            val start = strings + (buf.getShort(record + 10).toInt() and 0xFFFF)
+            if (start < 0 || start + length > bytes.size) continue
+            val text = String(bytes, start, length, if (platform == 3) Charsets.UTF_16BE else Charsets.ISO_8859_1).trim()
+            if (text.isNotEmpty() && label !in fields) fields[label] = text
+        }
+    }
+    if (maxpAt >= 0 && maxpAt + 6 <= bytes.size) fields["Glyphs"] = (buf.getShort(maxpAt + 4).toInt() and 0xFFFF).toString()
+    return fields.map { it.key to it.value }
+}
+
+/** The engine's licence notices, shipped in the app's assets exactly as the engine has them. */
+@Composable
+fun NoticesScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val paper = LocalPaper.current
+    val files by produceState<List<Pair<String, String>>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            listOf("NOTICE" to "licenses/PdfCraft/NOTICE", "ATTRIBUTION" to "licenses/PdfCraft/ATTRIBUTION.md")
+                .mapNotNull { (name, path) ->
+                    runCatching { context.assets.open(path).use { it.readBytes().decodeToString() } }.getOrNull()?.let { name to it }
+                }
+        }
+    }
+    ViewerScaffold(title = "PdfCraft notices", subtitle = "Licences", chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
+        when (val f = files) {
+            null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            else -> LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = 32.dp)) {
+                f.forEach { (name, text) ->
+                    item {
+                        Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                        Text(text, style = CodeStyle, color = paper.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A font's names and a preview at several sizes, with text you can change. */
 @Composable
 fun FontScreen(source: DocSource, onBack: () -> Unit) {
@@ -184,20 +257,7 @@ fun FontScreen(source: DocSource, onBack: () -> Unit) {
             runCatching {
                 val file = source.local(context)
                 val typeface = runCatching { Typeface.createFromFile(file) }.getOrNull()
-                val fields = runCatching {
-                    val font = if (file.inputStream().use { s -> ByteArray(4).also { s.read(it) } }.let { String(it, Charsets.US_ASCII) } == "OTTO") OTFParser().parse(file) else TTFParser().parse(file)
-                    font.use { f ->
-                        val n = f.naming
-                        // English names: the Windows table first, then the old Mac one.
-                        fun name(id: Int): String? = n?.let { t -> t.getName(id, 3, 1, 0x409) ?: t.getName(id, 1, 0, 0) }?.trim()?.ifEmpty { null }
-                        listOfNotNull(
-                            n?.fontFamily?.let { "Family" to it }, n?.fontSubFamily?.let { "Style" to it }, n?.postScriptName?.let { "PostScript" to it },
-                            name(5)?.let { "Version" to it }, name(9)?.let { "Designer" to it }, name(8)?.let { "Maker" to it },
-                            name(0)?.let { "Copyright" to it }, name(13)?.let { "Licence" to it },
-                            "Glyphs" to f.numberOfGlyphs.toString(),
-                        )
-                    }
-                }.getOrDefault(emptyList())
+                val fields = runCatching { fontFields(file) }.getOrDefault(emptyList())
                 if (typeface == null && fields.isEmpty()) error("This font format isn't supported")
                 FontInfo(typeface, fields + ("Size" to humanSize(file.length())))
             }

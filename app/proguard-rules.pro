@@ -17,10 +17,13 @@
 -dontwarn javax.script.**
 -dontwarn org.apache.commons.math3.**
 -dontwarn org.apache.batik.**
-# POI and PDFBox build some objects reflectively.
+# POI builds some objects reflectively.
 -keep class org.apache.poi.** { *; }
--keep class com.tom_roush.pdfbox.** { *; }
--keep class com.tom_roush.fontbox.** { *; }
+# UniFFI's Kotlin bindings reach the Rust library through JNA, which finds the bindings'
+# native functions and structures by reflection: keep both.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class io.github.artcraftandroid.pdfcraft.core.** { *; }
 -keepclassmembers class com.prempoddar.oaf.** { *** Companion; }
 -keepclasseswithmembers class com.prempoddar.oaf.** { kotlinx.serialization.KSerializer serializer(...); }
 -keep class org.apache.logging.log4j.** { *; }

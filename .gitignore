@@ -15,3 +15,5 @@ app/release/
 
 # Built app for sharing
 /*.apk
+rust/target/
+rust/**/target/

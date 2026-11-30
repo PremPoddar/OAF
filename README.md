@@ -133,9 +133,10 @@ a second opinion, all offline.
 lookups including `XLOOKUP`, dates), cross-sheet references, error values and loop detection.
 Inserting or deleting rows rewrites the formulas that point across them, as Excel does.
 
-**PDF.** Pages are drawn by Android's renderer; changes go through PDFBox, each to a new working copy,
-so undo steps back through copies. Text is found with its position on the page, so search, selection
-and highlights land exactly. Protected PDFs open with their password and are protected again on save.
+**PDF.** Pages are drawn by PdfCraft, a Rust engine that runs inside the app. Changes stay in
+memory until you save, and undo steps back through them. Text is found with its position on the
+page, so search, selection and highlights land exactly. Protected PDFs open with their password
+and are protected again on save.
 
 <details>
 <summary><strong>Split apps as one APK</strong></summary>
@@ -210,7 +211,9 @@ ui/       Compose screens: browser, viewers, editors
 
 [Apache 2.0](LICENSE).
 
-Literata, Inter and JetBrains Mono are used under the SIL Open Font License. Built with Apache POI,
-PdfBox-Android, Apache Commons Compress and Net, OkHttp, SMBJ, apksig and ARSCLib (Apache 2.0); JSch
-(BSD); AndroidSVG (Apache 2.0); commonmark-java (BSD 2-Clause); XZ for Java (public domain); and junrar,
-whose UnRAR licence allows extracting RAR archives but not making a RAR compressor from it.
+Literata, Inter and JetBrains Mono are used under the SIL Open Font License. Built with PdfCraft
+for Android (MIT OR Apache-2.0, its NOTICE and ATTRIBUTION are in [rust/](rust/) and ship with the
+app), Apache POI, Apache Commons Compress and Net, OkHttp, SMBJ, apksig and ARSCLib (Apache 2.0);
+JSch (BSD); AndroidSVG (Apache 2.0); commonmark-java (BSD 2-Clause); XZ for Java (public domain);
+and junrar, whose UnRAR licence allows extracting RAR archives but not making a RAR compressor from
+it.

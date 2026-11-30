@@ -1,0 +1,2 @@
+• PDF: a new engine, PdfCraft, draws the pages and does the editing. It runs inside the app, so pages draw faster, text is found exactly where it is on the page, and undo and redo step through your changes.
+• PDF: the tools keep working as before: pen, highlighter, sticky notes, shapes, eraser, added text, pictures, placed signatures, filling forms, flattening, splitting, printing, watermarks and sharing.

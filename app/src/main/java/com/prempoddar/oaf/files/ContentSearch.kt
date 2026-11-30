@@ -64,8 +64,16 @@ object ContentSearch {
         }
     }
 
-    private fun pdfText(f: File): String = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { doc ->
-        com.tom_roush.pdfbox.text.PDFTextStripper().apply { endPage = minOf(doc.numberOfPages, PDF_PAGES) }.getText(doc)
+    private fun pdfText(f: File): String {
+        val engine = io.github.artcraftandroid.pdfcraft.core.MobileSession()
+        val doc = runCatching { engine.open(f.absolutePath, null) }.getOrNull() ?: return ""
+        return try {
+            (0 until minOf(doc.pages.size, PDF_PAGES)).joinToString("\n") { p -> engine.pagePlainText(doc.id, p.toUInt()) }
+        } catch (e: Exception) {
+            ""
+        } finally {
+            runCatching { engine.close(doc.id, true) }
+        }
     }
 
     /** Markup out, entities decoded, and a space where tags were so words don't run together. */

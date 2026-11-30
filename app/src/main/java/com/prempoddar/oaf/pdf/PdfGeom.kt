@@ -1,6 +1,5 @@
 package com.prempoddar.oaf.pdf
 
-import com.tom_roush.pdfbox.pdmodel.PDPage
 import kotlin.math.max
 import kotlin.math.min
 
@@ -20,57 +19,23 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
 }
 
 /**
- * Converts between PDF user space and the page as displayed (crop box, rotation applied),
- * normalised to 0–1 so it doesn't matter what size the page is drawn at.
+ * Converts between the engine's page points (origin at the displayed page's top-left, y down,
+ * after `/Rotate`) and the 0–1 normalised display box OAF's UI uses.
  */
-class PageGeom(page: PDPage) {
-    private val crop = page.cropBox
-    private val llx = crop.lowerLeftX
-    private val ury = crop.upperRightY
-    private val w = crop.width
-    private val h = crop.height
-    val rotation = ((page.rotation % 360) + 360) % 360
+object PageGeom {
+    /** The engine's [x0, y0, x1, y1] rectangle as a display box. */
+    fun boxOf(rect: List<Float>, width: Float, height: Float): Box = Box.of(
+        rect.getOrElse(0) { 0f } / width,
+        rect.getOrElse(1) { 0f } / height,
+        rect.getOrElse(2) { 0f } / width,
+        rect.getOrElse(3) { 0f } / height,
+    )
 
-    /** Size of the page as shown, in points. */
-    val displayWidth get() = if (rotation == 90 || rotation == 270) h else w
-    val displayHeight get() = if (rotation == 90 || rotation == 270) w else h
+    /** A display box as the engine's [x0, y0, x1, y1] rectangle in points. */
+    fun rect(b: Box, width: Float, height: Float): List<Float> = listOf(
+        b.l * width, b.t * height, b.r * width, b.b * height,
+    )
 
-    /** User space → normalised display. */
-    fun toDisplay(ux: Float, uy: Float): Pair<Float, Float> {
-        val px = ux - llx; val py = ury - uy
-        val (dx, dy) = when (rotation) {
-            90 -> (h - py) to px
-            180 -> (w - px) to (h - py)
-            270 -> py to (w - px)
-            else -> px to py
-        }
-        return dx / displayWidth to dy / displayHeight
-    }
-
-    /** Normalised display → user space. */
-    fun toUser(nx: Float, ny: Float): Pair<Float, Float> {
-        val dx = nx * displayWidth; val dy = ny * displayHeight
-        val (px, py) = when (rotation) {
-            90 -> dy to (h - dx)
-            180 -> (w - dx) to (h - dy)
-            270 -> (w - dy) to dx
-            else -> dx to dy
-        }
-        return (px + llx) to (ury - py)
-    }
-
-    /** A user-space rectangle as a display box. */
-    fun boxOf(x1: Float, y1: Float, x2: Float, y2: Float): Box {
-        val a = toDisplay(x1, y1); val b = toDisplay(x2, y2)
-        return Box.of(a.first, a.second, b.first, b.second)
-    }
-
-    /** A display box as a user-space rectangle: llx, lly, urx, ury. */
-    fun userRect(b: Box): FloatArray {
-        val p = toUser(b.l, b.t); val q = toUser(b.r, b.b)
-        return floatArrayOf(min(p.first, q.first), min(p.second, q.second), max(p.first, q.first), max(p.second, q.second))
-    }
-
-    /** Points per normalised unit across the display, for sizes given in points. */
-    fun pointsAcross(n: Float) = n * displayWidth
+    /** A display point as the engine's [x, y] point in page points. */
+    fun pt(x: Float, y: Float, width: Float, height: Float): List<Float> = listOf(x * width, y * height)
 }

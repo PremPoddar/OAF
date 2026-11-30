@@ -1,0 +1,8 @@
+*~
+/target
+/target-*/
+/dist
+.DS_Store
+.claude/
+# the phone parity tracker stays on this computer, out of the repo
+/docs/parity-mobile.md

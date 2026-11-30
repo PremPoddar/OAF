@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.prempoddar.oaf.pdf.Box
-import com.prempoddar.oaf.pdf.PageGeom
 import com.prempoddar.oaf.pdf.PageText
 import com.prempoddar.oaf.pdf.PdfAnnot
 import com.prempoddar.oaf.pdf.PdfAnnots
@@ -16,7 +15,6 @@ import com.prempoddar.oaf.pdf.PdfField
 import com.prempoddar.oaf.pdf.PdfForms
 import com.prempoddar.oaf.pdf.PdfSession
 import com.prempoddar.oaf.pdf.PdfText
-import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -41,8 +39,8 @@ internal data class TextSelection(val page: Int, val anchor: Int, val focus: Int
 internal data class SearchHit(val page: Int, val boxes: List<Box>)
 
 /**
- * Everything the PDF screen shares. Document work runs on one worker thread, because PDFBox
- * documents aren't safe to use from two at once; [version] bumps after each change so pages redraw.
+ * Everything the PDF screen shares. Document work runs on one worker thread, because the engine
+ * keeps one document state; [version] bumps after each change so pages redraw.
  */
 internal class PdfState(val session: PdfSession, private val scope: CoroutineScope, val renderer: RenderHost, private val onError: (String) -> Unit) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "pdf-work") }.asCoroutineDispatcher()
@@ -79,17 +77,17 @@ internal class PdfState(val session: PdfSession, private val scope: CoroutineSco
     private val annots = HashMap<Int, List<PdfAnnot>>()
 
     suspend fun start() {
+        renderer.invalidate()
         refresh()
     }
 
     private suspend fun refresh() {
         val (infos, f) = withContext(worker) {
             texts.clear(); elements.clear(); annots.clear()
-            val d = session.doc
-            (0 until d.numberOfPages).map { PageGeom(d.getPage(it)).let { g -> PageInfo(g.displayWidth, g.displayHeight) } } to
-                runCatching { PdfForms.fields(d) }.getOrDefault(emptyList())
+            val info = session.document()
+            info.pages.map { PageInfo(it.width, it.height) } to
+                runCatching { PdfForms.fields(session) }.getOrDefault(emptyList())
         }
-        renderer.open(session.file)
         pages = infos
         fields = f
         unsaved = session.unsaved
@@ -98,24 +96,38 @@ internal class PdfState(val session: PdfSession, private val scope: CoroutineSco
         version++
     }
 
-    suspend fun text(page: Int): PageText = withContext(worker) { texts.getOrPut(page) { runCatching { PdfText.page(session.doc, page) }.getOrElse { PageText("", emptyList()) } } }
-    suspend fun elements(page: Int): List<PdfElement> = withContext(worker) { elements.getOrPut(page) { PdfContent.elements(session.doc, page) } }
-    suspend fun annots(page: Int): List<PdfAnnot> = withContext(worker) { annots.getOrPut(page) { runCatching { PdfAnnots.list(session.doc, page) }.getOrDefault(emptyList()) } }
+    suspend fun text(page: Int): PageText = withContext(worker) { texts.getOrPut(page) { runCatching { PdfText.page(session, page) }.getOrElse { PdfText.empty() } } }
+    suspend fun elements(page: Int): List<PdfElement> = withContext(worker) { elements.getOrPut(page) { PdfContent.elements(session, page) } }
+    suspend fun annots(page: Int): List<PdfAnnot> = withContext(worker) { annots.getOrPut(page) { runCatching { PdfAnnots.list(session, page) }.getOrDefault(emptyList()) } }
 
     /** Applies a change to the document, keeps it as a new version and redraws. */
-    fun change(what: String, block: (PDDocument) -> Any?) {
+    fun change(what: String, block: (PdfSession) -> Unit) {
         scope.launch {
             busy = true
-            val ok = withContext(worker) { runCatching { session.mutate(block) } }
+            val ok = withContext(worker) { runCatching { block(session) } }
             ok.exceptionOrNull()?.let { onError("Couldn't $what: ${it.message ?: it.javaClass.simpleName}") }
             selection = null; picked = null; hits = emptyList(); hit = -1
+            renderer.invalidate()
             refresh()
             busy = false
         }
     }
 
-    fun undo() = scope.launch { busy = true; withContext(worker) { session.undo() }; refresh(); busy = false }
-    fun redo() = scope.launch { busy = true; withContext(worker) { session.redo() }; refresh(); busy = false }
+    fun undo() = scope.launch {
+        busy = true
+        withContext(worker) { session.undo() }
+        renderer.invalidate()
+        refresh()
+        busy = false
+    }
+
+    fun redo() = scope.launch {
+        busy = true
+        withContext(worker) { session.redo() }
+        renderer.invalidate()
+        refresh()
+        busy = false
+    }
 
     /** Searches every page, page by page, showing hits as they're found. */
     fun search(query: String, onFirst: (SearchHit) -> Unit) {

@@ -1,86 +1,66 @@
 package com.prempoddar.oaf.pdf
 
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
-import com.tom_roush.pdfbox.text.TextPosition
-import java.io.Writer
-import kotlin.math.abs
-import kotlin.math.max
+import io.github.artcraftandroid.pdfcraft.core.MobileSession
+import io.github.artcraftandroid.pdfcraft.core.TextRange
 
-/** A page's text in reading order, with where each character sits (null for added spaces and line breaks). */
-class PageText(val text: String, val boxes: List<Box?>) {
-    /** The character nearest a point, for starting a selection. */
+/** A page's text in reading order, with where each glyph sits. */
+class PageText(
+    val text: String,
+    private val session: MobileSession?,
+    private val doc: ULong,
+    val page: UInt,
+    private val geom: PageSize,
+) {
+    /** The glyph nearest a point (display 0–1), for starting a selection. */
     fun charAt(x: Float, y: Float): Int? {
-        var best: Int? = null
-        var bestD = Float.MAX_VALUE
-        boxes.forEachIndexed { i, b ->
-            if (b == null) return@forEachIndexed
-            if (b.contains(x, y)) return i
-            val dx = max(0f, max(b.l - x, x - b.r)); val dy = max(0f, max(b.t - y, y - b.b)) * 3
-            val d = dx + dy
-            if (d < bestD) { bestD = d; best = i }
-        }
-        return best?.takeIf { bestD < 0.06f }
+        val s = session ?: return null
+        return runCatching { s.nearestGlyph(doc, page, x * geom.width, y * geom.height)?.toInt() }.getOrNull()
     }
 
-    /** The word around [i]. */
+    /** The word around glyph [i]. */
     fun wordAt(i: Int): IntRange {
-        var s = i; var e = i
-        while (s > 0 && text[s - 1].isLetterOrDigit()) s--
-        while (e < text.length - 1 && text[e + 1].isLetterOrDigit()) e++
-        return s..e
+        val s = session ?: return i..i
+        val rect = runCatching { s.glyphRect(doc, page, i.toUInt()) }.getOrNull().orEmpty()
+        if (rect.size < 4) return i..i
+        val r = runCatching { s.wordAt(doc, page, (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2, 0f) }.getOrNull()
+        val start = r?.start?.toInt() ?: i
+        val end = r?.end?.toInt()?.coerceAtLeast(start) ?: start
+        return start until end.coerceAtLeast(start + 1)
     }
 
     /** Boxes covering [range], one per line: what a highlight is drawn from. */
     fun lineBoxes(range: IntRange): List<Box> {
-        val out = ArrayList<Box>()
-        var cur: Box? = null
-        for (i in range) {
-            val b = boxes.getOrNull(i) ?: continue
-            val c = cur
-            cur = if (c != null && abs(c.cy - b.cy) < c.height * 0.5f && b.l >= c.l - c.height) c.union(b) else { if (c != null) out += c; b }
-        }
-        cur?.let { out += it }
-        return out
+        val s = session ?: return emptyList()
+        if (range.last < range.first) return emptyList()
+        val rects = runCatching {
+            s.textRects(doc, TextRange(page, range.first.toUInt(), (range.last + 1).toUInt()))
+        }.getOrDefault(emptyList())
+        return rects.chunked(4).map { PageGeom.boxOf(it, geom.width, geom.height) }
     }
 
+    /** Find [query], case-insensitively: glyph ranges of every match. */
     fun find(query: String): List<IntRange> {
-        if (query.isBlank()) return emptyList()
-        val hay = text.replace('\n', ' ')
-        val out = ArrayList<IntRange>()
-        var at = hay.indexOf(query, 0, ignoreCase = true)
-        while (at >= 0) { out += at until at + query.length; at = hay.indexOf(query, at + 1, ignoreCase = true) }
-        return out
+        val s = session ?: return emptyList()
+        return runCatching {
+            s.findInPage(doc, page, query, false, false).map { it.range.start.toInt() until it.range.end.toInt() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Text of [range], with spaces and line breaks. */
+    fun textOf(range: IntRange): String {
+        val s = session ?: return ""
+        return runCatching {
+            s.textOf(doc, TextRange(page, range.first.toUInt(), (range.last + 1).toUInt()))
+        }.getOrDefault("")
     }
 }
 
 object PdfText {
-    fun page(doc: PDDocument, index: Int): PageText {
-        val geom = PageGeom(doc.getPage(index))
-        val sb = StringBuilder()
-        val boxes = ArrayList<Box?>()
-        val stripper = object : PDFTextStripper() {
-            override fun writeString(text: String?, positions: MutableList<TextPosition>) {
-                for (tp in positions) {
-                    val u = tp.unicode ?: continue
-                    val size = max(tp.heightDir, tp.fontSizeInPt * 0.72f).coerceAtLeast(1f)
-                    val l = tp.xDirAdj; val r = tp.xDirAdj + tp.widthDirAdj
-                    val base = tp.yDirAdj
-                    val box = Box(l / geom.displayWidth, (base - size * 1.05f) / geom.displayHeight, r / geom.displayWidth, (base + size * 0.28f) / geom.displayHeight)
-                    for (c in u) { sb.append(c); boxes += box }
-                }
-            }
-            override fun writeWordSeparator() { sb.append(' '); boxes += null }
-            override fun writeLineSeparator() { sb.append('\n'); boxes += null }
-        }
-        stripper.sortByPosition = true
-        stripper.startPage = index + 1
-        stripper.endPage = index + 1
-        stripper.writeText(doc, object : Writer() {
-            override fun write(cbuf: CharArray, off: Int, len: Int) = Unit
-            override fun flush() = Unit
-            override fun close() = Unit
-        })
-        return PageText(sb.toString(), boxes)
+    fun page(session: PdfSession, index: Int): PageText {
+        val size = session.pages.getOrElse(index) { PageSize(1f, 1f) }
+        val text = runCatching { session.engine.pagePlainText(session.doc, index.toUInt()) }.getOrDefault("")
+        return PageText(text, session.engine, session.doc, index.toUInt(), size)
     }
+
+    fun empty() = PageText("", null, 0u, 0u, PageSize(1f, 1f))
 }

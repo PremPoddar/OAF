@@ -162,6 +162,19 @@ fun AppRoot(
                     onDismissButton = { vm.answerClose(null) },
                 ) { Text(stringResource(R.string.root_close_body, p.doc.name), color = c.text, fontSize = 14.sp) }
             }
+            vm.unlockPasswordDoc?.let { d ->
+                var pw by remember(d) { mutableStateOf("") }
+                PdfDialog(
+                    onDismiss = { vm.answerUnlockPassword(null) },
+                    title = stringResource(R.string.unlock_password_title),
+                    confirm = stringResource(R.string.common_ok),
+                    onConfirm = { vm.answerUnlockPassword(pw) },
+                ) {
+                    Text(stringResource(R.string.unlock_password_body, d.name), color = c.text, fontSize = 14.sp)
+                    PdfField(pw, { pw = it }, stringResource(R.string.unlock_password_hint), password = true, error = vm.unlockPasswordWrong)
+                    if (vm.unlockPasswordWrong) Text(stringResource(R.string.unlock_password_wrong), color = c.red, fontSize = 13.sp)
+                }
+            }
             vm.readOnlyPrompt?.let { d ->
                 PdfDialog(
                     onDismiss = { vm.answerReadOnly(null) }, title = stringResource(R.string.root_read_only_title),

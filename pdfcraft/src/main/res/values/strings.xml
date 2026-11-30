@@ -18,6 +18,13 @@
     <string name="combine_owner_body">%1$s does not allow its pages to be copied. Enter its permissions password, or cancel to leave it out.</string>
     <string name="msg_combine_not_allowed">%1$s could not be added.</string>
     <string name="msg_combine_unreadable">%1$s could not be read.</string>
+    <!-- Removing a document's password. -->
+    <string name="common_tool_remove_password">Remove password</string>
+    <string name="msg_busy_removing_password">Removing password…</string>
+    <string name="unlock_password_title">Permissions password needed</string>
+    <string name="unlock_password_body">%1$s allows this change only with its permissions password. Enter it to remove the password.</string>
+    <string name="unlock_password_hint">Password</string>
+    <string name="unlock_password_wrong">Wrong password. Try again.</string>
     <!-- OAF's extra PDF features, shown in PdfCraft's More sheet. -->
     <string name="oaf_watermark">Watermark</string>
     <string name="oaf_watermark_hint">Text…</string>

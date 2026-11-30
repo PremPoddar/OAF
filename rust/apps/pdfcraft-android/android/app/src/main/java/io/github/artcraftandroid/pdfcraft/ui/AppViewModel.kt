@@ -2335,12 +2335,54 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         combineName?.let { combine(it) }
     }
 
+    var unlockPasswordDoc by mutableStateOf<OpenDocument?>(null)
+        private set
+    var unlockPasswordWrong by mutableStateOf(false)
+        private set
+
+    /** Save an unencrypted copy of [doc]. Its open password is tried first; a file that only a
+     *  permissions password unlocks asks for that one. */
+    fun unprotect(doc: OpenDocument, password: String? = doc.password, fromPrompt: Boolean = false) = job(text(R.string.msg_busy_removing_password)) { eng ->
+        save(doc)
+        val out = tempFile("pdf")
+        // Open a second copy: removing security from the open document would leave it unprotected
+        // when the reader saves again. `open` (unlike the doc_open tool) reports password failures.
+        val copy = eng.command { open(doc.file.absolutePath, password) }.id
+        var needsPermissions = false
+        try {
+            eng.tool("doc_unprotect", mapOf("doc" to copy.toLong()))
+            eng.tool("doc_save", mapOf("doc" to copy.toLong(), "path" to out.absolutePath, "full" to true))
+        } catch (e: Exception) {
+            // "the document's security settings don't allow changing security; open it with the owner password..."
+            if (e.userMessage.contains("owner password", ignoreCase = true)) {
+                needsPermissions = true
+                unlockPasswordWrong = fromPrompt
+            } else {
+                throw e
+            }
+        } finally {
+            runCatching { eng.command { close(copy, true) } }
+        }
+        if (needsPermissions) {
+            unlockPasswordDoc = doc
+            return@job
+        }
+        unlockPasswordDoc = null
+        deliver(out, "${doc.title}_unlocked.pdf")
+    }
+
+    fun answerUnlockPassword(password: String?) {
+        val doc = unlockPasswordDoc ?: return
+        unlockPasswordDoc = null
+        unlockPasswordWrong = false
+        if (password != null) unprotect(doc, password, fromPrompt = true)
+    }
+
     /**
      * A protected copy of [doc] with [password] as its open password. The copy is made from a
      * second, temporary engine document, so the open one keeps its file and history.
      */
-    fun protect(doc: OpenDocument, password: String) = job(text(R.string.msg_busy_setting_password)) { eng ->
-        save(doc)
+    fun protect(doc: OpenDocument, password: String) = job(text(R.string.msg_busy_setting_password)) { eng ->        save(doc)
         val out = tempFile("pdf")
         val copy = eng.tool("doc_open", mapOf("path" to doc.file.absolutePath, "password" to doc.password)).optLong("doc")
         try {

@@ -132,6 +132,9 @@ fun MoreSheet(vm: AppViewModel, doc: OpenDocument) {
             SheetRow(LucideIcons.FileArchive, stringResource(R.string.common_tool_compress), { close(); vm.openCompress(doc) })
             SheetRow(LucideIcons.Combine, stringResource(R.string.common_tool_combine), { close(); vm.openCombine(doc) })
             SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.openProtect(doc) })
+            if (doc.info.encrypted) {
+                SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.unprotect(doc) })
+            }
             SheetRow(LucideIcons.FilePlus2, stringResource(R.string.sheet_add_pages), { close(); ctl.sheet = ViewerSheet.AddPages }, chevron = true)
             GroupDivider()
             OafMoreRows(vm, doc, { close() })

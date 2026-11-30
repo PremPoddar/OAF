@@ -77,7 +77,7 @@ fun AppRoot(
     /** What the screen shows while no document is open (OAF shows its own, not Home). */
     empty: @Composable () -> Unit = { HomeRoot(vm, onBrowse) },
     /** What Back does when a document is open (OAF leaves its PDF screen). */
-    onClose: () -> Unit = { vm.closeDocument() },
+    onClose: () -> Unit = { vm.requestClose {} },
 ) {
     val c = pdfColors
     val snackbar = remember { SnackbarHostState() }
@@ -149,6 +149,18 @@ fun AppRoot(
                     Spacer(Modifier.height(14.dp))
                     PdfField(name, { name = it }, stringResource(R.string.common_your_name))
                 }
+            }
+            vm.closePrompt?.let { p ->
+                PdfDialog(
+                    onDismiss = { vm.answerClose(null) },
+                    title = stringResource(R.string.root_close_title),
+                    confirm = stringResource(R.string.common_save),
+                    onConfirm = { vm.answerClose(true) },
+                    neutral = stringResource(R.string.root_discard),
+                    onNeutral = { vm.answerClose(false) },
+                    dismiss = stringResource(R.string.common_cancel),
+                    onDismissButton = { vm.answerClose(null) },
+                ) { Text(stringResource(R.string.root_close_body, p.doc.name), color = c.text, fontSize = 14.sp) }
             }
             vm.readOnlyPrompt?.let { d ->
                 PdfDialog(

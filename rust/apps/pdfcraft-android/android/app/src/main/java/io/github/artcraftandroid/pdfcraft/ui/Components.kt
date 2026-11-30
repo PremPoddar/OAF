@@ -387,6 +387,9 @@ fun PdfDialog(
     confirm: String?,
     onConfirm: () -> Unit = {},
     confirmEnabled: Boolean = true,
+    /** A third choice, before Dismiss and Confirm (Save / Discard / Cancel). */
+    neutral: String? = null,
+    onNeutral: () -> Unit = {},
     dismiss: String? = stringResource(R.string.common_cancel),
     onDismissButton: () -> Unit = onDismiss,
     destructive: Boolean = false,
@@ -414,9 +417,18 @@ fun PdfDialog(
                 content?.invoke(this)
                 if (confirm != null || dismiss != null) {
                     Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End)) {
-                        if (dismiss != null) DialogPill(dismiss, filled = false, enabled = true, onClick = onDismissButton)
-                        if (confirm != null) DialogPill(confirm, filled = true, enabled = confirmEnabled, red = destructive, onClick = onConfirm)
+                    // Three choices stack: three pills don't fit one row at this dialog's width.
+                    if (neutral != null) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (confirm != null) DialogPill(confirm, filled = true, enabled = confirmEnabled, red = destructive, onClick = onConfirm)
+                            DialogPill(neutral, filled = false, enabled = true, onClick = onNeutral)
+                            if (dismiss != null) DialogPill(dismiss, filled = false, enabled = true, onClick = onDismissButton)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End)) {
+                            if (dismiss != null) DialogPill(dismiss, filled = false, enabled = true, onClick = onDismissButton)
+                            if (confirm != null) DialogPill(confirm, filled = true, enabled = confirmEnabled, red = destructive, onClick = onConfirm)
+                        }
                     }
                 }
             }

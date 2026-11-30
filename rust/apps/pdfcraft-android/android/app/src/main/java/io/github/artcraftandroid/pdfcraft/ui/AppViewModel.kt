@@ -267,6 +267,46 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     var readOnlyPrompt by mutableStateOf<OpenDocument?>(null)
         private set
 
+    /** Leaving an edited document: Save, Discard or stay. */
+    data class ClosePrompt(val doc: OpenDocument, val then: () -> Unit)
+
+    var closePrompt by mutableStateOf<ClosePrompt?>(null)
+        private set
+
+    /** Back from the viewer: ask before dropping unsaved changes, then close. */
+    fun requestClose(then: () -> Unit) {
+        val doc = document ?: run { then(); return }
+        if (doc.controller.tool != ViewerTool.None) leaveTool(doc)
+        if (doc.info.dirty) {
+            closePrompt = ClosePrompt(doc, then)
+            return
+        }
+        closeDocument(then)
+    }
+
+    /** The close prompt's answer: true saves, false discards, null stays. */
+    fun answerClose(save: Boolean?) {
+        val prompt = closePrompt ?: return
+        closePrompt = null
+        when (save) {
+            true -> closeDocument(prompt.then)
+            false -> discardAndClose(prompt.doc, prompt.then)
+            null -> Unit
+        }
+    }
+
+    private fun discardAndClose(doc: OpenDocument, then: () -> Unit) {
+        val eng = engine ?: run { then(); return }
+        viewModelScope.launch {
+            then()
+            document = null
+            saveAndClose(eng, doc, keepChanges = false)
+            readingMode = false
+            refreshRecents()
+            if (doc.fromOtherApp) leave.trySend(Unit)
+        }
+    }
+
     /** Leave the viewer: changes are saved first, as the reference does (no prompt). [then] runs
      *  once the document is closed, so a host can go back to its own screen. */
     fun closeDocument(then: () -> Unit = {}) {
@@ -325,7 +365,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
     }
 
-    private suspend fun saveAndClose(eng: Engine, doc: OpenDocument) {
+    private suspend fun saveAndClose(eng: Engine, doc: OpenDocument, keepChanges: Boolean = true) {
         val reading = readingMode
         val pending = pendingPage
         // the spot at the screen's top-left and the zoom, to reopen there (as the reference does)
@@ -341,7 +381,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 }
             }
         }
-        save(doc)
+        if (keepChanges) save(doc)
         // Recent shows the size the file has now, not the size it had when opened
         withContext(Dispatchers.IO) {
             doc.source?.let { src -> files.size(src)?.let { size -> recents.update(src.toString()) { it.copy(size = size) } } }
@@ -359,6 +399,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** The app went to the background: save the open document, as the reference does. */
     fun onPause() {
+        if (closePrompt != null) return
         val doc = document ?: return
         if (doc.controller.tool == ViewerTool.Draw) doc.commitTool?.invoke()
         viewModelScope.launch { save(doc) }

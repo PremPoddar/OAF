@@ -26,8 +26,8 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
     }
     LaunchedEffect(source.uri) { vm.open(source.uri) }
     PdfCraftHost(vm, onClose = {
-        // The document is saved (or offered as a copy) before OAF's screen goes away.
-        vm.closeDocument { onBack() }
+        // Unsaved changes are offered as Save, Discard or Cancel before OAF's screen goes away.
+        vm.requestClose { onBack() }
     })
 }
 

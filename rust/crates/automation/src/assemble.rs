@@ -287,6 +287,20 @@ impl Automation {
         Ok(out)
     }
 
+    pub(crate) fn doc_combine_check(&mut self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, false)?;
+        let password = a.opt_str("password")?;
+        let bytes = Arc::new(read_input_bytes(&path).map_err(|e| failed(format!("{}: {e}", path.display())))?);
+        let out = match pdfcraft_engine::combine_source_check(&bytes, password.as_deref()) {
+            Ok(()) => json!({ "ok": true }),
+            Err(pdfcraft_engine::SourceProblem::Password) => json!({ "ok": false, "problem": "password" }),
+            Err(pdfcraft_engine::SourceProblem::WrongPassword) => json!({ "ok": false, "problem": "wrong_password" }),
+            Err(pdfcraft_engine::SourceProblem::NotPermitted) => json!({ "ok": false, "problem": "not_permitted" }),
+            Err(pdfcraft_engine::SourceProblem::Unreadable(m)) => json!({ "ok": false, "problem": "unreadable", "message": m }),
+        };
+        Ok(out)
+    }
+
     pub(crate) fn doc_combine(&mut self, a: &Args) -> Result<Value> {
         let paths = a.strs("paths")?;
         if paths.len() < 2 {

@@ -569,3 +569,33 @@ fn the_eraser_removes_shapes_and_whole_strokes() {
     let listed = json(&mut a, "comment_list", json!({ "doc": id.0 }));
     assert_eq!(listed["count"], 0);
 }
+
+#[test]
+fn combine_check_reports_a_password_or_permissions_problem() {
+    let mut a = Automation::new();
+    let dir = std::env::temp_dir().join(format!("pdfcraft-combine-check-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = dir.join("plain.pdf");
+    std::fs::write(&plain, numbered_pages(2)).unwrap();
+    let path = plain.to_string_lossy().to_string();
+
+    let ok = json(&mut a, "doc_combine_check", json!({ "path": path }));
+    assert_eq!(ok["ok"], true);
+
+    let id = json(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+    json(&mut a, "doc_protect", json!({
+        "doc": id, "open_password": "pw", "permissions_password": "owner"
+    }));
+    let locked = dir.join("locked.pdf");
+    json(&mut a, "doc_save", json!({ "doc": id, "path": locked.to_string_lossy(), "full": true }));
+    json(&mut a, "doc_close", json!({ "doc": id, "discard_changes": true }));
+
+    let need = json(&mut a, "doc_combine_check", json!({ "path": locked.to_string_lossy() }));
+    assert_eq!(need["problem"], "password");
+    let wrong = json(&mut a, "doc_combine_check", json!({ "path": locked.to_string_lossy(), "password": "nope" }));
+    assert_eq!(wrong["problem"], "wrong_password");
+    let denied = json(&mut a, "doc_combine_check", json!({ "path": locked.to_string_lossy(), "password": "pw" }));
+    assert_eq!(denied["problem"], "not_permitted");
+    let owner = json(&mut a, "doc_combine_check", json!({ "path": locked.to_string_lossy(), "password": "owner" }));
+    assert_eq!(owner["ok"], true);
+}

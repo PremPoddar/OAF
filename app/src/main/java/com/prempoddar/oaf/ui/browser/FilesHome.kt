@@ -44,9 +44,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.BrandingWatermark
-import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -56,7 +57,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -262,9 +262,9 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                     SettingsRow("Compress", "Make a PDF smaller, or hit a size", Icons.Rounded.Compress, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Compress)) }) { Chevron() }
                     SettingsRow("Set password", "Lock a PDF with a password", Icons.Rounded.Lock, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Protect)) }) { Chevron() }
                     SettingsRow("Remove password", "Save an unlocked copy", Icons.Rounded.LockOpen, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Unprotect)) }) { Chevron() }
-                    SettingsRow("Combine", "Join PDFs into one", Icons.Rounded.MergeType, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Combine)) }) { Chevron() }
-                    SettingsRow("Split", "One file per page", Icons.Rounded.CallSplit, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Split)) }) { Chevron() }
-                    SettingsRow("Watermark", "Stamp text over the pages", Icons.Rounded.BrandingWatermark, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Watermark)) }) { Chevron() }
+                    SettingsRow("Combine", "Join PDFs into one", Icons.AutoMirrored.Rounded.MergeType, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Combine)) }) { Chevron() }
+                    SettingsRow("Split", "One file per page", Icons.AutoMirrored.Rounded.CallSplit, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Split)) }) { Chevron() }
+                    SettingsRow("Watermark", "Stamp text over the pages", Icons.AutoMirrored.Rounded.BrandingWatermark, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Watermark)) }) { Chevron() }
                     SettingsRow("Flatten", "Bake forms and comments into the page", Icons.Rounded.Layers, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Flatten)) }) { Chevron() }
                 }
             }

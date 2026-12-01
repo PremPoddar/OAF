@@ -18,25 +18,47 @@ object ContentSearch {
     private const val MAX_TEXT = 2_000_000
     private const val PDF_PAGES = 40
 
+    /** Text already read, so typing one more letter doesn't read every file again. */
+    private val cache = object : android.util.LruCache<String, String>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: String) = value.length
+    }
+
     /** Up to [limit] matches for [query] under [dir], nearest folders first. */
     suspend fun search(dir: File, query: String, showHidden: Boolean, limit: Int = 200, maxFiles: Int = 4_000): List<Hit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         val hits = ArrayList<Hit>()
         var looked = 0
-        for (f in dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
-            coroutineContext.ensureActive()
-            if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
-            val text = runCatching { textOf(f) }.getOrNull() ?: continue
-            if (++looked > maxFiles) break
-            snippet(text, q)?.let { hits += Hit(f, it) }
-            if (hits.size >= limit) break
+        // One engine for every PDF, rather than starting one per file.
+        val pdf = runCatching { io.github.artcraftandroid.pdfcraft.core.MobileSession() }.getOrNull()
+        try {
+            for (f in dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
+                coroutineContext.ensureActive()
+                if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
+                val text = textCached(f, pdf) ?: continue
+                if (++looked > maxFiles) break
+                snippet(text, q)?.let { hits += Hit(f, it) }
+                if (hits.size >= limit) break
+            }
+        } finally {
+            pdf?.let { runCatching { it.close() } }
         }
         return hits
     }
 
+    /** [f]'s words, from the cache when it hasn't changed since they were read. */
+    private fun textCached(f: File, pdf: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String? {
+        val key = "${f.path}:${f.lastModified()}:${f.length()}"
+        cache.get(key)?.let { return it }
+        val text = runCatching { textOf(f, pdf) }.getOrNull() ?: return null
+        cache.put(key, text)
+        return text
+    }
+
     /** The searchable words in [f], or null for files with no text to search. */
-    fun textOf(f: File): String? = when (kindOf(f)) {
+    fun textOf(f: File): String? = textOf(f, null)
+
+    private fun textOf(f: File, pdf: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String? = when (kindOf(f)) {
         FileKind.TEXT, FileKind.CODE, FileKind.MARKDOWN, FileKind.CSV, FileKind.TSV, FileKind.JSON, FileKind.XML, FileKind.YAML -> readText(f)
         FileKind.HTML, FileKind.SVG -> readText(f)?.let(::stripTags)
         FileKind.DOCX -> zipText(f) { it == "word/document.xml" || it.startsWith("word/header") || it.startsWith("word/footer") }
@@ -44,7 +66,7 @@ object ContentSearch {
         FileKind.PPTX -> zipText(f) { it.startsWith("ppt/slides/slide") || it.startsWith("ppt/notesSlides/") }
         FileKind.ODT, FileKind.ODS, FileKind.ODP -> zipText(f) { it == "content.xml" }
         FileKind.EPUB -> zipText(f) { it.endsWith(".xhtml") || it.endsWith(".html") }
-        FileKind.PDF -> pdfText(f)
+        FileKind.PDF -> pdfText(f, pdf)
         else -> null
     }
 
@@ -64,15 +86,19 @@ object ContentSearch {
         }
     }
 
-    private fun pdfText(f: File): String {
-        val engine = io.github.artcraftandroid.pdfcraft.core.MobileSession()
-        val doc = runCatching { engine.open(f.absolutePath, null) }.getOrNull() ?: return ""
-        return try {
-            (0 until minOf(doc.pages.size, PDF_PAGES)).joinToString("\n") { p -> engine.pagePlainText(doc.id, p.toUInt()) }
-        } catch (e: Exception) {
-            ""
+    private fun pdfText(f: File, shared: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String {
+        val engine = shared ?: io.github.artcraftandroid.pdfcraft.core.MobileSession()
+        try {
+            val doc = runCatching { engine.open(f.absolutePath, null) }.getOrNull() ?: return ""
+            return try {
+                (0 until minOf(doc.pages.size, PDF_PAGES)).joinToString("\n") { p -> engine.pagePlainText(doc.id, p.toUInt()) }
+            } catch (e: Exception) {
+                ""
+            } finally {
+                runCatching { engine.close(doc.id, true) }
+            }
         } finally {
-            runCatching { engine.close(doc.id, true) }
+            if (shared == null) runCatching { engine.close() }
         }
     }
 

@@ -52,7 +52,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,6 +90,9 @@ fun sortEntries(list: List<Entry>, sort: SortBy, foldersFirst: Boolean, descendi
     val ordered = if (descending) field.reversed() else field
     return list.sortedWith(if (foldersFirst) compareBy<Entry> { !it.isDir }.then(ordered) else ordered)
 }
+
+/** What one search found, kept together so a refresh can't split the hits from their snippets. */
+private data class SearchFound(val entries: List<Entry>, val snippets: Map<String, String>)
 
 /** Names as people read them: "file 2" before "file 10", ignoring case. */
 object NaturalOrder : Comparator<String> {
@@ -145,7 +147,11 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val fsEvents = remember(dir.path) { Channel<Unit>(Channel.CONFLATED) }
     DisposableEffect(dir.path) {
-        val observer = object : FileObserver(dir, FileObserver.ALL_EVENTS) {
+        // Not every event: reading the folder (listing it, opening previews) also fires OPEN and
+        // ACCESS, which would keep the refresh running forever. Only changes to its contents do.
+        val watching = FileObserver.CREATE or FileObserver.DELETE or FileObserver.MODIFY or FileObserver.ATTRIB or
+            FileObserver.MOVED_FROM or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+        val observer = object : FileObserver(dir, watching) {
             override fun onEvent(event: Int, name: String?) { fsEvents.trySend(Unit) }
         }
         observer.startWatching()
@@ -188,28 +194,37 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     var debounced by remember { mutableStateOf(query) }
     // Names (quick) or the words inside files (slower, so it waits a little longer).
     var inside by rememberSaveable { mutableStateOf(false) }
-    var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(query, inside) { if (query.isNullOrBlank()) debounced = query else { delay(if (inside) 600 else 250); debounced = query } }
 
     val (sortBy, sortDown) = settings.sortFor("folders")
-    val entries by produceState<List<Entry>?>(null, path, debounced, settings.showHidden, sortBy, sortDown, settings.foldersFirst, changes, tick, inside) {
-        val q = debounced?.trim()?.lowercase()
-        if (inside && !q.isNullOrEmpty()) {
-            value = null
-            val hits = withContext(Dispatchers.IO) { com.prempoddar.oaf.files.ContentSearch.search(dir, q, settings.showHidden) }
-            snippets = hits.associate { it.file.path to it.snippet }
-            value = withContext(Dispatchers.IO) { hits.map { entryOf(it.file) } }
-            return@produceState
-        }
-        snippets = emptyMap()
-        value = withContext(Dispatchers.IO) {
-            val files = if (!q.isNullOrEmpty()) {
-                dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)
-                    .filter { it != dir && it.name.lowercase().contains(q) }.take(1000).toList()
-            } else dir.listFiles()?.toList().orEmpty()
+    // The folder's own list, kept current by file events and the slow refresh. Not keyed on the
+    // search, so a running search is never restarted by a refresh.
+    var live by remember { mutableStateOf<List<Entry>?>(null) }
+    LaunchedEffect(path, settings.showHidden, sortBy, sortDown, settings.foldersFirst, changes, tick) {
+        live = withContext(Dispatchers.IO) {
+            val files = dir.listFiles()?.toList().orEmpty()
             sortEntries(files.filter { settings.showHidden || !it.name.startsWith(".") }.map(::entryOf), sortBy, settings.foldersFirst, sortDown)
         }
     }
+    // One run per query: results survive refreshes, and a big folder is walked only once.
+    var found by remember { mutableStateOf<SearchFound?>(null) }
+    LaunchedEffect(path, debounced, inside, settings.showHidden, sortBy, sortDown, settings.foldersFirst) {
+        val q = debounced?.trim()?.lowercase(java.util.Locale.ROOT)
+        if (q.isNullOrEmpty()) { found = null; return@LaunchedEffect }
+        found = withContext(Dispatchers.IO) {
+            if (inside) {
+                val hits = com.prempoddar.oaf.files.ContentSearch.search(dir, q, settings.showHidden)
+                SearchFound(hits.map { entryOf(it.file) }, hits.associate { it.file.path to it.snippet })
+            } else {
+                val files = dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)
+                    .filter { it != dir && it.name.lowercase(java.util.Locale.ROOT).contains(q) }.take(1000).toList()
+                SearchFound(sortEntries(files.map(::entryOf), sortBy, settings.foldersFirst, sortDown), emptyMap())
+            }
+        }
+    }
+    val querying = !debounced.isNullOrBlank()
+    val entries = if (querying) found?.entries else live
+    val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
     val list = entries
     LaunchedEffect(entries, pointOut) {
         val name = pointOut ?: return@LaunchedEffect

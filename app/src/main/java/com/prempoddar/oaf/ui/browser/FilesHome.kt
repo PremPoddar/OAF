@@ -45,11 +45,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -105,6 +112,8 @@ sealed interface HomeTarget {
     data object Network : HomeTarget
     data object Share : HomeTarget
     data object Batch : HomeTarget
+    /** One of the PDF tools, on a file the user picks. */
+    data class PdfToolTarget(val tool: com.prempoddar.oaf.pdf.PdfTool) : HomeTarget
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -247,9 +256,20 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                 }
             }
             item {
-                SettingsGroup("Tools") {
+                SettingsGroup("PDF tools") {
                     SettingsRow("Scan to PDF", "Pages from the camera, straightened and cleaned", Icons.Rounded.DocumentScanner, onClick = scan) { Chevron() }
                     SettingsRow("Pictures to PDF", "Choose photos; each becomes a page", Icons.Rounded.PictureAsPdf, onClick = { picturesToPdf.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Chevron() }
+                    SettingsRow("Compress", "Make a PDF smaller, or hit a size", Icons.Rounded.Compress, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Compress)) }) { Chevron() }
+                    SettingsRow("Set password", "Lock a PDF with a password", Icons.Rounded.Lock, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Protect)) }) { Chevron() }
+                    SettingsRow("Remove password", "Save an unlocked copy", Icons.Rounded.LockOpen, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Unprotect)) }) { Chevron() }
+                    SettingsRow("Combine", "Join PDFs into one", Icons.Rounded.MergeType, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Combine)) }) { Chevron() }
+                    SettingsRow("Split", "One file per page", Icons.Rounded.CallSplit, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Split)) }) { Chevron() }
+                    SettingsRow("Watermark", "Stamp text over the pages", Icons.Rounded.BrandingWatermark, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Watermark)) }) { Chevron() }
+                    SettingsRow("Flatten", "Bake forms and comments into the page", Icons.Rounded.Layers, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Flatten)) }) { Chevron() }
+                }
+            }
+            item {
+                SettingsGroup("Tools") {
                     SettingsRow("Batch pictures", "Resize, convert or join many at once", Icons.Rounded.Collections, onClick = { onGo(HomeTarget.Batch) }) { Chevron() }
                     SettingsRow("Network", "Files on a NAS, a computer or a web drive", Icons.Rounded.Lan, onClick = { onGo(HomeTarget.Network) }) { Chevron() }
                     SettingsRow("Share over Wi-Fi", "Open this phone's files from a computer (FTP)", Icons.Rounded.WifiTethering, onClick = { onGo(HomeTarget.Share) }) { Chevron() }

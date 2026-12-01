@@ -129,6 +129,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         HomeTarget.Network -> nav.navigate("network")
         HomeTarget.Share -> nav.navigate("share")
         HomeTarget.Batch -> nav.navigate("batch")
+        is HomeTarget.PdfToolTarget -> nav.navigate("pdftool/${t.tool.name}")
     }
     val back: () -> Unit = { nav.popBackStack() }
     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -151,6 +152,11 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         composable("bin") { BinScreen(onBack = back) }
         composable("batch") { com.prempoddar.oaf.ui.edit.BatchScreen(onBack = back) }
         composable("share") { com.prempoddar.oaf.ui.browser.ShareScreen(onBack = back) }
+        composable("pdftool/{tool}") { e ->
+            com.prempoddar.oaf.ui.pdf.PdfToolScreen(
+                com.prempoddar.oaf.pdf.PdfTool.valueOf(e.arguments!!.getString("tool")!!), onBack = back,
+            )
+        }
         composable("network") { com.prempoddar.oaf.ui.browser.NetworkScreen(onBack = back, onOpenServer = { sv -> nav.navigate("remote/${sv.id}") }) }
         composable("remote/{id}") { e ->
             val server = AppGraph.servers.get(e.arguments!!.getString("id")!!)

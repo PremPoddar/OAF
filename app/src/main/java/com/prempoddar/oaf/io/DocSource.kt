@@ -95,7 +95,9 @@ class DocSource(
          */
         fun received(context: Context, uri: Uri, mimeHint: String?): DocSource {
             val original = fromUri(context, uri, mimeHint)
-            if (uri.scheme != ContentResolver.SCHEME_CONTENT) return original
+            // Already a real file: either it came that way, or a Downloads "msf:" document was
+            // resolved to the file behind it.
+            if (original.uri.scheme != ContentResolver.SCHEME_CONTENT) return original
             val kept = runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 true
@@ -112,6 +114,7 @@ class DocSource(
 
         fun fromUri(context: Context, uri: Uri, mimeHint: String? = null): DocSource {
             if (uri.scheme == ContentResolver.SCHEME_FILE) uri.path?.let { return fromFile(File(it)) }
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) downloadsFile(context, uri)?.let { return fromFile(it) }
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
             var size = -1L
             runCatching {
@@ -123,6 +126,25 @@ class DocSource(
                 }
             }
             return DocSource(uri, name, size, mimeHint ?: context.contentResolver.getType(uri), null)
+        }
+
+        /**
+         * The file behind Android's Downloads picker URI (`…downloads.documents/document/msf:<id>`).
+         * DocumentsUI hands that URI out but doesn't give the app permission to read it, so a
+         * download picked this way is opened through MediaStore's file behind it instead.
+         */
+        private fun downloadsFile(context: Context, uri: Uri): File? {
+            if (uri.authority != "com.android.providers.downloads.documents") return null
+            val id = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
+            if (!id.startsWith("msf:")) return null
+            val mediaId = id.removePrefix("msf:").toLongOrNull() ?: return null
+            return runCatching {
+                context.contentResolver.query(
+                    android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL),
+                    arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+                    "${android.provider.MediaStore.MediaColumns._ID} = ?", arrayOf(mediaId.toString()), null,
+                )?.use { c -> if (c.moveToFirst()) c.getString(0)?.let(::File)?.takeIf { it.canRead() } else null }
+            }.getOrNull()
         }
     }
 }

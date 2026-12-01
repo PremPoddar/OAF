@@ -584,6 +584,12 @@ fun MoreToolsSheet(vm: AppViewModel, doc: OpenDocument) {
                     }
                     Spacer(Modifier.height(17.dp))
                 }
+                if (doc.info.encrypted) Row(verticalAlignment = Alignment.Top) {
+                    ToolTile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect, Modifier.width(cell)) {
+                        ctl.sheet = ViewerSheet.None
+                        vm.unprotect(doc)
+                    }
+                }
             }
         }
         // Customize toolbar: an outlined pill across the sheet

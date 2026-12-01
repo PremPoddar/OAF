@@ -11,7 +11,6 @@ import androidx.compose.material.icons.rounded.WifiTethering
 import com.prempoddar.oaf.ui.design.tap
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.DocumentScanner
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -44,19 +43,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -112,6 +104,8 @@ sealed interface HomeTarget {
     data object Network : HomeTarget
     data object Share : HomeTarget
     data object Batch : HomeTarget
+    /** All the PDF tools on one screen. */
+    data object PdfTools : HomeTarget
     /** One of the PDF tools, on a file the user picks. */
     data class PdfToolTarget(val tool: com.prempoddar.oaf.pdf.PdfTool) : HomeTarget
 }
@@ -119,39 +113,20 @@ sealed interface HomeTarget {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
-    val scanContext = androidx.compose.ui.platform.LocalContext.current
-    val scan = com.prempoddar.oaf.scan.Scanner.rememberScan { uri ->
-        if (uri == null) android.widget.Toast.makeText(scanContext, "The scanner isn't available on this phone", android.widget.Toast.LENGTH_LONG).show()
-        else onOpen(DocSource.fromUri(scanContext, uri, "application/pdf"))
-    }
-    val pdfScope = androidx.compose.runtime.rememberCoroutineScope()
-    val picturesToPdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(100)) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        pdfScope.launch {
-            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching {
-                    val tmp = java.io.File(scanContext.cacheDir, "pictures.pdf")
-                    com.prempoddar.oaf.pdf.ImagesToPdf.make(scanContext, uris, tmp)
-                    com.prempoddar.oaf.scan.Scanner.keep(scanContext, android.net.Uri.fromFile(tmp), "Pictures").also { tmp.delete() }
-                }.getOrNull()
-            }
-            if (saved == null) android.widget.Toast.makeText(scanContext, "Couldn't make the PDF", android.widget.Toast.LENGTH_LONG).show()
-            else onOpen(DocSource.fromUri(scanContext, saved, "application/pdf"))
-        }
-    }
     val context = LocalContext.current
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     var access by remember { mutableStateOf(Storage.hasAllFilesAccess()) }
     LifecycleResumeEffect(Unit) { access = Storage.hasAllFilesAccess(); onPauseOrDispose { } }
     val legacyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access = Storage.hasAllFilesAccess() }
+    val scope = rememberCoroutineScope()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        onOpen(DocSource.fromUri(context, uri))
+        // Take a copy while the picker's permission is fresh; providers like Downloads do not
+        // always let the viewer read their URIs later. See DocSource.received.
+        scope.launch { onOpen(withContext(Dispatchers.IO) { DocSource.received(context, uri, null) }) }
     }
     val roots = remember(access) { Storage.roots(context) }
     val insets = WindowInsets.safeDrawing.asPaddingValues()
-    val scope = rememberCoroutineScope()
     fun openRecent(uri: String) {
         val u = Uri.parse(uri)
         onOpen(if (u.scheme == "file") DocSource.fromFile(File(u.path!!)) else DocSource.fromUri(context, u))
@@ -256,16 +231,11 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                 }
             }
             item {
-                SettingsGroup("PDF tools") {
-                    SettingsRow("Scan to PDF", "Pages from the camera, straightened and cleaned", Icons.Rounded.DocumentScanner, onClick = scan) { Chevron() }
-                    SettingsRow("Pictures to PDF", "Choose photos; each becomes a page", Icons.Rounded.PictureAsPdf, onClick = { picturesToPdf.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Chevron() }
-                    SettingsRow("Compress", "Make a PDF smaller, or hit a size", Icons.Rounded.Compress, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Compress)) }) { Chevron() }
-                    SettingsRow("Set password", "Lock a PDF with a password", Icons.Rounded.Lock, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Protect)) }) { Chevron() }
-                    SettingsRow("Remove password", "Save an unlocked copy", Icons.Rounded.LockOpen, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Unprotect)) }) { Chevron() }
-                    SettingsRow("Combine", "Join PDFs into one", Icons.AutoMirrored.Rounded.MergeType, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Combine)) }) { Chevron() }
-                    SettingsRow("Split", "One file per page", Icons.AutoMirrored.Rounded.CallSplit, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Split)) }) { Chevron() }
-                    SettingsRow("Watermark", "Stamp text over the pages", Icons.AutoMirrored.Rounded.BrandingWatermark, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Watermark)) }) { Chevron() }
-                    SettingsRow("Flatten", "Bake forms and comments into the page", Icons.Rounded.Layers, onClick = { onGo(HomeTarget.PdfToolTarget(com.prempoddar.oaf.pdf.PdfTool.Flatten)) }) { Chevron() }
+                SettingsGroup {
+                    SettingsRow(
+                        "PDF tools", "Scan, compress, lock, combine, split and more", Icons.Rounded.PictureAsPdf,
+                        onClick = { onGo(HomeTarget.PdfTools) },
+                    ) { Chevron() }
                 }
             }
             item {

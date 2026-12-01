@@ -129,6 +129,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         HomeTarget.Network -> nav.navigate("network")
         HomeTarget.Share -> nav.navigate("share")
         HomeTarget.Batch -> nav.navigate("batch")
+        HomeTarget.PdfTools -> nav.navigate("pdftools")
         is HomeTarget.PdfToolTarget -> nav.navigate("pdftool/${t.tool.name}")
     }
     val back: () -> Unit = { nav.popBackStack() }
@@ -152,6 +153,11 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         composable("bin") { BinScreen(onBack = back) }
         composable("batch") { com.prempoddar.oaf.ui.edit.BatchScreen(onBack = back) }
         composable("share") { com.prempoddar.oaf.ui.browser.ShareScreen(onBack = back) }
+        composable("pdftools") {
+            com.prempoddar.oaf.ui.pdf.PdfToolsScreen(
+                onOpen = ::open, onTool = { nav.navigate("pdftool/${it.name}") }, onBack = back,
+            )
+        }
         composable("pdftool/{tool}") { e ->
             com.prempoddar.oaf.ui.pdf.PdfToolScreen(
                 com.prempoddar.oaf.pdf.PdfTool.valueOf(e.arguments!!.getString("tool")!!), onBack = back,

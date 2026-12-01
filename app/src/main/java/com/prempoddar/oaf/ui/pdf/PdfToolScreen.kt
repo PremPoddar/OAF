@@ -1,7 +1,5 @@
 package com.prempoddar.oaf.ui.pdf
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -21,11 +18,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,7 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.prempoddar.oaf.io.DocSource
@@ -58,6 +56,9 @@ import io.github.artcraftandroid.pdfcraft.PdfCompression
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 /** The name of the tool, as the Tools group shows it. */
 val PdfTool.title: String
@@ -82,8 +83,9 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     val files = remember { mutableStateListOf<DocSource>() }
     var level by remember { mutableIntStateOf(1) }
     var custom by remember { mutableStateOf(false) }
-    var sizeText by remember { mutableStateOf("") }
-    var inMb by remember { mutableStateOf(false) }
+    /** Where the chosen size sits between the smallest target and the file's size, on a log scale. */
+    var fraction by remember { mutableFloatStateOf(0.6f) }
+    var picking by remember { mutableStateOf(false) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var openPassword by remember { mutableStateOf("") }
@@ -96,24 +98,26 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     val ownerAsked = remember { mutableStateMapOf<Int, Boolean>() }
     val passwords = remember { mutableStateListOf<String?>() }
 
-    fun add(uri: android.net.Uri) {
-        val source = DocSource.fromUri(context, uri)
+    fun add(file: File) {
+        val source = DocSource.fromFile(file)
         if (files.none { it.uri == source.uri }) {
             files.add(source)
             passwords.add(null)
         }
     }
 
-    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { add(it) }
-    }
-    val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uris.take(12 - files.size).forEach { add(it) }
-    }
+    val current = files.firstOrNull()?.size?.takeIf { it > 0 } ?: Long.MAX_VALUE
+    // The slider is logarithmic: the same drag covers a few KB and a few hundred MB usefully.
+    val smallest = PdfCompression.MIN_TARGET_BYTES.toDouble()
+    val largest = current.coerceAtLeast(PdfCompression.MIN_TARGET_BYTES + 1).toDouble()
+    fun sizeAt(f: Float): Long =
+        (smallest * (largest / smallest).pow(f.toDouble())).roundToLong()
+            .coerceIn(PdfCompression.MIN_TARGET_BYTES, largest.toLong() - 1)
+    val target = if (custom && files.isNotEmpty() && current != Long.MAX_VALUE) sizeAt(fraction) else null
 
     fun options() = PdfToolOptions(
         level = level,
-        targetBytes = if (custom) PdfCompression.parseSize(sizeText, kb = !inMb) else null,
+        targetBytes = target,
         password = openPassword.takeIf { it.isNotEmpty() },
         ownerPassword = ownerPassword.takeIf { it.isNotEmpty() },
         newPassword = newPassword.takeIf { it.isNotEmpty() },
@@ -169,16 +173,26 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
         launch(options())
     }
 
-    val current = files.firstOrNull()?.size?.takeIf { it > 0 } ?: Long.MAX_VALUE
-    val target = PdfCompression.parseSize(sizeText, kb = !inMb)
-    val sizeOk = !custom || (target != null && PdfCompression.validTarget(target, current))
+    val sizeOk = !custom || target == null || PdfCompression.validTarget(target, current)
     val problem = when {
-        custom && sizeText.isNotBlank() && !sizeOk ->
+        custom && target != null && !sizeOk ->
             "Choose a size between ${humanSize(PdfCompression.MIN_TARGET_BYTES)} and ${humanSize(current - 1)}."
         else -> PdfToolRunner.validate(tool, options(), current)
     }
     val enough = if (tool == PdfTool.Combine) files.size >= 2 else files.isNotEmpty()
     val ready = enough && sizeOk && problem == null && (tool != PdfTool.Protect || newPassword == confirmPassword)
+
+    if (picking) {
+        PdfPicker(
+            multiple = tool == PdfTool.Combine,
+            onCancel = { picking = false },
+            onDone = { chosen ->
+                picking = false
+                chosen.take(12 - files.size).forEach { add(it) }
+            },
+        )
+        return
+    }
 
     ExpressiveScaffold(
         tool.title, onBack = onBack,
@@ -216,13 +230,13 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                         SettingsRow(
                             if (files.isEmpty()) "Add files" else "Add more files", "Up to 12 PDFs", Icons.Rounded.Add,
                             enabled = files.size < 12,
-                            onClick = { pickMany.launch(arrayOf("application/pdf")) },
+                            onClick = { picking = true },
                         ) { }
                     }
                 } else {
                     SettingsGroup("File") {
                         if (files.isEmpty()) {
-                            SettingsRow("Choose a PDF", null, Icons.Rounded.Add, onClick = { pickOne.launch(arrayOf("application/pdf")) }) { }
+                            SettingsRow("Choose a PDF", null, Icons.Rounded.Add, onClick = { picking = true }) { }
                         } else {
                             SettingsRow(
                                 files[0].name, files[0].size.takeIf { it > 0 }?.let { humanSize(it) },
@@ -236,6 +250,12 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                     }
                 }
             }
+            item {
+                Text(
+                    "Results are saved in ${PdfToolRunner.outputDir(context).absolutePath}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (tool == PdfTool.Compress) item {
                 SettingsGroup("Compression level") {
                     ChoiceChips(
@@ -245,19 +265,18 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                         { level = it; custom = it == 3 },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
-                    if (custom) {
-                        PillTextField(
-                            sizeText, { sizeText = it }, "Size",
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            supporting = if (target != null && !PdfCompression.validTarget(target, current))
-                                "Between ${humanSize(PdfCompression.MIN_TARGET_BYTES)} and ${humanSize(current - 1)}" else null,
-                            isError = target != null && !PdfCompression.validTarget(target, current),
-                        )
-                        ChoiceChips(
-                            listOf(false to "KB", true to "MB"), inMb, { inMb = it },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
+                    if (custom && files.isNotEmpty() && current != Long.MAX_VALUE) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text(
+                                "Target size: ${humanSize(target ?: current)}",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Slider(value = fraction, onValueChange = { fraction = it })
+                            Text(
+                                "From ${humanSize(PdfCompression.MIN_TARGET_BYTES)} to ${humanSize(current - 1)}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -347,7 +366,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         r.files.forEach { Text(it.name, style = MaterialTheme.typography.bodyMedium) }
-                        Text("in Downloads/OAF PDF", style = MaterialTheme.typography.bodySmall)
+                        Text("In ${PdfToolRunner.outputDir(context).absolutePath}", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {

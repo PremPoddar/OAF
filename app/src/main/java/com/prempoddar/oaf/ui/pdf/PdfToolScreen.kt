@@ -183,8 +183,10 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     val ready = enough && sizeOk && problem == null && (tool != PdfTool.Protect || newPassword == confirmPassword)
 
     if (picking) {
-        PdfPicker(
+        OafPicker(
+            title = if (tool == PdfTool.Combine) "Add PDFs" else "Choose a PDF",
             multiple = tool == PdfTool.Combine,
+            pdfOnly = true,
             onCancel = { picking = false },
             onDone = { chosen ->
                 picking = false
@@ -365,7 +367,12 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 title = { Text(if (r.files.size == 1) "Saved" else "Saved ${r.files.size} files") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        r.files.forEach { Text(it.name, style = MaterialTheme.typography.bodyMedium) }
+                        r.files.forEach { f ->
+                            Text("${f.name} · ${humanSize(f.length())}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (tool == PdfTool.Compress && current != Long.MAX_VALUE) {
+                            Text("Was ${humanSize(current)}", style = MaterialTheme.typography.bodySmall)
+                        }
                         Text("In ${PdfToolRunner.outputDir(context).absolutePath}", style = MaterialTheme.typography.bodySmall)
                     }
                 },

@@ -325,7 +325,7 @@ private fun PasswordField(label: String, value: String, onValue: (String) -> Uni
 
 /** Set password: a password twice (6 to 128 printable characters), then a protected copy in Downloads. */
 @Composable
-fun ProtectScreen(vm: AppViewModel, doc: OpenDocument) {
+fun ProtectScreen(vm: AppViewModel, doc: OpenDocument, inPlace: Boolean = false) {
     val c = pdfColors
     var pw by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -335,7 +335,7 @@ fun ProtectScreen(vm: AppViewModel, doc: OpenDocument) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val bad = pw.isNotEmpty() && (pw.length !in 6..128 || pw.any { it < '!' || it > '~' })
     val mismatch = confirm.isNotEmpty() && confirm != pw
-    ToolPage(stringResource(R.string.common_tool_set_password), { vm.toolScreen = null }, stringResource(R.string.common_tool_set_password), pw.isNotEmpty() && confirm.isNotEmpty() && !bad && !mismatch, { vm.protect(doc, pw) },
+    ToolPage(stringResource(R.string.common_tool_set_password), { vm.toolScreen = null }, stringResource(R.string.common_tool_set_password), pw.isNotEmpty() && confirm.isNotEmpty() && !bad && !mismatch, { vm.protect(doc, pw, inPlace) },
         trailing = { BarIcon(LucideIcons.Info, stringResource(R.string.tools_about_passwords), { info = true }) }) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.tools_protect_intro), color = c.label, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 24.dp))
@@ -434,7 +434,7 @@ fun ToolScreenHost(vm: AppViewModel, screen: ToolScreen) {
     when (screen) {
         is ToolScreen.Compress -> CompressScreen(vm, screen.doc)
         is ToolScreen.Combine -> CombineScreen(vm)
-        is ToolScreen.Protect -> ProtectScreen(vm, screen.doc)
+        is ToolScreen.Protect -> ProtectScreen(vm, screen.doc, screen.inPlace)
         is ToolScreen.Crop -> CropScreen(vm, screen.doc)
         is ToolScreen.Export -> ExportScreen(vm, screen.doc)
         ToolScreen.Scan -> ScanScreen(vm)

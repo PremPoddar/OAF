@@ -114,7 +114,7 @@ class DocSource(
 
         fun fromUri(context: Context, uri: Uri, mimeHint: String? = null): DocSource {
             if (uri.scheme == ContentResolver.SCHEME_FILE) uri.path?.let { return fromFile(File(it)) }
-            if (uri.scheme == ContentResolver.SCHEME_CONTENT) downloadsFile(context, uri)?.let { return fromFile(it) }
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) documentFile(context, uri)?.let { return fromFile(it) }
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
             var size = -1L
             runCatching {
@@ -129,24 +129,61 @@ class DocSource(
         }
 
         /**
-         * The file behind Android's Downloads picker URI (`…downloads.documents/document/msf:<id>`).
-         * DocumentsUI hands that URI out but doesn't give the app permission to read it, so a
-         * download picked this way is opened through MediaStore's file behind it instead.
+         * The real file behind a content URI, when the provider is one of Android's own and the
+         * app can reach it: Downloads (the picker's "msf:" and "raw:" ids), external storage
+         * ("primary:", "home:" and SD card volumes), and MediaStore. Anything else stays a
+         * content URI and is copied when it opens.
          */
-        private fun downloadsFile(context: Context, uri: Uri): File? {
-            if (uri.authority != "com.android.providers.downloads.documents") return null
-            val id = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
-            if (!id.startsWith("msf:")) return null
-            val mediaId = id.removePrefix("msf:").toLongOrNull() ?: return null
+        private fun documentFile(context: Context, uri: Uri): File? {
+            val id = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+            if (id != null && uri.authority == "com.android.providers.downloads.documents" && id.startsWith("msf:")) {
+                return mediaFile(context, id.removePrefix("msf:").toLongOrNull())
+            }
+            if (id != null && (uri.authority == "com.android.providers.downloads.documents" || uri.authority == "com.android.externalstorage.documents")) {
+                if (id.startsWith("raw:")) return File(id.removePrefix("raw:")).takeIf { it.canRead() }
+                val path = documentPath(
+                    id,
+                    android.os.Environment.getExternalStorageDirectory(),
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
+                    File("/storage"),
+                )
+                if (path != null) return path.takeIf { it.canRead() }
+                if (uri.authority == "com.android.providers.downloads.documents") {
+                    return mediaFile(context, id.toLongOrNull())
+                }
+            }
+            if (uri.authority == "media") return mediaFile(context, uri.lastPathSegment?.toLongOrNull())
+            // MediaStore's document provider ids look like "image:80", "video:12", "audio:3".
+            if (id != null && (uri.authority?.startsWith("com.android.providers.media") == true)) {
+                return mediaFile(context, id.substringAfter(':').toLongOrNull())
+            }
+            return null
+        }
+
+        /** The file MediaStore knows as [id], when it is still there and readable. */
+        private fun mediaFile(context: Context, id: Long?): File? {
+            id ?: return null
             return runCatching {
                 context.contentResolver.query(
                     android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL),
                     arrayOf(android.provider.MediaStore.MediaColumns.DATA),
-                    "${android.provider.MediaStore.MediaColumns._ID} = ?", arrayOf(mediaId.toString()), null,
+                    "${android.provider.MediaStore.MediaColumns._ID} = ?", arrayOf(id.toString()), null,
                 )?.use { c -> if (c.moveToFirst()) c.getString(0)?.let(::File)?.takeIf { it.canRead() } else null }
             }.getOrNull()
         }
     }
+}
+
+/**
+ * The path an external-storage document id names, on Android's shared storage. [primary] is the
+ * phone's own storage, [documents] its Documents folder, [storage] where SD cards are mounted.
+ */
+internal fun documentPath(id: String, primary: File, documents: File, storage: File): File? = when {
+    id.startsWith("raw:") -> File(id.removePrefix("raw:"))
+    id.startsWith("primary:") -> File(primary, id.removePrefix("primary:"))
+    id.startsWith("home:") -> File(documents, id.removePrefix("home:"))
+    ':' in id -> File(storage, id.substringBefore(':') + "/" + id.substringAfter(':'))
+    else -> null
 }
 
 /** Reads up to [n] bytes (InputStream.readNBytes needs Android 13). */

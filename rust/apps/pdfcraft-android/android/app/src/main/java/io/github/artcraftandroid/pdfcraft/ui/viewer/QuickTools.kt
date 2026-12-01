@@ -84,7 +84,6 @@ enum class QuickTool(val id: String, @StringRes val label: Int, @StringRes val t
     Organize("organize", R.string.toolbar_label_organize, R.string.common_tool_organize, LucideIcons.LayoutGrid, ToolHues.organize),
     Crop("crop", R.string.toolbar_label_crop, R.string.common_tool_crop, LucideIcons.Crop, ToolHues.crop),
     Ocr("ocr", R.string.toolbar_label_recognize, R.string.common_tool_recognize_text, LucideIcons.ScanText, ToolHues.ocr),
-    Create("create", R.string.common_tool_create_pdf, R.string.common_tool_create_pdf, LucideIcons.FilePlus2, ToolHues.create),
     Text("text", R.string.toolbar_label_add_text, R.string.toolbar_tool_text, LucideIcons.Type, ToolHues.text),
     Scan("scan", R.string.common_tool_scan, R.string.common_tool_scan, LucideIcons.Camera, ToolHues.scan),
     ReadAloud("readaloud", R.string.common_tool_read_aloud, R.string.common_tool_read_aloud, LucideIcons.Volume2, ToolHues.read);
@@ -146,14 +145,13 @@ fun AppViewModel.runQuickTool(doc: OpenDocument, tool: QuickTool) {
         QuickTool.Export -> openExport(doc)
         QuickTool.Combine -> openCombine(doc)
         QuickTool.Compress -> openCompress(doc)
-        QuickTool.Protect -> openProtect(doc)
+        QuickTool.Protect -> askPasswordChoice(doc, true)
         QuickTool.Organize -> {
             doc.controller.pagesOpen = true
             organizing = true
         }
         QuickTool.Crop -> openCrop(doc)
         QuickTool.Ocr -> recognizeText(doc)
-        QuickTool.Create -> openCreate()
         QuickTool.Scan -> startScan()
         QuickTool.ReadAloud -> startReadAloud(doc)
     }

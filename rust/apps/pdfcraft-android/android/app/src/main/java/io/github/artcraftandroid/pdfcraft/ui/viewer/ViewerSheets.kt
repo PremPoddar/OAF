@@ -131,9 +131,9 @@ fun MoreSheet(vm: AppViewModel, doc: OpenDocument) {
             SheetRow(LucideIcons.FileOutput, stringResource(R.string.sheet_export_as), { close(); vm.openExport(doc) })
             SheetRow(LucideIcons.FileArchive, stringResource(R.string.common_tool_compress), { close(); vm.openCompress(doc) })
             SheetRow(LucideIcons.Combine, stringResource(R.string.common_tool_combine), { close(); vm.openCombine(doc) })
-            SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.openProtect(doc) })
+            SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.askPasswordChoice(doc, set = true) })
             if (doc.info.encrypted) {
-                SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.unprotect(doc) })
+                SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.askPasswordChoice(doc, set = false) })
             }
             SheetRow(LucideIcons.FilePlus2, stringResource(R.string.sheet_add_pages), { close(); ctl.sheet = ViewerSheet.AddPages }, chevron = true)
             GroupDivider()
@@ -572,23 +572,30 @@ fun MoreToolsSheet(vm: AppViewModel, doc: OpenDocument) {
         // six to a row in 85 dp columns, as the reference lays them out
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp)) {
             val cell = minOf(85.dp, (maxWidth - 2.dp) / 6)
+            class Tile(val icon: ImageVector, val label: String, val hue: Color, val run: () -> Unit)
+            val tiles = ArrayList<Tile>()
+            tools.forEach { t ->
+                tiles += Tile(t.icon, stringResource(t.title), t.hue) {
+                    ctl.sheet = ViewerSheet.None
+                    vm.runQuickTool(doc, t)
+                }
+                if (t == QuickTool.Protect && doc.info.encrypted) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
+                    ctl.sheet = ViewerSheet.None
+                    vm.askPasswordChoice(doc, set = false)
+                }
+            }
+            if (doc.info.encrypted && tools.none { it == QuickTool.Protect }) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
+                ctl.sheet = ViewerSheet.None
+                vm.askPasswordChoice(doc, set = false)
+            }
             Column(Modifier.padding(start = 1.dp)) {
-                tools.chunked(6).forEach { row ->
+                tiles.chunked(6).forEach { row ->
                     Row(verticalAlignment = Alignment.Top) {
                         row.forEach { t ->
-                            ToolTile(t.icon, stringResource(t.title), t.hue, Modifier.width(cell)) {
-                                ctl.sheet = ViewerSheet.None
-                                vm.runQuickTool(doc, t)
-                            }
+                            ToolTile(t.icon, t.label, t.hue, Modifier.width(cell), t.run)
                         }
                     }
                     Spacer(Modifier.height(17.dp))
-                }
-                if (doc.info.encrypted) Row(verticalAlignment = Alignment.Top) {
-                    ToolTile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect, Modifier.width(cell)) {
-                        ctl.sheet = ViewerSheet.None
-                        vm.unprotect(doc)
-                    }
                 }
             }
         }

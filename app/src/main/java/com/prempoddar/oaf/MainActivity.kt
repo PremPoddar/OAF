@@ -130,6 +130,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         HomeTarget.Share -> nav.navigate("share")
         HomeTarget.Batch -> nav.navigate("batch")
         HomeTarget.PdfTools -> nav.navigate("pdftools")
+        HomeTarget.OpenFile -> nav.navigate("openfile")
         is HomeTarget.PdfToolTarget -> nav.navigate("pdftool/${t.tool.name}")
     }
     val back: () -> Unit = { nav.popBackStack() }
@@ -156,6 +157,13 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         composable("pdftools") {
             com.prempoddar.oaf.ui.pdf.PdfToolsScreen(
                 onOpen = ::open, onTool = { nav.navigate("pdftool/${it.name}") }, onBack = back,
+            )
+        }
+        composable("openfile") {
+            com.prempoddar.oaf.ui.pdf.OafPicker(
+                title = "Open a file", multiple = false,
+                onCancel = back,
+                onDone = { files -> files.firstOrNull()?.let { pickerFile -> back(); open(DocSource.fromFile(pickerFile)) } },
             )
         }
         composable("pdftool/{tool}") { e ->

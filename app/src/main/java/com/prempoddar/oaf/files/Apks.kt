@@ -43,7 +43,7 @@ object Apks {
      * Every installed app. Reading labels is the slow part, so they're read in parallel and
      * remembered on disk by version: after the first visit only new or updated apps cost anything.
      */
-    suspend fun list(context: Context): List<InstalledApp> = kotlinx.coroutines.coroutineScope {
+    suspend fun list(context: Context, onPartial: ((List<InstalledApp>) -> Unit)? = null): List<InstalledApp> = kotlinx.coroutines.coroutineScope {
         val pm = context.packageManager
         val store = File(context.cacheDir, "app-labels.txt")
         if (labels.isEmpty()) runCatching {
@@ -52,6 +52,8 @@ object Apks {
         @Suppress("DEPRECATION")
         val infos: List<PackageInfo> = pm.getInstalledPackages(0)
         val io = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(8)
+        // Each app goes to the screen as soon as its label is read, not after the last one.
+        val done = java.util.Collections.synchronizedList(ArrayList<InstalledApp>())
         val apps = infos.map { pi ->
             async(io) {
                 val ai = pi.applicationInfo ?: return@async null
@@ -68,7 +70,13 @@ object Apks {
                     installed = pi.firstInstallTime,
                     updated = pi.lastUpdateTime,
                     apks = apks,
-                )
+                ).also { app ->
+                    done.add(app)
+                    if (onPartial != null && done.size % 10 == 0) {
+                        val part = synchronized(done) { done.toList().sortedBy { it.label.lowercase() } }
+                        onPartial(part)
+                    }
+                }
             }
         }.awaitAll().filterNotNull().sortedBy { it.label.lowercase() }
         runCatching { store.writeText(labels.entries.joinToString("\n") { it.key + "\t" + it.value.replace('\n', ' ') }) }

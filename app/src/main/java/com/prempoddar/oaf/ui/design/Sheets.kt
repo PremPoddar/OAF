@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -96,7 +97,8 @@ fun OptionCard(icon: ImageVector, title: String, caption: String?, selected: Boo
     val fg = if (selected) s.onPrimaryContainer else s.onSurface
     val shape = RoundedCornerShape(r)
     Box(
-        modifier.clip(shape).background(bg).border(if (selected) 2.dp else 0.dp, s.primary, shape)
+        modifier.clip(shape).background(bg)
+            .then(if (selected) Modifier.border(2.dp, s.primary, shape) else Modifier)
             .clickable(enabled = enabled) { if (!selected) Haptics.select(); onClick() }
             .alpha(if (enabled) 1f else 0.45f).heightIn(min = 96.dp).padding(14.dp),
     ) {
@@ -117,10 +119,10 @@ fun OptionCard(icon: ImageVector, title: String, caption: String?, selected: Boo
 fun <T> OptionGrid(options: List<T>, selected: T, columns: Int = 2, enabled: (T) -> Boolean = { true }, onPick: (T) -> Unit, describe: (T) -> Triple<ImageVector, String, String?>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         options.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { o ->
                     val (icon, title, caption) = describe(o)
-                    OptionCard(icon, title, caption, o == selected, Modifier.weight(1f), enabled(o)) { onPick(o) }
+                    OptionCard(icon, title, caption, o == selected, Modifier.weight(1f).fillMaxHeight(), enabled(o)) { onPick(o) }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }

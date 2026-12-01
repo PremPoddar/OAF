@@ -417,12 +417,12 @@ fun PdfDialog(
                 content?.invoke(this)
                 if (confirm != null || dismiss != null) {
                     Spacer(Modifier.height(20.dp))
-                    // Three choices stack: three pills don't fit one row at this dialog's width.
+                    // Every choice sits on one row; long labels shrink rather than stack.
                     if (neutral != null) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (confirm != null) DialogPill(confirm, filled = true, enabled = confirmEnabled, red = destructive, onClick = onConfirm)
-                            DialogPill(neutral, filled = false, enabled = true, onClick = onNeutral)
-                            if (dismiss != null) DialogPill(dismiss, filled = false, enabled = true, onClick = onDismissButton)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                            if (dismiss != null) DialogPill(dismiss, filled = false, enabled = true, onClick = onDismissButton, modifier = Modifier.weight(1f))
+                            DialogPill(neutral, filled = false, enabled = true, onClick = onNeutral, modifier = Modifier.weight(1f))
+                            if (confirm != null) DialogPill(confirm, filled = true, enabled = confirmEnabled, red = destructive, onClick = onConfirm, modifier = Modifier.weight(1f))
                         }
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End)) {
@@ -437,16 +437,16 @@ fun PdfDialog(
 }
 
 @Composable
-private fun DialogPill(label: String, filled: Boolean, enabled: Boolean, red: Boolean = false, onClick: () -> Unit) {
+private fun DialogPill(label: String, filled: Boolean, enabled: Boolean, red: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = pdfColors
     val fill = if (red) c.red else Color(0xFF1473E6)
     Box(
-        Modifier.heightIn(min = 42.dp).widthIn(min = 88.dp).clip(RoundedCornerShape(21.dp))
+        modifier.heightIn(min = 42.dp).widthIn(min = 88.dp).clip(RoundedCornerShape(21.dp))
             .then(if (filled) Modifier.background(if (enabled) fill else c.pressed) else Modifier.border(2.dp, c.textSecondary, RoundedCornerShape(21.dp)))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (filled) (if (enabled) Color.White else c.textSecondary) else c.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = if (filled) (if (enabled) Color.White else c.textSecondary) else c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

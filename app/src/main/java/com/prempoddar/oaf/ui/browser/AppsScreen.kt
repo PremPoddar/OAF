@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
@@ -59,6 +60,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -106,8 +108,12 @@ fun AppsScreen(onBack: () -> Unit) {
     LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
     BackHandler(selected.isNotEmpty()) { selected.clear() }
 
-    // Shows the last list at once, then refreshes it quietly.
-    val all by produceState(Apks.cached, reload) { value = withContext(Dispatchers.IO) { Apks.list(context) } }
+    // Shows the last list at once, then refreshes it quietly, in batches as labels are read.
+    var all by remember { mutableStateOf(Apks.cached) }
+    LaunchedEffect(reload) {
+        all = Apks.cached
+        all = withContext(Dispatchers.IO) { Apks.list(context) { part -> all = part } }
+    }
     val list = all?.filter { it.system == system && (query.isBlank() || it.label.contains(query.trim(), true) || it.pkg.contains(query.trim(), true)) }?.let { l ->
         when (sort) {
             AppSort.NAME -> l
@@ -155,6 +161,7 @@ fun AppsScreen(onBack: () -> Unit) {
                 }
             }
             PillTextField(query, { query = it }, "Search apps", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
+            if (list == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 SegmentedButton(!system, { system = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Installed") }
                 SegmentedButton(system, { system = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("System") }

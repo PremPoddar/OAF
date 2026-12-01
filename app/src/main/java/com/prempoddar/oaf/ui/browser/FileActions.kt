@@ -180,9 +180,16 @@ fun SelectionBar(
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     if (one != null) DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menu = false; onRename(one) })
                     if (selected.size > 1) DropdownMenuItem(text = { Text("Rename all…") }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
-                    DropdownMenuItem(text = { Text("Compress…") }, onClick = tap { menu = false; compressing = selected.toList() })
+                    DropdownMenuItem(text = { Text("Compress") }, onClick = tap { menu = false; compressing = selected.toList() })
                     if (one != null && isArchive(one)) DropdownMenuItem(text = { Text("Extract here") }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
-                    if (one != null && one.isFile) DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openWith(context, one) })
+                    if (one != null && one.isFile) DropdownMenuItem(text = { Text("Open with") }, onClick = tap { menu = false; openWith(context, one) })
+                    DropdownMenuItem(text = { Text("Copy pathname") }, onClick = tap {
+                        menu = false
+                        val text = selected.joinToString("\n") { it.absolutePath }
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Path", text))
+                        android.widget.Toast.makeText(context, if (selected.size == 1) "Path copied" else "${selected.size} paths copied", android.widget.Toast.LENGTH_SHORT).show()
+                    })
                     if (one != null) DropdownMenuItem(text = { Text("Details") }, onClick = tap { menu = false; onDetails(one) })
                     extra { menu = false }
                 }

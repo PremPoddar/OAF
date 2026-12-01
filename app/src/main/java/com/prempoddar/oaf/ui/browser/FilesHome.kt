@@ -106,6 +106,8 @@ sealed interface HomeTarget {
     data object Batch : HomeTarget
     /** All the PDF tools on one screen. */
     data object PdfTools : HomeTarget
+    /** OAF's own picker, for opening any file. */
+    data object OpenFile : HomeTarget
     /** One of the PDF tools, on a file the user picks. */
     data class PdfToolTarget(val tool: com.prempoddar.oaf.pdf.PdfTool) : HomeTarget
 }
@@ -231,22 +233,15 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                 }
             }
             item {
-                SettingsGroup {
-                    SettingsRow(
-                        "PDF tools", "Scan, compress, lock, combine, split and more", Icons.Rounded.PictureAsPdf,
-                        onClick = { onGo(HomeTarget.PdfTools) },
-                    ) { Chevron() }
-                }
-            }
-            item {
                 SettingsGroup("Tools") {
+                    SettingsRow("PDF tools", "Scan, compress, lock, combine, split and more", Icons.Rounded.PictureAsPdf, onClick = { onGo(HomeTarget.PdfTools) }) { Chevron() }
                     SettingsRow("Batch pictures", "Resize, convert or join many at once", Icons.Rounded.Collections, onClick = { onGo(HomeTarget.Batch) }) { Chevron() }
                     SettingsRow("Network", "Files on a NAS, a computer or a web drive", Icons.Rounded.Lan, onClick = { onGo(HomeTarget.Network) }) { Chevron() }
                     SettingsRow("Share over Wi-Fi", "Open this phone's files from a computer (FTP)", Icons.Rounded.WifiTethering, onClick = { onGo(HomeTarget.Share) }) { Chevron() }
                     SettingsRow("Apps", "Share installed apps as APK files", Icons.Rounded.Apps, onClick = { onGo(HomeTarget.Apps) }) { Chevron() }
                     if (access) SettingsRow("Storage", "What's using space", Icons.Rounded.PieChart, onClick = { onGo(HomeTarget.Storage) }) { Chevron() }
                     SettingsRow("Bin", "Deleted files stay for 30 days", Icons.Rounded.DeleteOutline, onClick = { onGo(HomeTarget.Bin) }) { Chevron() }
-                    SettingsRow("Open a file", "Pick from any app or cloud drive", Icons.AutoMirrored.Outlined.InsertDriveFile, onClick = { pick.launch(arrayOf("*/*")) }) { Chevron() }
+                    SettingsRow("Open a file", "Browse this phone in OAF", Icons.AutoMirrored.Outlined.InsertDriveFile, onClick = { onGo(HomeTarget.OpenFile) }) { Chevron() }
                 }
             }
         }

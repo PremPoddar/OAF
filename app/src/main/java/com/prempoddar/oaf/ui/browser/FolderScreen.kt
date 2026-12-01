@@ -58,7 +58,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -74,6 +77,7 @@ import com.prempoddar.oaf.ui.design.PillTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -195,6 +199,18 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     // Names (quick) or the words inside files (slower, so it waits a little longer).
     var inside by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(query, inside) { if (query.isNullOrBlank()) debounced = query else { delay(if (inside) 600 else 250); debounced = query } }
+    // Opening search puts the caret in the field and raises the keyboard, ready to type.
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(query != null) {
+        if (query != null) {
+            delay(100)
+            runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
 
     val (sortBy, sortDown) = settings.sortFor("folders")
     // The folder's own list, kept current by file events and the slow refresh. Not keyed on the
@@ -208,18 +224,39 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     }
     // One run per query: results survive refreshes, and a big folder is walked only once.
     var found by remember { mutableStateOf<SearchFound?>(null) }
+    var searchingFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(path, debounced, inside, settings.showHidden, sortBy, sortDown, settings.foldersFirst) {
         val q = debounced?.trim()?.lowercase(java.util.Locale.ROOT)
-        if (q.isNullOrEmpty()) { found = null; return@LaunchedEffect }
-        found = withContext(Dispatchers.IO) {
-            if (inside) {
-                val hits = com.prempoddar.oaf.files.ContentSearch.search(dir, q, settings.showHidden)
-                SearchFound(hits.map { entryOf(it.file) }, hits.associate { it.file.path to it.snippet })
-            } else {
-                val files = dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)
-                    .filter { it != dir && it.name.lowercase(java.util.Locale.ROOT).contains(q) }.take(1000).toList()
-                SearchFound(sortEntries(files.map(::entryOf), sortBy, settings.foldersFirst, sortDown), emptyMap())
+        if (q.isNullOrEmpty()) { found = null; searchingFor = null; return@LaunchedEffect }
+        found = null
+        searchingFor = q
+        try {
+            withContext(Dispatchers.IO) {
+                if (inside) {
+                    val hitEntries = ArrayList<Entry>()
+                    val hitSnippets = HashMap<String, String>()
+                    val hits = com.prempoddar.oaf.files.ContentSearch.search(dir, q, settings.showHidden) { hit ->
+                        hitEntries += entryOf(hit.file)
+                        hitSnippets[hit.file.path] = hit.snippet
+                        if (hitEntries.size % 10 == 0) found = SearchFound(hitEntries.toList(), hitSnippets.toMap())
+                    }
+                    found = SearchFound(hits.map { entryOf(it.file) }, hits.associate { it.file.path to it.snippet })
+                } else {
+                    val matches = ArrayList<File>()
+                    var seen = 0
+                    for (f in dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
+                        if (++seen % 200 == 0) ensureActive()
+                        if (f == dir || !f.isFile) continue
+                        if (!f.name.lowercase(java.util.Locale.ROOT).contains(q)) continue
+                        matches += f
+                        if (matches.size % 25 == 0) found = SearchFound(matches.map(::entryOf), emptyMap())
+                        if (matches.size >= 1000) break
+                    }
+                    found = SearchFound(sortEntries(matches.map(::entryOf), sortBy, settings.foldersFirst, sortDown), emptyMap())
+                }
             }
+        } finally {
+            if (searchingFor == q) searchingFor = null
         }
     }
     val querying = !debounced.isNullOrBlank()
@@ -274,9 +311,11 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                 }
             }
             if (query != null && !selecting) {
-                PillTextField(query!!, { query = it }, "Search in ${dir.name.ifEmpty { "storage" }}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
+                PillTextField(query!!, { query = it }, "Search in ${dir.name.ifEmpty { "storage" }}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
                 com.prempoddar.oaf.ui.design.ChoiceChips(listOf(false to "Names", true to "Inside files"), inside, { inside = it }, Modifier.padding(horizontal = 16.dp))
-                if (inside && !query.isNullOrBlank() && list == null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                if (!query.isNullOrBlank() && (searchingFor != null || query != debounced)) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                }
             }
             if (root != null) Breadcrumbs(dir, root) { go(it) }
 

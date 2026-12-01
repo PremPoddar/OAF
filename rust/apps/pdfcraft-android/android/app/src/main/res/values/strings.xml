@@ -44,6 +44,10 @@
     <string name="common_tool_read_aloud">Read aloud</string>
     <string name="common_tool_combine">Combine files</string>
     <string name="common_tool_set_password">Set password</string>
+    <string name="password_choice_this_file">This file</string>
+    <string name="password_choice_new_copy">A new copy</string>
+    <string name="password_choice_set_body">Set the password on this file, or save a protected copy and keep the original as it is.</string>
+    <string name="password_choice_remove_body">Remove the password from this file, or save an unlocked copy and keep the original locked.</string>
     <string name="common_tool_organize">Organize pages</string>
     <string name="common_tool_create_pdf">Create PDF</string>
     <string name="common_tool_compress">Compress PDF</string>
@@ -1145,6 +1149,8 @@
     <string name="msg_compress_no_gain">This file is already as small as it can be.</string>
     <string name="msg_busy_combining">Combining…</string>
     <string name="msg_busy_setting_password">Setting password…</string>
+    <string name="msg_password_set">Password set on %1$s.</string>
+    <string name="msg_password_removed">Password removed from %1$s.</string>
     <string name="msg_crop_all">Every page is cropped.</string>
     <string name="msg_crop_page">The page is cropped.</string>
     <!-- %1$s is a file format, for example DOCX. -->

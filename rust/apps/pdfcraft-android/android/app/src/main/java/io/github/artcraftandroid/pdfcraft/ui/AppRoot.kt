@@ -162,6 +162,23 @@ fun AppRoot(
                     onDismissButton = { vm.answerClose(null) },
                 ) { Text(stringResource(R.string.root_close_body, p.doc.name), color = c.text, fontSize = 14.sp) }
             }
+            vm.passwordChoice?.let { choice ->
+                PdfDialog(
+                    onDismiss = { vm.dismissPasswordChoice() },
+                    title = stringResource(if (choice.set) R.string.common_tool_set_password else R.string.common_tool_remove_password),
+                    confirm = choice.doc.source?.takeIf { choice.doc.writable }?.let { stringResource(R.string.password_choice_this_file) },
+                    onConfirm = { vm.answerPasswordChoice(true) },
+                    neutral = stringResource(R.string.password_choice_new_copy),
+                    onNeutral = { vm.answerPasswordChoice(false) },
+                    dismiss = stringResource(R.string.common_cancel),
+                    onDismissButton = { vm.dismissPasswordChoice() },
+                ) {
+                    Text(
+                        stringResource(if (choice.set) R.string.password_choice_set_body else R.string.password_choice_remove_body),
+                        color = c.text, fontSize = 14.sp,
+                    )
+                }
+            }
             vm.unlockPasswordDoc?.let { d ->
                 var pw by remember(d) { mutableStateOf("") }
                 PdfDialog(

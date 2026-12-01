@@ -23,8 +23,9 @@ object ContentSearch {
         override fun sizeOf(key: String, value: String) = value.length
     }
 
-    /** Up to [limit] matches for [query] under [dir], nearest folders first. */
-    suspend fun search(dir: File, query: String, showHidden: Boolean, limit: Int = 200, maxFiles: Int = 4_000): List<Hit> {
+    /** Up to [limit] matches for [query] under [dir], nearest folders first. [onHit] is called as
+     *  each match is found, so the screen can show results while the search is still going. */
+    suspend fun search(dir: File, query: String, showHidden: Boolean, limit: Int = 200, maxFiles: Int = 4_000, onHit: ((Hit) -> Unit)? = null): List<Hit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         val hits = ArrayList<Hit>()
@@ -37,7 +38,7 @@ object ContentSearch {
                 if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
                 val text = textCached(f, pdf) ?: continue
                 if (++looked > maxFiles) break
-                snippet(text, q)?.let { hits += Hit(f, it) }
+                snippet(text, q)?.let { hit -> hits += Hit(f, hit); onHit?.invoke(Hit(f, hit)) }
                 if (hits.size >= limit) break
             }
         } finally {

@@ -1246,7 +1246,23 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         toolScreen = ToolScreen.Combine(doc)
     }
-    fun openProtect(doc: OpenDocument) { toolScreen = ToolScreen.Protect(doc) }
+    fun openProtect(doc: OpenDocument, inPlace: Boolean = false) { toolScreen = ToolScreen.Protect(doc, inPlace) }
+
+    /** Set or remove the open password: the file itself, or a copy it leaves the original alone for. */
+    data class PasswordChoice(val doc: OpenDocument, val set: Boolean)
+
+    var passwordChoice by mutableStateOf<PasswordChoice?>(null)
+        private set
+
+    fun askPasswordChoice(doc: OpenDocument, set: Boolean) { passwordChoice = PasswordChoice(doc, set) }
+
+    fun answerPasswordChoice(inPlace: Boolean) {
+        val choice = passwordChoice ?: return
+        passwordChoice = null
+        if (choice.set) openProtect(choice.doc, inPlace) else unprotect(choice.doc, inPlace = inPlace)
+    }
+
+    fun dismissPasswordChoice() { passwordChoice = null }
     /** Create PDF starts on its own page of sources (photos, files, a scan), as the reference's. */
     fun openCreate() { toolScreen = ToolScreen.Create }
     fun openCrop(doc: OpenDocument) { toolScreen = ToolScreen.Crop(doc) }
@@ -2365,11 +2381,13 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         private set
     var unlockPasswordWrong by mutableStateOf(false)
         private set
+    private var unlockInPlace = false
 
-    /** Save an unencrypted copy of [doc]. Its open password is tried first; a file that only a
-     *  permissions password unlocks asks for that one. */
-    fun unprotect(doc: OpenDocument, password: String? = doc.password, fromPrompt: Boolean = false) = job(text(R.string.msg_busy_removing_password)) { eng ->
+    /** Save an unencrypted copy of [doc], or with [inPlace] unlock the file itself. Its open
+     *  password is tried first; a file that only a permissions password unlocks asks for that one. */
+    fun unprotect(doc: OpenDocument, password: String? = doc.password, fromPrompt: Boolean = false, inPlace: Boolean = false) = job(text(R.string.msg_busy_removing_password)) { eng ->
         save(doc)
+        unlockInPlace = inPlace
         val out = tempFile("pdf")
         // Open a second copy: removing security from the open document would leave it unprotected
         // when the reader saves again. `open` (unlike the doc_open tool) reports password failures.
@@ -2394,21 +2412,34 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             return@job
         }
         unlockPasswordDoc = null
-        deliver(out, "${doc.title}_unlocked.pdf")
+        if (unlockInPlace && doc.source != null && doc.writable) {
+            // Close the reader before the file changes under it, then open the unlocked file.
+            val src = doc.source!!
+            saveAndClose(eng, doc)
+            document = null
+            writeOverSource(src, out)
+            out.delete()
+            refreshRecents()
+            open(src)
+            tell(text(R.string.msg_password_removed, doc.name))
+        } else {
+            deliver(out, "${doc.title}_unlocked.pdf")
+        }
     }
 
     fun answerUnlockPassword(password: String?) {
         val doc = unlockPasswordDoc ?: return
         unlockPasswordDoc = null
         unlockPasswordWrong = false
-        if (password != null) unprotect(doc, password, fromPrompt = true)
+        if (password != null) unprotect(doc, password, fromPrompt = true, inPlace = unlockInPlace)
     }
 
     /**
      * A protected copy of [doc] with [password] as its open password. The copy is made from a
      * second, temporary engine document, so the open one keeps its file and history.
      */
-    fun protect(doc: OpenDocument, password: String) = job(text(R.string.msg_busy_setting_password)) { eng ->        save(doc)
+    fun protect(doc: OpenDocument, password: String, inPlace: Boolean = false) = job(text(R.string.msg_busy_setting_password)) { eng ->
+        save(doc)
         val out = tempFile("pdf")
         val copy = eng.tool("doc_open", mapOf("path" to doc.file.absolutePath, "password" to doc.password)).optLong("doc")
         try {
@@ -2418,7 +2449,25 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             runCatching { eng.tool("doc_close", mapOf("doc" to copy, "discard_changes" to true)) }
         }
         toolScreen = null
-        deliver(out, "${doc.title}_protected.pdf")
+        if (inPlace && doc.source != null && doc.writable) {
+            // Close the reader before the file changes under it, then open the protected file.
+            val src = doc.source!!
+            saveAndClose(eng, doc)
+            document = null
+            writeOverSource(src, out)
+            out.delete()
+            refreshRecents()
+            open(src, password)
+            tell(text(R.string.msg_password_set, doc.name))
+        } else {
+            deliver(out, "${doc.title}_protected.pdf")
+        }
+    }
+
+    /** Copy [file] over the document [src] came from, for a tool that changes that file itself. */
+    private suspend fun writeOverSource(src: Uri, file: File) = withContext(Dispatchers.IO) {
+        if (src.scheme == "content") files.writeBack(file, src)
+        else File(requireNotNull(src.path)).let { file.copyTo(it, overwrite = true) }
     }
 
     /** Crop [page] (or every page) to [rect] (points from the page's top-left). */

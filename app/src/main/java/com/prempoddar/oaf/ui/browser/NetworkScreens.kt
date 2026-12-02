@@ -322,8 +322,10 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
         floatingActionButton = { if (fs != null) FloatingActionButton(onClick = tap { upload.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.CloudUpload, "Upload files here") } },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
+            // One read for the branch and the list: a reload can clear it between two reads.
+            val list = entries
             when {
-                error != null && entries == null -> EmptyState(Icons.Rounded.Lan, "Couldn't open ${server.name}", error, Modifier.padding(top = 48.dp)) {
+                error != null && list == null -> EmptyState(Icons.Rounded.Lan, "Couldn't open ${server.name}", error, Modifier.padding(top = 48.dp)) {
                     TextButton(onClick = tap {
                         error = null
                         if (fs == null) scope.launch {
@@ -332,10 +334,10 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                         } else tick++
                     }) { Text("Try again") }
                 }
-                entries == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                entries!!.isEmpty() -> EmptyState(Icons.Rounded.CreateNewFolder, "This folder is empty", "Add files with the upload button.", Modifier.padding(top = 48.dp))
+                list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                list.isEmpty() -> EmptyState(Icons.Rounded.CreateNewFolder, "This folder is empty", "Add files with the upload button.", Modifier.padding(top = 48.dp))
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                    items(entries!!, key = { it.path }) { e ->
+                    items(list, key = { it.path }) { e ->
                         val kind = if (e.dir) null else runCatching { Detector.detect(e.name, null, ByteArray(0)).kind }.getOrNull()
                         Box {
                             Row(

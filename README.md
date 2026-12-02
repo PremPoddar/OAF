@@ -11,7 +11,7 @@
 [![Website](https://img.shields.io/badge/Website-prempoddar.is-a.dev%2FOAF-F2913F)](https://prempoddar.is-a.dev/OAF/)
 [![Latest release](https://img.shields.io/github/v/release/PremPoddar/OAF?label=Download&logo=android&logoColor=white&color=F2913F)](https://github.com/PremPoddar/OAF/releases/latest)
 
-**[Website](https://prempoddar.is-a.dev/OAF/)** · **[Download APK](https://github.com/PremPoddar/OAF/releases/latest)** · **[F-Droid repo](https://prempoddar.is-a.dev/fdroid/repo?fingerprint=B22CDB8846EA991100C5D8DD2CBB893AF2C51B72406210B94B9F8C9B539E8BF6)** · **[Privacy](https://prempoddar.is-a.dev/OAF/privacy/)** · **[Report a problem](https://github.com/PremPoddar/OAF/issues)**
+**[Website](https://prempoddar.is-a.dev/OAF/)** · **[Download APK](https://github.com/PremPoddar/OAF/releases/latest)** · **[F-Droid repo](https://prempoddar.is-a.dev/fdroid/repo?fingerprint=20F46BCD5B9E4B19110876DC32B192014D4BC8B87745EAC024C59055D8A25193)** · **[Privacy](https://prempoddar.is-a.dev/OAF/privacy/)** · **[Report a problem](https://github.com/PremPoddar/OAF/issues)**
 
 </div>
 

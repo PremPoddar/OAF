@@ -45,7 +45,7 @@
     <string name="common_tool_combine">Combine files</string>
     <string name="common_tool_set_password">Set password</string>
     <string name="password_choice_this_file">This file</string>
-    <string name="password_choice_new_copy">A new copy</string>
+    <string name="password_choice_new_copy">A new file</string>
     <string name="password_choice_set_body">Set the password on this file, or save a protected copy and keep the original as it is.</string>
     <string name="password_choice_remove_body">Remove the password from this file, or save an unlocked copy and keep the original locked.</string>
     <string name="common_tool_organize">Organize pages</string>
@@ -273,7 +273,7 @@
 
     <!-- Tool screens: Set password -->
     <string name="tools_about_passwords">About passwords</string>
-    <string name="tools_protect_intro">A protected copy of this file is saved.</string>
+    <string name="tools_protect_intro">Choose a password to protect this file.</string>
     <!-- The * marks a field that must be filled in -->
     <string name="tools_new_password">New password *</string>
     <!-- The * marks a field that must be filled in -->
@@ -840,7 +840,7 @@
     <!-- Note: the tool that types text onto the page, as named on the toolbar -->
     <string name="toolbar_label_add_text">Add text</string>
     <!-- Note: the same tool's name in More tools, and its one sub-tool (text typed onto the page) -->
-    <string name="toolbar_tool_text">Text</string>
+    <string name="toolbar_tool_text">Add Text</string>
 
     <!-- Customize toolbar: moving tools between the bottom toolbar and More tools -->
     <string name="toolbar_customize">Customize toolbar</string>

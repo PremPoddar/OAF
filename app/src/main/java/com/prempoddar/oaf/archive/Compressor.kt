@@ -28,6 +28,17 @@ object Compressor {
 
     data class Options(val name: String, val format: Format, val level: Level, val password: String?)
 
+    /** A quick size hint for the dialog; the real size depends on what is in the files. */
+    fun estimateSize(input: Long, format: Format, level: Level): Long {
+        val ratio = if (format == Format.TAR || level == Level.STORE) 1.0 else when (level) {
+            Level.FAST -> 0.80
+            Level.NORMAL -> 0.65
+            Level.MAXIMUM -> 0.55
+            Level.STORE -> 1.0
+        }
+        return (input * ratio).toLong()
+    }
+
     /** Writes [items] (files and folders) into a new archive in [dir] and returns it. */
     fun compress(items: List<File>, dir: File, o: Options, onFile: (String) -> Unit = {}): File {
         val out = FileOps.freeName(dir, o.name.trim().ifEmpty { "Archive" } + "." + o.format.ext)

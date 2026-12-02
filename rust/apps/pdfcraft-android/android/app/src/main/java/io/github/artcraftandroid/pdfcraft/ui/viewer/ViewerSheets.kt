@@ -131,7 +131,7 @@ fun MoreSheet(vm: AppViewModel, doc: OpenDocument) {
             SheetRow(LucideIcons.FileOutput, stringResource(R.string.sheet_export_as), { close(); vm.openExport(doc) })
             SheetRow(LucideIcons.FileArchive, stringResource(R.string.common_tool_compress), { close(); vm.openCompress(doc) })
             SheetRow(LucideIcons.Combine, stringResource(R.string.common_tool_combine), { close(); vm.openCombine(doc) })
-            SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.askPasswordChoice(doc, set = true) })
+            SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.openProtect(doc) })
             if (doc.info.encrypted) {
                 SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.askPasswordChoice(doc, set = false) })
             }

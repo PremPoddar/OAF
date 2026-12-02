@@ -54,4 +54,16 @@ class CompressTest {
         assertThat(Compressor.Format.ZIP.passwords).isTrue()
         assertThat(Compressor.Format.SEVEN_Z.passwords).isFalse()
     }
+
+    @Test fun estimateFollowsTheChosenLevel() {
+        assertThat(Compressor.estimateSize(1_000, Compressor.Format.TAR, Compressor.Level.NORMAL)).isEqualTo(1_000)
+        assertThat(Compressor.estimateSize(1_000, Compressor.Format.ZIP, Compressor.Level.STORE)).isEqualTo(1_000)
+        Compressor.Format.entries.filter { it != Compressor.Format.TAR }.forEach { format ->
+            val fast = Compressor.estimateSize(1_000, format, Compressor.Level.FAST)
+            val normal = Compressor.estimateSize(1_000, format, Compressor.Level.NORMAL)
+            val smallest = Compressor.estimateSize(1_000, format, Compressor.Level.MAXIMUM)
+            assertThat(fast).isAtLeast(normal)
+            assertThat(normal).isAtLeast(smallest)
+        }
+    }
 }

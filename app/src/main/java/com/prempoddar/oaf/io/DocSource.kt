@@ -113,7 +113,7 @@ class DocSource(
         }
 
         fun fromUri(context: Context, uri: Uri, mimeHint: String? = null): DocSource {
-            if (uri.scheme == ContentResolver.SCHEME_FILE) uri.path?.let { return fromFile(File(it)) }
+            if (uri.scheme == ContentResolver.SCHEME_FILE) fileUriFile(uri.path, uri.encodedPath)?.let { return fromFile(it) }
             if (uri.scheme == ContentResolver.SCHEME_CONTENT) documentFile(context, uri)?.let { return fromFile(it) }
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
             var size = -1L
@@ -172,6 +172,13 @@ class DocSource(
             }.getOrNull()
         }
     }
+}
+
+/** A file URI is normally decoded, but a literal "%20" in its name must not become a missing space-named file. */
+internal fun fileUriFile(decodedPath: String?, encodedPath: String?): File? {
+    val decoded = decodedPath?.let(::File) ?: return null
+    if (decoded.exists()) return decoded
+    return encodedPath?.let(::File)?.takeIf { it.exists() } ?: decoded
 }
 
 /**

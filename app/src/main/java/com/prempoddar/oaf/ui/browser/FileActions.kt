@@ -298,6 +298,12 @@ fun CompressDialog(items: List<File>, onDismiss: () -> Unit, onCompress: (Compre
                 when (level) { Compressor.Level.STORE -> "Fastest; files keep their size."; Compressor.Level.FAST -> "Quick, a little smaller."; Compressor.Level.NORMAL -> "A good balance of size and speed."; Compressor.Level.MAXIMUM -> "Smallest file; takes longest." },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp),
             )
+            size?.let { original ->
+                Text(
+                    "Estimated output: ~${humanSize(Compressor.estimateSize(original, format, level))}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                )
+            }
         }
         com.prempoddar.oaf.ui.design.SheetLabel("Protection")
         com.prempoddar.oaf.ui.design.CardGroup {

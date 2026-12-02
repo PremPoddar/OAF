@@ -1246,20 +1246,20 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         toolScreen = ToolScreen.Combine(doc)
     }
-    fun openProtect(doc: OpenDocument, inPlace: Boolean = false) { toolScreen = ToolScreen.Protect(doc, inPlace) }
+    fun openProtect(doc: OpenDocument) { toolScreen = ToolScreen.Protect(doc) }
 
     /** Set or remove the open password: the file itself, or a copy it leaves the original alone for. */
-    data class PasswordChoice(val doc: OpenDocument, val set: Boolean)
+    data class PasswordChoice(val doc: OpenDocument, val set: Boolean, val password: String? = null)
 
     var passwordChoice by mutableStateOf<PasswordChoice?>(null)
         private set
 
-    fun askPasswordChoice(doc: OpenDocument, set: Boolean) { passwordChoice = PasswordChoice(doc, set) }
+    fun askPasswordChoice(doc: OpenDocument, set: Boolean, password: String? = null) { passwordChoice = PasswordChoice(doc, set, password) }
 
     fun answerPasswordChoice(inPlace: Boolean) {
         val choice = passwordChoice ?: return
         passwordChoice = null
-        if (choice.set) openProtect(choice.doc, inPlace) else unprotect(choice.doc, inPlace = inPlace)
+        if (choice.set) protect(choice.doc, requireNotNull(choice.password), inPlace) else unprotect(choice.doc, inPlace = inPlace)
     }
 
     fun dismissPasswordChoice() { passwordChoice = null }

@@ -4,7 +4,7 @@ package io.github.artcraftandroid.pdfcraft.ui
 sealed class ToolScreen {
     class Compress(val doc: OpenDocument) : ToolScreen()
     class Combine(val doc: OpenDocument?) : ToolScreen()
-    class Protect(val doc: OpenDocument, val inPlace: Boolean = false) : ToolScreen()
+    class Protect(val doc: OpenDocument) : ToolScreen()
     data object Create : ToolScreen()
     class Crop(val doc: OpenDocument) : ToolScreen()
     class Export(val doc: OpenDocument) : ToolScreen()

@@ -440,13 +440,23 @@ fun PdfDialog(
 private fun DialogPill(label: String, filled: Boolean, enabled: Boolean, red: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = pdfColors
     val fill = if (red) c.red else Color(0xFF1473E6)
-    Box(
-        modifier.heightIn(min = 42.dp).widthIn(min = 88.dp).clip(RoundedCornerShape(21.dp))
+    val style = androidx.compose.ui.text.TextStyle(
+        color = if (filled) (if (enabled) Color.White else c.textSecondary) else c.label,
+        fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+    )
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier.heightIn(min = 42.dp).clip(RoundedCornerShape(21.dp))
             .then(if (filled) Modifier.background(if (enabled) fill else c.pressed) else Modifier.border(2.dp, c.textSecondary, RoundedCornerShape(21.dp)))
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (filled) (if (enabled) Color.White else c.textSecondary) else c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        val room = constraints.maxWidth
+        val scale = remember(label, room, style) {
+            val width = measurer.measure(label, style, softWrap = false, maxLines = 1).size.width
+            if (room <= 0 || room == androidx.compose.ui.unit.Constraints.Infinity || width <= room || width == 0) 1f else room.toFloat() / width
+        }
+        Text(label, style = style.copy(fontSize = style.fontSize * scale), maxLines = 1, softWrap = false)
     }
 }
 

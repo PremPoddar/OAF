@@ -1,10 +1,14 @@
 package com.prempoddar.oaf.io
 
 import com.google.common.truth.Truth.assertThat
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class DocSourceTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val primary = File("/storage/emulated/0")
     private val documents = File(primary, "Documents")
     private val storage = File("/storage")
@@ -23,5 +27,16 @@ class DocSourceTest {
     @Test fun unknownIdsStayContentUris() {
         assertThat(documentPath("80", primary, documents, storage)).isNull()
         assertThat(documentPath("", primary, documents, storage)).isNull()
+    }
+
+    @Test fun literalPercentInAFileUriIsNotLost() {
+        val dir = tmp.newFolder()
+        val encoded = File(dir, "Admit%20Card.pdf").apply { writeText("pdf") }
+        val decoded = File(dir, "Admit Card.pdf")
+
+        assertThat(fileUriFile(decoded.path, encoded.path)).isEqualTo(encoded)
+
+        decoded.writeText("pdf")
+        assertThat(fileUriFile(decoded.path, encoded.path)).isEqualTo(decoded)
     }
 }

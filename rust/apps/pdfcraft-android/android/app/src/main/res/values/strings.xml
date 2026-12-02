@@ -46,6 +46,7 @@
     <string name="common_tool_set_password">Set password</string>
     <string name="password_choice_this_file">This file</string>
     <string name="password_choice_new_copy">A new file</string>
+    <string name="password_copy_name_title">Name the protected copy</string>
     <string name="password_choice_set_body">Set the password on this file, or save a protected copy and keep the original as it is.</string>
     <string name="password_choice_remove_body">Remove the password from this file, or save an unlocked copy and keep the original locked.</string>
     <string name="common_tool_organize">Organize pages</string>

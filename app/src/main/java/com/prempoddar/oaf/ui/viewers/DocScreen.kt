@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextIndent
@@ -116,6 +117,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -764,13 +772,35 @@ private fun DocImage(doc: DocxDoc, run: Run, look: Look) {
         }
     }
     val wantedWidth = run.imageSize?.first?.let { if (look.faithful) it.dp else (it * 1.33f * look.scale).dp }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        val width = wantedWidth?.coerceAtMost(maxWidth) ?: maxWidth
-        val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: run.imageSize?.let { it.first / it.second } ?: 1.5f
-        val b = bitmap
-        if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.width(width).aspectRatio(ratio))
-        else Box(Modifier.width(width).aspectRatio(ratio).background(look.paper.rule.copy(alpha = 0.5f), RoundedCornerShape(4.dp)))
+    val ratio = (bitmap?.let { it.width.toFloat() / it.height } ?: run.imageSize?.let { it.first / it.second } ?: 1.5f)
+        .takeIf { it.isFinite() && it > 0f } ?: 1.5f
+    // A table row asks for its cells' intrinsic heights; BoxWithConstraints can't answer that.
+    // The wrapper answers from the image's declared size and passes normal measurement through.
+    val declaredHeight = wantedWidth?.let { it / ratio }
+    val policy = remember(wantedWidth, ratio) {
+        object : MeasurePolicy {
+            override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+                val p = measurables.first().measure(constraints)
+                return layout(p.width, p.height) { p.place(0, 0) }
+            }
+            override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+                declaredHeight?.roundToPx() ?: (width / ratio).toInt()
+            override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+                minIntrinsicHeight(measurables, width)
+        }
     }
+    Layout(
+        content = {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val width = wantedWidth?.coerceAtMost(maxWidth) ?: maxWidth
+                val b = bitmap
+                if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.width(width).aspectRatio(ratio))
+                else Box(Modifier.width(width).aspectRatio(ratio).background(look.paper.rule.copy(alpha = 0.5f), RoundedCornerShape(4.dp)))
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        measurePolicy = policy,
+    )
 }
 
 @Composable

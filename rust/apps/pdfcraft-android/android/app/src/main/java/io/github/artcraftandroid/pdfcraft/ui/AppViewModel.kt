@@ -2438,7 +2438,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * A protected copy of [doc] with [password] as its open password. The copy is made from a
      * second, temporary engine document, so the open one keeps its file and history.
      */
-    fun protect(doc: OpenDocument, password: String, inPlace: Boolean = false) = job(text(R.string.msg_busy_setting_password)) { eng ->
+    fun protect(doc: OpenDocument, password: String, inPlace: Boolean = false, name: String? = null) = job(text(R.string.msg_busy_setting_password)) { eng ->
         save(doc)
         val out = tempFile("pdf")
         val copy = eng.tool("doc_open", mapOf("path" to doc.file.absolutePath, "password" to doc.password)).optLong("doc")
@@ -2460,7 +2460,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             open(src, password)
             tell(text(R.string.msg_password_set, doc.name))
         } else {
-            deliver(out, "${doc.title}_protected.pdf")
+            deliver(out, DocumentFiles.safeName(name ?: "${doc.title}_protected.pdf"))
         }
     }
 

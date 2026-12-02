@@ -91,6 +91,8 @@ fun AppRoot(
         }
     }
     val doc = vm.document
+    // "A new file" for a set password asks for its name before making the copy.
+    var namingProtectedCopy by remember { mutableStateOf<AppViewModel.PasswordChoice?>(null) }
     // outside the viewer (which sets its own) the bar icons follow the app's theme, not the system's
     val view = androidx.compose.ui.platform.LocalView.current
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
@@ -169,7 +171,10 @@ fun AppRoot(
                     confirm = choice.doc.source?.takeIf { choice.doc.writable }?.let { stringResource(R.string.password_choice_this_file) },
                     onConfirm = { vm.answerPasswordChoice(true) },
                     neutral = stringResource(R.string.password_choice_new_copy),
-                    onNeutral = { vm.answerPasswordChoice(false) },
+                    onNeutral = {
+                        if (choice.set) { namingProtectedCopy = choice; vm.dismissPasswordChoice() }
+                        else vm.answerPasswordChoice(false)
+                    },
                     dismiss = stringResource(R.string.common_cancel),
                     onDismissButton = { vm.dismissPasswordChoice() },
                 ) {
@@ -178,6 +183,19 @@ fun AppRoot(
                         color = c.text, fontSize = 14.sp,
                     )
                 }
+            }
+            namingProtectedCopy?.let { choice ->
+                var name by remember(choice) { mutableStateOf("${choice.doc.title}_protected") }
+                PdfDialog(
+                    onDismiss = { namingProtectedCopy = null },
+                    title = stringResource(R.string.password_copy_name_title),
+                    confirm = stringResource(R.string.common_save),
+                    confirmEnabled = name.isNotBlank(),
+                    onConfirm = {
+                        namingProtectedCopy = null
+                        vm.protect(choice.doc, requireNotNull(choice.password), name = name.trim())
+                    },
+                ) { PdfField(name, { name = it }, stringResource(R.string.common_file_name)) }
             }
             vm.unlockPasswordDoc?.let { d ->
                 var pw by remember(d) { mutableStateOf("") }

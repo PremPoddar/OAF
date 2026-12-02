@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SelectAll
@@ -37,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
@@ -121,10 +124,13 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
     var batch by remember { mutableStateOf<List<File>?>(null) }
     var details by remember { mutableStateOf<File?>(null) }
     var grid by rememberSaveable { mutableStateOf(category.grid) }
+    var reload by remember { mutableIntStateOf(0) }
+    // New downloads are indexed while this screen is in the background; re-read them on return.
+    LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
     BackHandler(selected.isNotEmpty() || query != null) { if (selected.isNotEmpty()) selected.clear() else query = null }
 
     val place = "category:${category.name}"
-    val all by produceState<List<Entry>?>(null, changes, settings.showHidden) {
+    val all by produceState<List<Entry>?>(null, changes, settings.showHidden, reload) {
         value = withContext(Dispatchers.IO) {
             queryCategory(context, category).filter { settings.showHidden || !it.file.path.contains("/.") }
         }
@@ -150,6 +156,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                         Text(category.label, style = MaterialTheme.typography.titleLarge)
                         list?.let { l -> Text("${l.size} files · ${humanSize(l.sumOf { it.size })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                    IconButton(onClick = tap { reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") }
                     IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, "Search") }
                     IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort and view") }
                 }

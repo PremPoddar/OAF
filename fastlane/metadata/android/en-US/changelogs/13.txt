@@ -1,0 +1,6 @@
+• Includes everything since 1.2.4: the new PDF engine, all the PDF tools in one place, network drives, and OAF's own file picker.
+• Network uploads to SMB, SFTP, FTP and WebDAV no longer crash after saving.
+• Files picked from other apps open in place, including percent-encoded names.
+• PDF passwords can be set or removed on the file itself or on a named copy.
+• Search shows results as it finds them, and the file picker can search folders.
+• Word tables with pictures render, and compress shows an estimated size.

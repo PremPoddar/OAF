@@ -8,6 +8,7 @@ import android.util.Size
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
@@ -44,9 +45,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -223,21 +226,42 @@ private fun FolderGlyph(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** One line that slides when it doesn't fit, with the file's extension always in view. */
+/** One line that slides when it doesn't fit, with the file's extension fixed at the end. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileNameText(name: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+fun FileNameText(
+    name: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified,
+    center: Boolean = true,
+) {
     val dot = name.lastIndexOf('.')
     val hasExt = dot in 1 until name.lastIndex
+    val base = if (hasExt) name.substring(0, dot) else name
+    val ext = if (hasExt) name.substring(dot) else ""
     val scroll = LocalAppearance.current.scrollNames
-    Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (hasExt) name.substring(0, dot) else name,
-            style = style, color = color, maxLines = 1, softWrap = false,
-            overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).then(if (scroll) Modifier.basicMarquee() else Modifier),
-        )
-        if (hasExt) Text(name.substring(dot), style = style, color = color, maxLines = 1, softWrap = false)
+    Layout(
+        modifier = modifier,
+        content = {
+            Text(
+                base,
+                style = style, color = color, maxLines = 1, softWrap = false,
+                overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = if (scroll) Modifier.basicMarquee(spacing = MarqueeSpacing(24.dp)) else Modifier,
+            )
+            if (hasExt) Text(ext, style = style, color = color, maxLines = 1, softWrap = false)
+        },
+    ) { measurables, constraints ->
+        val extPlaceable = if (hasExt) measurables[1].measure(Constraints()) else null
+        val extWidth = extPlaceable?.width ?: 0
+        // The base name scrolls only in the space left by the fixed extension.
+        val basePlaceable = measurables[0].measure(Constraints(maxWidth = (constraints.maxWidth - extWidth).coerceAtLeast(0)))
+        val contentWidth = basePlaceable.width + extWidth
+        val width = maxOf(contentWidth, constraints.minWidth)
+        val height = maxOf(basePlaceable.height, extPlaceable?.height ?: 0)
+        layout(width, height) {
+            val x = if (center) (width - contentWidth) / 2 else 0
+            basePlaceable.place(x, 0)
+            extPlaceable?.place(x + basePlaceable.width, 0)
+        }
     }
 }
 
@@ -278,14 +302,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            val scroll = LocalAppearance.current.scrollNames
-            Text(
-                e.file.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, softWrap = false,
-                overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().then(if (scroll) Modifier.basicMarquee() else Modifier),
-            )
+            FileNameText(e.file.name, MaterialTheme.typography.titleMedium, Modifier.fillMaxWidth(), center = false)
             Text(remember(e, extra) { describe(e, extra) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!selecting) trailing()

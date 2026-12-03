@@ -1,0 +1,5 @@
+• Long file names scroll on their own while the extension stays put on the right.
+• Scroll long names now starts off. Turn it on in Appearance, under Motion & feel.
+• Settings has a search box to find any option.
+• All thumbnail preview switches moved into one Thumbnails screen.
+• The folder three-dot menu lines its labels up under their icons.

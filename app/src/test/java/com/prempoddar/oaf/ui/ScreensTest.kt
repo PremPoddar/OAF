@@ -109,7 +109,7 @@ open class ScreensTest {
     @Test fun folderDark() = sampleFolder().let { f -> shoot("folder-dark", dark) { FolderScreen(f, onOpen = {}, onBack = {}) } }
     @Test fun folderLight() = sampleFolder().let { f -> shoot("folder-light", light) { FolderScreen(f, onOpen = {}, onBack = {}) } }
     @Test fun appsDark() = shoot("apps-dark", dark) { AppsScreen {} }
-    @Test fun settingsDark() = shoot("settings-dark", dark) { SettingsScreen({}, {}, {}, {}, {}) }
+    @Test fun settingsDark() = shoot("settings-dark", dark) { SettingsScreen({}, {}, {}, {}, {}, {}) }
 
     private fun sheet(name: String, a: Appearance, content: @Composable () -> Unit) = shoot(name, a) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {

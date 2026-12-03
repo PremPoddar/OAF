@@ -32,12 +32,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -295,17 +298,22 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     Box {
                         IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("New folder or file") }, onClick = tap { menu = false; newItem = true })
-                            DropdownMenuItem(text = { Text("Select all") }, onClick = tap { menu = false; list?.forEach { selected.add(it.file) } })
+                            // Every item carries an icon, so the labels all line up.
+                            DropdownMenuItem(text = { Text("New folder or file") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; newItem = true })
+                            DropdownMenuItem(text = { Text("Select all") }, leadingIcon = { Icon(Icons.Rounded.SelectAll, null) }, onClick = tap { menu = false; list?.forEach { selected.add(it.file) } })
                             DropdownMenuItem(
                                 text = { Text(if (isFav) "Remove from favourites" else "Add to favourites") },
                                 leadingIcon = { Icon(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) },
                                 onClick = tap { menu = false; scope.launch { AppGraph.prefs.update { s -> s.copy(favourites = if (isFav) s.favourites - path else s.favourites + path) } } },
                             )
-                            DropdownMenuItem(text = { Text(if (settings.showHidden) "Hide hidden files" else "Show hidden files") }, onClick = tap {
-                                menu = false; scope.launch { AppGraph.prefs.update { it.copy(showHidden = !it.showHidden) } }
-                            })
-                            DropdownMenuItem(text = { Text("Folder details") }, onClick = tap { menu = false; details = dir })
+                            DropdownMenuItem(
+                                text = { Text(if (settings.showHidden) "Hide hidden files" else "Show hidden files") },
+                                leadingIcon = { Icon(if (settings.showHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null) },
+                                onClick = tap {
+                                    menu = false; scope.launch { AppGraph.prefs.update { it.copy(showHidden = !it.showHidden) } }
+                                },
+                            )
+                            DropdownMenuItem(text = { Text("Folder details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = tap { menu = false; details = dir })
                         }
                     }
                 }

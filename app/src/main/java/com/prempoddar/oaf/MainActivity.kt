@@ -173,7 +173,11 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
             SettingsScreen(
                 onBack = back, onAppearance = { nav.navigate("appearance") }, onAbout = { nav.navigate("about") },
                 onBin = { nav.navigate("bin") }, onStorage = { nav.navigate("storage") },
+                onThumbnails = { nav.navigate("thumbnails") },
             )
+        }
+        composable("thumbnails") {
+            com.prempoddar.oaf.ui.browser.ThumbnailsScreen(onBack = back)
         }
         composable("appearance") {
             val scope = rememberCoroutineScope()

@@ -1,15 +1,17 @@
 package com.prempoddar.oaf.ui.browser
 
-import com.prempoddar.oaf.ui.design.MiddleText
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.ThumbnailUtils
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,10 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as UiSize
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,12 +55,15 @@ import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.format.Detector
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.ui.LocalPaper
+import com.prempoddar.oaf.ui.design.Haptics
+import com.prempoddar.oaf.ui.design.MiddleText
 import com.prempoddar.oaf.ui.familyColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import java.util.zip.ZipFile
 
 /** A file or folder as the browser shows it; [kind] is null for folders. */
 class Entry(
@@ -76,26 +87,69 @@ private val thumbs = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
 }
 private val thumbDispatcher = Dispatchers.IO.limitedParallelism(4)
 
+/** What a tile can show: a picture, a lock for a file that needs a password, or null. */
+sealed interface Thumb {
+    class Image(val bitmap: ImageBitmap) : Thumb
+    data object Locked : Thumb
+}
+
 /**
  * A small preview of the file's contents (pictures, videos, song covers, app icons, documents'
- * first pages, books' covers…), or null for files without one or whose previews are turned off.
+ * first pages, books' covers…), a lock for password-protected files, or null when there is no
+ * preview or previews are turned off.
  */
 @Composable
-fun rememberThumbnail(file: File, kind: FileKind?, px: Int = 256, media: android.net.Uri? = null): ImageBitmap? {
+fun rememberThumbnail(file: File, kind: FileKind?, px: Int = 256, media: android.net.Uri? = null): Thumb? {
     val context = LocalContext.current
     val types by AppGraph.thumbTypes.collectAsStateWithLifecycle()
     val canPreview = thumbTypeOf(kind)?.let { it in types } == true
-    val bitmap by produceState<ImageBitmap?>(null, file.path, file.lastModified(), canPreview) {
+    val thumb by produceState<Thumb?>(null, file.path, file.lastModified(), canPreview) {
         if (!canPreview) { value = null; return@produceState }
         val key = file.path + ":" + file.lastModified() + ":" + px
-        thumbs.get(key)?.let { value = it.asImageBitmap(); return@produceState }
+        thumbs.get(key)?.let { value = Thumb.Image(it.asImageBitmap()); return@produceState }
+        val k = kind ?: return@produceState
         value = withContext(thumbDispatcher) {
-            runCatching {
-                media?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(px, px), null) }.getOrNull() } ?: loadThumb(context, file, kind!!, px)
-            }.getOrNull()?.also { thumbs.put(key, it) }?.asImageBitmap()
+            val encrypted = needsPassword(file, k)
+            // Office and OpenDocument files cannot be previewed while encrypted; a PDF may still
+            // open when only its owner password is set, so let the renderer decide.
+            if (encrypted && k != FileKind.PDF) return@withContext Thumb.Locked
+            try {
+                (media?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(px, px), null) }.getOrNull() }
+                    ?: loadThumb(context, file, k, px))
+                    ?.also { thumbs.put(key, it) }?.let { Thumb.Image(it.asImageBitmap()) }
+            } catch (e: SecurityException) {
+                if (encrypted) Thumb.Locked else null
+            } catch (e: Exception) {
+                null
+            }
         }
     }
-    return bitmap
+    return thumb
+}
+
+/** Encrypted files are a different container, so their readers would only fail. */
+private fun needsPassword(file: File, kind: FileKind): Boolean = try {
+    when (kind) {
+        FileKind.PDF -> file.inputStream().use { s ->
+            // The trailer holds /Encrypt, and readers would refuse the page without a password.
+            s.channel.position(maxOf(0L, file.length() - 8192L))
+            String(s.readBytes(), Charsets.ISO_8859_1).contains("/Encrypt")
+        }
+        FileKind.DOCX, FileKind.XLSX, FileKind.PPTX -> file.inputStream().use { s ->
+            val head = ByteArray(8)
+            s.read(head) == 8 && head[0] == 0xD0.toByte() && head[1] == 0xCF.toByte() &&
+                head[2] == 0x11.toByte() && head[3] == 0xE0.toByte()
+        }
+        FileKind.ODT, FileKind.ODS, FileKind.ODP -> ZipFile(file).use { zip ->
+            zip.getEntry("META-INF/manifest.xml")?.let { e ->
+                zip.getInputStream(e).use { it.readBytes().decodeToString().contains("encryption-data") }
+            } ?: false
+        }
+        else -> false
+    }
+} catch (e: Exception) {
+    // Unreadable is shown as no preview; the lock is only for a password we know about.
+    false
 }
 
 private fun loadThumb(context: Context, file: File, kind: FileKind, px: Int): Bitmap? {
@@ -113,7 +167,7 @@ private fun loadThumb(context: Context, file: File, kind: FileKind, px: Int): Bi
     }
 }
 
-/** The coloured tile beside a name: a folder, a preview, or the file type. */
+/** The coloured tile beside a name: a folder, a preview, a lock, or the file type. */
 @Composable
 fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: android.net.Uri? = null) {
     val paper = LocalPaper.current
@@ -125,10 +179,63 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
         contentAlignment = Alignment.Center,
     ) {
         when {
-            thumb != null -> Image(thumb, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
-            kind == null -> Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
+            thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.4f))
+            kind == null -> FolderGlyph(MaterialTheme.colorScheme.onPrimaryContainer, Modifier.fillMaxSize(0.74f))
             else -> Text(extLabel(kind), style = MaterialTheme.typography.labelSmall, color = color)
         }
+    }
+}
+
+/** A folder drawn large enough to hold its tile: a lighter back with a tab, and a solid pocket. */
+@Composable
+private fun FolderGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val left = size.width * 0.08f
+        val right = size.width * 0.92f
+        val top = size.height * 0.24f
+        val bottom = size.height * 0.78f
+        val radius = size.width * 0.07f
+        val tabEnd = left + (right - left) * 0.46f
+        val bodyTop = top + (bottom - top) * 0.2f
+        val back = Path().apply {
+            moveTo(left + radius, top)
+            lineTo(tabEnd - radius, top)
+            quadraticBezierTo(tabEnd, top, tabEnd + radius, bodyTop)
+            lineTo(right - radius, bodyTop)
+            quadraticBezierTo(right, bodyTop, right, bodyTop + radius)
+            lineTo(right, bottom - radius)
+            quadraticBezierTo(right, bottom, right - radius, bottom)
+            lineTo(left + radius, bottom)
+            quadraticBezierTo(left, bottom, left, bottom - radius)
+            lineTo(left, top + radius)
+            quadraticBezierTo(left, top, left + radius, top)
+            close()
+        }
+        drawPath(back, color.copy(alpha = 0.55f))
+        val pocketTop = top + (bottom - top) * 0.36f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left, pocketTop),
+            size = UiSize(right - left, bottom - pocketTop),
+            cornerRadius = CornerRadius(radius, radius),
+        )
+    }
+}
+
+/** One line that slides when it doesn't fit, with the file's extension always in view. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FileNameText(name: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    val dot = name.lastIndexOf('.')
+    val hasExt = dot in 1 until name.lastIndex
+    Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (hasExt) name.substring(0, dot) else name,
+            style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            modifier = Modifier.weight(1f, fill = false).basicMarquee(),
+        )
+        if (hasExt) Text(name.substring(dot), style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 
@@ -156,7 +263,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = { Haptics.select(); onLongClick() })
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -184,26 +291,26 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
     val thumb = rememberThumbnail(e.file, e.kind, 384, e.media)
     Column(
         Modifier.padding(4.dp).clip(MaterialTheme.shapes.large)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = { Haptics.select(); onLongClick() }),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
-                .background(if (e.kind == null) MaterialTheme.colorScheme.primaryContainer else color.copy(alpha = 0.16f)),
+                .background(color.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             when {
-                thumb != null && e.kind != FileKind.APK -> {
-                    Image(thumb, null, contentScale = ContentScale.Crop, alignment = if (isPage(e.kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize())
-                    if (e.kind == FileKind.VIDEO) Icon(Icons.Rounded.PlayCircle, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(36.dp))
+                thumb is Thumb.Image && e.kind != FileKind.APK -> {
+                    Image(thumb.bitmap, null, contentScale = ContentScale.Crop, alignment = if (isPage(e.kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize())
+                    if (e.kind == FileKind.VIDEO) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(36.dp))
                 }
-                thumb != null -> Image(thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
-                e.kind == null -> Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize(0.42f))
-                else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineMedium, color = color)
+                thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
+                thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.34f))
+                e.kind == null -> FolderGlyph(color, Modifier.fillMaxSize(0.78f))
+                else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, softWrap = false)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
-        // Always two lines tall, so every card in the grid is the same size; long names end in "…".
-        MiddleText(e.file.name, MaterialTheme.typography.bodyMedium, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), maxLines = 2, minLines = 2)
+        FileNameText(e.file.name, MaterialTheme.typography.bodyMedium, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp))
     }
 }

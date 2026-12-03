@@ -4,11 +4,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
-import com.prempoddar.oaf.ui.design.MiddleText
+import com.prempoddar.oaf.ui.design.Haptics
+import com.prempoddar.oaf.ui.design.tap
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.WifiTethering
-import com.prempoddar.oaf.ui.design.tap
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import android.content.Intent
@@ -192,10 +192,10 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                             Box {
                                 Column(
                                     Modifier.width(136.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)
-                                        .combinedClickable(onClick = { openRecent(r.uri) }, onLongClick = { menu = true }).padding(12.dp),
+                                        .combinedClickable(onClick = { openRecent(r.uri) }, onLongClick = { Haptics.select(); menu = true }).padding(12.dp),
                                 ) {
                                     KindMark(kind, file, 48.dp)
-                                    MiddleText(r.name, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 10.dp).height(40.dp), maxLines = 2)
+                                    FileNameText(r.name, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 10.dp))
                                 }
                                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                     if (file?.parentFile != null && access) DropdownMenuItem(

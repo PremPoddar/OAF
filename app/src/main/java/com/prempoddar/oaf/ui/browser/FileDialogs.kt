@@ -3,15 +3,15 @@ package com.prempoddar.oaf.ui.browser
 import com.prempoddar.oaf.ui.design.tap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.NoteAdd
@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -222,11 +223,14 @@ fun DetailsSheet(file: File, onDismiss: () -> Unit) {
         }
     }
     val hashes = remember { mutableStateMapOf<String, String>() }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
-            item { Text("Details", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
-            items(info.orEmpty().size) { i ->
-                val (k, v) = info!![i]
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .navigationBarsPadding().padding(bottom = 24.dp),
+        ) {
+            Text("Details", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            info.orEmpty().forEach { (k, v) ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
                     Text(k, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SelectionContainer { Text(v, style = MaterialTheme.typography.bodyLarge) }
@@ -234,16 +238,14 @@ fun DetailsSheet(file: File, onDismiss: () -> Unit) {
             }
             if (file.isFile) {
                 listOf("MD5", "SHA-1", "SHA-256").forEach { algo ->
-                    item(key = algo) {
-                        val h = hashes[algo]
-                        if (h == null) {
-                            SettingsRow(algo, "Tap to work it out", onClick = { hashes[algo] = "…" })
-                        } else {
-                            if (h == "…") LaunchedEffect(algo) { hashes[algo] = withContext(Dispatchers.IO) { runCatching { FileOps.hash(file, algo) }.getOrElse { "Couldn't read the file" } } }
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-                                Text(algo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                SelectionContainer { Text(if (h == "…") "Working…" else h, style = CodeStyle) }
-                            }
+                    val h = hashes[algo]
+                    if (h == null) {
+                        SettingsRow(algo, "Tap to work it out", onClick = { hashes[algo] = "…" })
+                    } else {
+                        if (h == "…") LaunchedEffect(algo) { hashes[algo] = withContext(Dispatchers.IO) { runCatching { FileOps.hash(file, algo) }.getOrElse { "Couldn't read the file" } } }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+                            Text(algo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SelectionContainer { Text(if (h == "…") "Working…" else h, style = CodeStyle) }
                         }
                     }
                 }

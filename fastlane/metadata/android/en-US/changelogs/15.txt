@@ -1,0 +1,4 @@
+• Grid view, cleaned up: big folder icons, full-size type labels, one-line names that slide, and names centred under each tile without the grey band.
+• Password-protected PDFs, Office and OpenDocument files show a lock.
+• The details sheet stays put when you work out a checksum.
+• Holding a file or folder gives a short haptic tick.

@@ -1,0 +1,2 @@
+• Grid view fills the screen: previews fill their cells, folders and documents get full-size tiles, and the columns adapt to the width.
+• Removed the redundant Open a file tool from Tools.

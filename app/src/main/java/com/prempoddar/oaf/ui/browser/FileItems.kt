@@ -179,18 +179,27 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val paper = LocalPaper.current
+    val color = if (e.kind == null) MaterialTheme.colorScheme.primary else familyColor(e.kind, paper.dark)
     val thumb = rememberThumbnail(e.file, e.kind, 384, e.media)
     Column(
         Modifier.padding(4.dp).clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {
-            if (thumb != null && e.kind != FileKind.APK) {
-                Image(thumb, null, contentScale = ContentScale.Crop, alignment = if (isPage(e.kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize())
-                if (e.kind == FileKind.VIDEO) Icon(Icons.Rounded.PlayCircle, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(36.dp))
-            } else {
-                KindMark(e.kind, e.file, 64.dp)
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+                .background(if (e.kind == null) MaterialTheme.colorScheme.primaryContainer else color.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                thumb != null && e.kind != FileKind.APK -> {
+                    Image(thumb, null, contentScale = ContentScale.Crop, alignment = if (isPage(e.kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize())
+                    if (e.kind == FileKind.VIDEO) Icon(Icons.Rounded.PlayCircle, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(36.dp))
+                }
+                thumb != null -> Image(thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
+                e.kind == null -> Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxSize(0.42f))
+                else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineMedium, color = color)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }

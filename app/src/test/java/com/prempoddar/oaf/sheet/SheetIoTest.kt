@@ -161,6 +161,17 @@ class SheetIoTest {
         assertThat(Csv.write(s, ';')).isEqualTo(text)
     }
 
+    @Test fun csvLeadingZeroNumbersLineUpWithOtherNumbers() {
+        val wb = Workbook(mutableListOf(Sheet("S")))
+        Csv.load(wb.sheets[0], listOf(listOf("0999", "123"), listOf("1000", "456")))
+        wb.recalculate()
+        val s = wb.sheets[0]
+        assertThat(s[0, 0]!!.value).isEqualTo(Value.Text("0999"))
+        assertThat(s[0, 0]!!.style.align).isEqualTo(CellStyle.Align.RIGHT)
+        assertThat(s[1, 0]!!.value).isEqualTo(Value.Num(1000.0))
+        assertThat(s[1, 0]!!.style.align).isEqualTo(CellStyle.Align.GENERAL)
+    }
+
     @Test fun csvDetectsTabsAndCommas() {
         assertThat(Csv.detect("a,b,c\n1,2,3\n")).isEqualTo(',')
         assertThat(Csv.detect("a\tb, c\n1\t2, 3\n")).isEqualTo('\t')

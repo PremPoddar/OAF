@@ -21,7 +21,15 @@ object Csv {
     }
 
     fun load(sheet: Sheet, rows: List<List<String>>) {
-        rows.forEachIndexed { r, row -> row.forEachIndexed { c, field -> if (field.isNotEmpty()) sheet.set(r, c, input(field)) } }
+        rows.forEachIndexed { r, row ->
+            row.forEachIndexed { c, field ->
+                if (field.isEmpty()) return@forEachIndexed
+                val text = input(field)
+                // A leading zero keeps the field as text; line it up with the numbers in its column.
+                val numericText = text.startsWith("'") && text.length > 1 && text.substring(1).all { it.isDigit() }
+                sheet.set(r, c, text, if (numericText) CellStyle(align = CellStyle.Align.RIGHT) else null)
+            }
+        }
     }
 
     /**

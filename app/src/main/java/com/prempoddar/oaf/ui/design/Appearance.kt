@@ -201,7 +201,12 @@ private fun Choice(on: Boolean, label: String, modifier: Modifier = Modifier, on
     val ring by animateDpAsState(if (on) 3.dp else 0.dp, label = "ring")
     val shape = RoundedCornerShape(r)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().clip(shape).border(ring, MaterialTheme.colorScheme.primary, shape).clickable { if (!on) Haptics.select(); onClick() }) {
+        Box(
+            Modifier.fillMaxWidth().clip(shape)
+                // A zero-width border still draws a hairline, which rings every unselected choice.
+                .then(if (ring > 0.dp) Modifier.border(ring, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                .clickable { if (!on) Haptics.select(); onClick() },
+        ) {
             picture(shape)
             if (on) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)

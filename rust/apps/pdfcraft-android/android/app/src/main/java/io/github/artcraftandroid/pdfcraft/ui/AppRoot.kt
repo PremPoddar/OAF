@@ -137,7 +137,7 @@ fun AppRoot(
             if (vm.opening) CircularProgressIndicator(Modifier.align(Alignment.Center), color = c.accent)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp, start = 8.dp, end = 8.dp))
 
-            vm.passwordRequest?.let { PasswordDialog(vm, it) }
+            vm.passwordRequest?.let { req -> PasswordDialog(vm, req, onCancel = { vm.answerPassword(null); onClose() }) }
             vm.idImport?.let { IdPasswordDialog(vm, it) }
             vm.signFieldChoice?.let { (d, w) -> SignFieldChoiceDialog(vm, d, w) }
             if (vm.authorPrompt) {
@@ -255,14 +255,14 @@ fun AppRoot(
 
 /** "Enter password": the file's name, a masked field with an eye, OK and Cancel; wrong turns it red. */
 @Composable
-private fun PasswordDialog(vm: AppViewModel, req: PasswordRequest) {
+private fun PasswordDialog(vm: AppViewModel, req: PasswordRequest, onCancel: () -> Unit) {
     val c = pdfColors
     var pw by remember(req) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(req) { runCatching { focus.requestFocus() } }
     // the sentence with the file's name in italics where its %1$s is
     val body = stringResource(R.string.root_password_body)
-    PdfDialog(onDismiss = { vm.answerPassword(null) }, title = stringResource(R.string.root_enter_password), confirm = stringResource(R.string.common_ok), onConfirm = { vm.answerPassword(pw) }) {
+    PdfDialog(onDismiss = onCancel, title = stringResource(R.string.root_enter_password), confirm = stringResource(R.string.common_ok), onConfirm = { vm.answerPassword(pw) }) {
         Text(buildAnnotatedString {
             val at = body.indexOf("%1\$s")
             if (at < 0) {

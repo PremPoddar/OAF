@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.UnfoldLess
@@ -97,6 +98,7 @@ fun AppearanceScreen(appearance: Appearance, brand: Int, onChange: (Appearance) 
             item {
                 Group("Motion & feel") {
                     ToggleRow(Icons.Rounded.TouchApp, "Haptic feedback", "Gentle taps on buttons, switches and sliders", a.haptics) { onChange(a.copy(haptics = it)) }
+                    ToggleRow(Icons.Rounded.SwapHoriz, "Scroll long names", "Slide file names that don't fit instead of shortening them", a.scrollNames) { onChange(a.copy(scrollNames = it)) }
                     ToggleRow(Icons.Rounded.UnfoldLess, "Compact", "Tighter spacing, more on screen", a.compact) { onChange(a.copy(compact = it)) }
                 }
             }

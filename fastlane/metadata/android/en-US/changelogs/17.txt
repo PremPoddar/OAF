@@ -1,0 +1,3 @@
+• Long file names keep their start in the viewer title instead of showing the extension.
+• Long names scroll in file lists, matching grid view.
+• Appearance has a new Scroll long names switch.

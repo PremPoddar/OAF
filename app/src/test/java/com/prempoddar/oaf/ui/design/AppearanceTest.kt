@@ -8,6 +8,7 @@ class AppearanceTest {
         val a = Appearance(
             dusk = true, font = Appearance.Font.GROTESK, palette = Appearance.Palette.VIBRANT, contrast = Appearance.Contrast.HIGH,
             corners = Appearance.Corners.SHARP, compact = true, textSize = Appearance.TextSize.LARGE, haptics = false,
+            scrollNames = false,
         )
         assertThat(Appearance().withExtras(a.extras())).isEqualTo(a)
     }

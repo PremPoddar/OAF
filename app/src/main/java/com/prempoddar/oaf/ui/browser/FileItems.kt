@@ -56,7 +56,7 @@ import com.prempoddar.oaf.format.Detector
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.design.Haptics
-import com.prempoddar.oaf.ui.design.MiddleText
+import com.prempoddar.oaf.ui.design.LocalAppearance
 import com.prempoddar.oaf.ui.familyColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -229,11 +229,13 @@ private fun FolderGlyph(color: Color, modifier: Modifier = Modifier) {
 fun FileNameText(name: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
     val dot = name.lastIndexOf('.')
     val hasExt = dot in 1 until name.lastIndex
+    val scroll = LocalAppearance.current.scrollNames
     Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Text(
             if (hasExt) name.substring(0, dot) else name,
-            style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
-            modifier = Modifier.weight(1f, fill = false).basicMarquee(),
+            style = style, color = color, maxLines = 1, softWrap = false,
+            overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).then(if (scroll) Modifier.basicMarquee() else Modifier),
         )
         if (hasExt) Text(name.substring(dot), style = style, color = color, maxLines = 1, softWrap = false)
     }
@@ -276,7 +278,14 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            MiddleText(e.file.name, MaterialTheme.typography.titleMedium)
+            val scroll = LocalAppearance.current.scrollNames
+            Text(
+                e.file.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, softWrap = false,
+                overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().then(if (scroll) Modifier.basicMarquee() else Modifier),
+            )
             Text(remember(e, extra) { describe(e, extra) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!selecting) trailing()

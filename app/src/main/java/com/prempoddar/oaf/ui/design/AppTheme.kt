@@ -48,6 +48,8 @@ data class Appearance(
     val compact: Boolean = false,
     val textSize: TextSize = TextSize.DEFAULT,
     val haptics: Boolean = true,
+    /** Slide file names that don't fit instead of shortening them. */
+    val scrollNames: Boolean = true,
 ) {
     enum class Mode { SYSTEM, LIGHT, DARK }
     enum class Font(val label: String) { APP("App's own"), SYSTEM("System"), GROTESK("Grotesk"), ROUNDED("Rounded"), GEOMETRIC("Geometric"), SERIF("Serif") }
@@ -61,6 +63,7 @@ data class Appearance(
     fun extras(): String = listOf(
         "dusk=${if (dusk) 1 else 0}", "font=${font.name}", "palette=${palette.name}", "contrast=${contrast.name}",
         "corners=${corners.name}", "compact=${if (compact) 1 else 0}", "text=${textSize.name}", "haptics=${if (haptics) 1 else 0}",
+        "names=${if (scrollNames) 1 else 0}",
     ).joinToString(";")
 
     /** These settings with the extras saved by [extras] read back; unknown or missing ones keep their defaults. */
@@ -77,6 +80,7 @@ data class Appearance(
             compact = m["compact"]?.let { it == "1" } ?: compact,
             textSize = pick("text", TextSize.entries.toTypedArray(), textSize),
             haptics = m["haptics"]?.let { it == "1" } ?: haptics,
+            scrollNames = m["names"]?.let { it == "1" } ?: scrollNames,
         )
     }
 }

@@ -26,6 +26,7 @@ import com.prempoddar.oaf.doc.Converters
 import com.prempoddar.oaf.doc.DocBody
 import com.prempoddar.oaf.doc.Docx
 import com.prempoddar.oaf.format.FileKind
+import com.prempoddar.oaf.io.readNBytesCompat
 import com.prempoddar.oaf.sheet.Csv
 import com.prempoddar.oaf.sheet.Ods
 import com.prempoddar.oaf.sheet.Value
@@ -241,7 +242,7 @@ object DocThumbs {
     }
 
     private fun text(file: File, px: Int): Bitmap {
-        val head = file.inputStream().use { it.readNBytes(4096) }
+        val head = file.inputStream().use { it.readNBytesCompat(4096) }
         val lines = String(head, Charsets.UTF_8).replace("\t", "    ").lines().take(40)
         val (b, c) = page(px)
         val margin = b.width * 0.08f

@@ -177,14 +177,13 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
     val color = if (kind == null) MaterialTheme.colorScheme.primary else familyColor(kind, paper.dark)
     val thumb = if (file != null) rememberThumbnail(file, kind, media = media) else null
     Box(
-        Modifier.size(size).clip(MaterialTheme.shapes.medium)
-            .background(if (kind == null) MaterialTheme.colorScheme.primaryContainer else color.copy(alpha = 0.16f)),
+        Modifier.size(size).clip(MaterialTheme.shapes.medium),
         contentAlignment = Alignment.Center,
     ) {
         when {
             thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
             thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.4f))
-            kind == null -> FolderGlyph(MaterialTheme.colorScheme.onPrimaryContainer, Modifier.fillMaxSize(0.74f))
+            kind == null -> FolderGlyph(color, Modifier.fillMaxSize(0.74f))
             else -> Text(extLabel(kind), style = MaterialTheme.typography.labelSmall, color = color)
         }
     }
@@ -321,8 +320,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
             .combinedClickable(onClick = onClick, onLongClick = { Haptics.select(); onLongClick() }),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
-                .background(color.copy(alpha = 0.14f)),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large),
             contentAlignment = Alignment.Center,
         ) {
             when {

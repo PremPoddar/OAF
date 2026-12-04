@@ -1,0 +1,3 @@
+• Folder and file icons no longer sit on a tinted square in lists and grids.
+• TXT, Markdown, JSON, XML, YAML and code files show a page preview of their first lines.
+• Text previews now load on Android 10 to 12 as well.

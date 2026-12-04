@@ -40,10 +40,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as UiSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -183,24 +186,32 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
         when {
             thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
             thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.4f))
-            kind == null -> FolderGlyph(color, Modifier.fillMaxSize(0.74f))
+            kind == null -> FolderGlyph(color, paper.dark, Modifier.fillMaxSize())
             else -> Text(extLabel(kind), style = MaterialTheme.typography.labelSmall, color = color)
         }
     }
 }
 
-/** A folder drawn large enough to hold its tile: a lighter back with a tab, and a solid pocket. */
+/** A macOS-style folder: a tab behind a glossy pocket in the theme colour. */
 @Composable
-private fun FolderGlyph(color: Color, modifier: Modifier = Modifier) {
+private fun FolderGlyph(color: Color, dark: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val left = size.width * 0.08f
-        val right = size.width * 0.92f
-        val top = size.height * 0.24f
-        val bottom = size.height * 0.78f
-        val radius = size.width * 0.07f
-        val tabEnd = left + (right - left) * 0.46f
-        val bodyTop = top + (bottom - top) * 0.2f
-        val back = Path().apply {
+        val w = size.width
+        val h = size.height
+        val left = w * 0.06f
+        val right = w * 0.94f
+        val top = h * 0.20f
+        val bottom = h * 0.80f
+        val radius = w * 0.085f
+        val tabEnd = left + (right - left) * 0.42f
+        val bodyTop = top + (bottom - top) * 0.22f
+        val pocketTop = top + (bottom - top) * 0.40f
+
+        // The pocket is the plain theme colour; the tab sits a touch darker for depth.
+        val back = lerp(color, Color.Black, if (dark) 0.16f else 0.14f)
+        val backBottom = lerp(color, Color.Black, if (dark) 0.26f else 0.24f)
+
+        val tabPath = Path().apply {
             moveTo(left + radius, top)
             lineTo(tabEnd - radius, top)
             quadraticBezierTo(tabEnd, top, tabEnd + radius, bodyTop)
@@ -214,13 +225,32 @@ private fun FolderGlyph(color: Color, modifier: Modifier = Modifier) {
             quadraticBezierTo(left, top, left + radius, top)
             close()
         }
-        drawPath(back, color.copy(alpha = 0.55f))
-        val pocketTop = top + (bottom - top) * 0.36f
+        drawPath(
+            tabPath,
+            Brush.verticalGradient(
+                colors = listOf(back, backBottom),
+                startY = top,
+                endY = bottom,
+            ),
+        )
+
         drawRoundRect(
-            color = color,
+            brush = Brush.verticalGradient(
+                colors = listOf(color, lerp(color, Color.Black, if (dark) 0.10f else 0.08f)),
+                startY = pocketTop,
+                endY = bottom,
+            ),
             topLeft = Offset(left, pocketTop),
             size = UiSize(right - left, bottom - pocketTop),
             cornerRadius = CornerRadius(radius, radius),
+        )
+
+        drawLine(
+            color = Color.White.copy(alpha = if (dark) 0.30f else 0.50f),
+            start = Offset(left + radius, pocketTop + h * 0.018f),
+            end = Offset(right - radius, pocketTop + h * 0.018f),
+            strokeWidth = (h * 0.012f).coerceAtLeast(1f),
+            cap = StrokeCap.Round,
         )
     }
 }
@@ -330,7 +360,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
                 }
                 thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
                 thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.34f))
-                e.kind == null -> FolderGlyph(color, Modifier.fillMaxSize(0.78f))
+                e.kind == null -> FolderGlyph(color, paper.dark, Modifier.fillMaxSize())
                 else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, softWrap = false)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))

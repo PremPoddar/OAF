@@ -30,8 +30,8 @@ android {
         applicationId = "com.prempoddar.oaf"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.1.9"
+        versionCode = 21
+        versionName = "2.1.10"
         ndk { abiFilters.addAll(rustAbis) }
     }
 

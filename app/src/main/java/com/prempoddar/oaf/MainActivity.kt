@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -44,6 +45,8 @@ import com.prempoddar.oaf.ui.design.LayeredIcon
 import com.prempoddar.oaf.ui.design.SettingsGroup
 import com.prempoddar.oaf.ui.design.SettingsRow
 import com.prempoddar.oaf.ui.viewers.NoticesScreen
+import com.prempoddar.oaf.ui.update.UpdateDialog
+import com.prempoddar.oaf.update.Updater
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import kotlinx.coroutines.launch
@@ -109,6 +112,34 @@ class MainActivity : ComponentActivity() {
 internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableState<DocSource?>, finish: () -> Unit, picker: com.prempoddar.oaf.pick.PickRequest? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberNavController()
+    val scope = rememberCoroutineScope()
+    var update by remember { mutableStateOf<Updater.Update?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    // Stores update their own apps, so OAF only offers this for copies it can replace.
+    fun selfManaged() = picker == null && !Updater.managedByStore(context)
+    val checkNow: () -> Unit = {
+        if (!checking) {
+            checking = true
+            scope.launch {
+                val result = runCatching { Updater.check(context) }
+                checking = false
+                result.onSuccess { found ->
+                    Updater.markChecked(context)
+                    if (found != null) update = found
+                    else android.widget.Toast.makeText(context, "You're on the latest version", android.widget.Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    android.widget.Toast.makeText(context, "Couldn't check for updates", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!selfManaged() || !s.autoUpdate || !Updater.autoCheckDue(context)) return@LaunchedEffect
+        runCatching { Updater.check(context) }.onSuccess { found ->
+            Updater.markChecked(context)
+            if (found != null) update = found
+        }
+    }
     fun open(source: DocSource, outside: Boolean = false) {
         // Picking for another app: the file goes back to it rather than opening here.
         if (picker != null) { picker.offer(context, source); return }
@@ -173,7 +204,8 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
             SettingsScreen(
                 onBack = back, onAppearance = { nav.navigate("appearance") }, onAbout = { nav.navigate("about") },
                 onBin = { nav.navigate("bin") }, onStorage = { nav.navigate("storage") },
-                onThumbnails = { nav.navigate("thumbnails") },
+                onThumbnails = { nav.navigate("thumbnails") }, onCheckUpdates = checkNow,
+                checking = checking,
             )
         }
         composable("thumbnails") {
@@ -228,6 +260,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
             }
         }
     }
+    if (picker == null) update?.let { UpdateDialog(it, onDismiss = { update = null }) }
     if (picker != null && !picker.selecting) com.prempoddar.oaf.pick.PickBanner(picker, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
     }
 }

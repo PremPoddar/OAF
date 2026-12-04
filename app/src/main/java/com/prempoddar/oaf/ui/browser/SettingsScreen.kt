@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.UnfoldLess
@@ -29,11 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
@@ -46,6 +50,7 @@ import com.prempoddar.oaf.ui.design.SettingsGroup
 import com.prempoddar.oaf.ui.design.SettingsRow
 import com.prempoddar.oaf.ui.design.SwitchRow
 import com.prempoddar.oaf.ui.design.dynamicColourSupported
+import com.prempoddar.oaf.update.Updater
 import kotlinx.coroutines.launch
 
 /** One row that settings search can find. [checked] rows toggle in place; the rest open a screen. */
@@ -63,14 +68,18 @@ private class SettingHit(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit, onAppearance: () -> Unit, onThumbnails: () -> Unit,
-    onAbout: () -> Unit, onBin: () -> Unit, onStorage: () -> Unit,
+    onAbout: () -> Unit, onBin: () -> Unit, onStorage: () -> Unit, onCheckUpdates: () -> Unit,
+    checking: Boolean = false,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     var query by rememberSaveable { mutableStateOf("") }
     val update: ((OafSettings) -> OafSettings) -> Unit = { f -> scope.launch { AppGraph.prefs.update(f) } }
+    // Stores update their own apps, so OAF doesn't offer to do it for them.
+    val selfUpdate = remember { !Updater.managedByStore(context) }
     val q = query.trim()
-    val hits = if (q.isEmpty()) emptyList() else settingsHits(s, update, onAppearance, onThumbnails, onAbout, onBin, onStorage).filter { hit ->
+    val hits = if (q.isEmpty()) emptyList() else settingsHits(s, update, onAppearance, onThumbnails, onAbout, onBin, onStorage, selfUpdate, onCheckUpdates).filter { hit ->
         val text = "${hit.title} ${hit.summary.orEmpty()} ${hit.keywords}".lowercase()
         q.lowercase().split(' ').filter { it.isNotBlank() }.all { text.contains(it) }
     }
@@ -124,6 +133,18 @@ fun SettingsScreen(
                         SettingsRow("Storage", "What's using space", Icons.Rounded.PieChart, onClick = onStorage) { Chevron() }
                     }
                 }
+                if (selfUpdate) item {
+                    SettingsGroup("Updates") {
+                        SettingsRow(
+                            "Check for updates", if (checking) "Checking…" else "Version ${Updater.installedName(context)}",
+                            Icons.Rounded.SystemUpdate, enabled = !checking, onClick = onCheckUpdates,
+                        )
+                        SwitchRow(
+                            "Check automatically", "Once a day, from this website",
+                            Icons.Rounded.Autorenew, s.autoUpdate,
+                        ) { v -> update { it.copy(autoUpdate = v) } }
+                    }
+                }
                 item {
                     SettingsGroup("About") {
                         SettingsRow("About OAF", "Version, licences", Icons.Rounded.Info, onClick = onAbout) { Chevron() }
@@ -143,6 +164,8 @@ private fun settingsHits(
     onAbout: () -> Unit,
     onBin: () -> Unit,
     onStorage: () -> Unit,
+    selfUpdate: Boolean,
+    onCheckUpdates: () -> Unit,
 ): List<SettingHit> = buildList {
     add(SettingHit("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, "dark mode night color colour theme font shape haptic", onClick = onAppearance))
     add(SettingHit("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, "layout tiles", checked = s.grid, onToggle = { v -> update { it.copy(grid = v) } }))
@@ -154,6 +177,10 @@ private fun settingsHits(
     add(SettingHit("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, "history", enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } }))
     add(SettingHit("Bin", "Restore or empty", Icons.Rounded.DeleteOutline, "trash deleted", onClick = onBin))
     add(SettingHit("Storage", "What's using space", Icons.Rounded.PieChart, "space size", onClick = onStorage))
+    if (selfUpdate) {
+        add(SettingHit("Check for updates", "Look for a newer release", Icons.Rounded.SystemUpdate, "upgrade version new release", onClick = onCheckUpdates))
+        add(SettingHit("Check for updates automatically", "Once a day, from this website", Icons.Rounded.Autorenew, "daily automatic upgrade", checked = s.autoUpdate, onToggle = { v -> update { it.copy(autoUpdate = v) } }))
+    }
     add(SettingHit("About OAF", "Version, licences", Icons.Rounded.Info, "version credits licence", onClick = onAbout))
 
     add(SettingHit("Theme", "Light, dark, OLED and more", Icons.Rounded.Wallpaper, "dark mode night auto oled", onClick = onAppearance))

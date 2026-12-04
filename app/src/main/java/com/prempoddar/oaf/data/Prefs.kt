@@ -58,6 +58,8 @@ data class OafSettings(
     val thumbnails: Boolean = true,
     /** Types whose previews are turned off, even with [thumbnails] on. */
     val thumbsOff: Set<ThumbType> = emptySet(),
+    /** Look for a newer release once a day. Only used when no app store manages the install. */
+    val autoUpdate: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -85,6 +87,7 @@ class Prefs(private val context: Context) {
         val favourites = stringPreferencesKey("favourites")
         val thumbnails = booleanPreferencesKey("thumbnails")
         val thumbsOff = stringPreferencesKey("thumbs_off")
+        val autoUpdate = booleanPreferencesKey("auto_update")
     }
 
     val settings: Flow<OafSettings> = context.dataStore.data.map { it.toSettings() }
@@ -110,6 +113,7 @@ class Prefs(private val context: Context) {
             p[K.favourites] = json.encodeToString(strings, n.favourites)
             p[K.thumbnails] = n.thumbnails
             p[K.thumbsOff] = n.thumbsOff.joinToString(",") { it.name }
+            p[K.autoUpdate] = n.autoUpdate
         }
     }
 
@@ -146,6 +150,7 @@ class Prefs(private val context: Context) {
             favourites = this[K.favourites]?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.favourites,
             thumbnails = this[K.thumbnails] ?: d.thumbnails,
             thumbsOff = this[K.thumbsOff].orEmpty().split(',').mapNotNull { n -> ThumbType.entries.firstOrNull { it.name == n } }.toSet(),
+            autoUpdate = this[K.autoUpdate] ?: d.autoUpdate,
         )
     }
 

@@ -1,0 +1,4 @@
+• OAF can now check for updates once a day and install a newer release.
+• Settings has an Updates group with Check for updates and a daily-check switch.
+• Store installs skip the check and update through the store.
+• The check fetches only a small version file, and you can turn it off.

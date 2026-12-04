@@ -155,8 +155,8 @@ signature isn't the developer's, it can't update a copy from a store.
 ## 🔐 Privacy
 
 No account, no analytics, no ads. Files are opened and edited on the phone. OAF goes online only to
-play a link another app sends it or to reach a network drive you added; server passwords are
-encrypted by Android's keystore. The full policy is at
+play a link another app sends it, reach a network drive you added, or fetch the update check; server
+passwords are encrypted by Android's keystore. The full policy is at
 **[prempoddar.is-a.dev/OAF/privacy](https://prempoddar.is-a.dev/OAF/privacy/)**.
 
 ## ⚠️ Limits

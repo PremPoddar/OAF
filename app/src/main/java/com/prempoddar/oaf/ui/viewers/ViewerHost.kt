@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -17,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.prempoddar.oaf.AppGraph
+import com.prempoddar.oaf.data.viewerModeAt
 import com.prempoddar.oaf.engine.Engines
 import com.prempoddar.oaf.io.DocSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Works out what the file is, remembers it in Recents, and hands it to the right viewer. */
@@ -62,7 +65,13 @@ fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Uni
     val switch = alternative?.let { (_, label) ->
         com.prempoddar.oaf.ui.EngineSwitch(if (other) "OAF's own viewer" else label) { other = !other }
     }
-    androidx.compose.runtime.CompositionLocalProvider(com.prempoddar.oaf.ui.LocalEngineSwitch provides switch) {
+    val scope = rememberCoroutineScope()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.prempoddar.oaf.ui.LocalEngineSwitch provides switch,
+        com.prempoddar.oaf.ui.LocalViewerMode provides { mode ->
+            scope.launch { AppGraph.prefs.update { it.viewerModeAt(s.uri.toString(), mode) } }
+        },
+    ) {
         if (other) com.prempoddar.oaf.engine.WebEngine.viewer(s.kind)!!(s, onBack, onOpen)
         else Engines.viewerFor(s.kind)(s, onBack, onOpen)
     }

@@ -20,6 +20,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.prempoddar.oaf.data.OafSettings
+import com.prempoddar.oaf.data.viewerModeFor
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.OafTheme
 import com.prempoddar.oaf.ui.browser.BinScreen
@@ -255,7 +256,8 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
             }
             BackHandler(leave) { onBack() }
             // Pages can be light or dark on their own; the app around them keeps its look.
-            OafTheme(s.appearance.copy(mode = if (s.viewerMode == Appearance.Mode.SYSTEM) s.appearance.mode else s.viewerMode)) {
+            val pageMode = s.viewerModeFor(source.uri.toString())
+            OafTheme(s.appearance.copy(mode = if (pageMode == Appearance.Mode.SYSTEM) s.appearance.mode else pageMode)) {
                 ViewerHost(source, onBack = onBack, onOpen = ::open)
             }
         }

@@ -2,6 +2,8 @@ package com.prempoddar.oaf.ui.browser
 
 import com.prempoddar.oaf.data.sortFor
 import com.prempoddar.oaf.data.sortedAt
+import com.prempoddar.oaf.data.gridFor
+import com.prempoddar.oaf.data.gridAt
 import com.prempoddar.oaf.ui.design.tap
 import androidx.activity.compose.BackHandler
 import android.os.FileObserver
@@ -59,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -125,6 +128,13 @@ object NaturalOrder : Comparator<String> {
     }
 }
 
+/** Where each folder was left, so coming back to it lands on the same files. */
+private object FolderScroll {
+    private val at = HashMap<String, Pair<Int, Int>>()
+    fun get(path: String) = at[path]
+    fun put(path: String, index: Int, offset: Int) { at[path] = index to offset }
+}
+
 /**
  * One folder: list or grid, sorting, hidden files, search inside it (and below), selection with
  * copy/cut/share/delete/rename/compress, paste, and new files and folders.
@@ -132,7 +142,7 @@ object NaturalOrder : Comparator<String> {
 @Composable
 fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = null, onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
     // Opened to point out one file: scroll to it once, and light it up for a moment.
-    var pointOut by remember { mutableStateOf(focus) }
+    var pointOut by rememberSaveable { mutableStateOf(focus) }
     var lit by remember { mutableStateOf<String?>(null) }
     val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val context = LocalContext.current
@@ -215,15 +225,19 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         }
     }
 
+    val grid = settings.gridFor(path)
     val (sortBy, sortDown) = settings.sortFor("folders")
     // The folder's own list, kept current by file events and the slow refresh. Not keyed on the
     // search, so a running search is never restarted by a refresh.
     var live by remember { mutableStateOf<List<Entry>?>(null) }
+    // Which folder [live] belongs to; a change of folder hides the old list until the new one is in.
+    var liveFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(path, settings.showHidden, sortBy, sortDown, settings.foldersFirst, changes, tick) {
         live = withContext(Dispatchers.IO) {
             val files = dir.listFiles()?.toList().orEmpty()
             sortEntries(files.filter { settings.showHidden || !it.name.startsWith(".") }.map(::entryOf), sortBy, settings.foldersFirst, sortDown)
         }
+        liveFor = path
     }
     // One run per query: results survive refreshes, and a big folder is walked only once.
     var found by remember { mutableStateOf<SearchFound?>(null) }
@@ -263,9 +277,20 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         }
     }
     val querying = !debounced.isNullOrBlank()
-    val entries = if (querying) found?.entries else live
+    val entries = if (querying) found?.entries else live?.takeIf { liveFor == path }
     val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
     val list = entries
+    // Each folder remembers where it was left; a new one opens at the top.
+    LaunchedEffect(path, list != null) {
+        if (list == null) return@LaunchedEffect
+        // Opened to point out a file: that scroll wins once the list is in.
+        if (pointOut == null) {
+            val saved = FolderScroll.get(path)
+            gridState.scrollToItem(saved?.first ?: 0, saved?.second ?: 0)
+        }
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> FolderScroll.put(path, index, offset) }
+    }
     LaunchedEffect(entries, pointOut) {
         val name = pointOut ?: return@LaunchedEffect
         val at = entries?.indexOfFirst { it.file.name == name } ?: return@LaunchedEffect
@@ -337,9 +362,9 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                 )
                 else -> LazyVerticalGrid(
                     state = gridState,
-                    columns = if (settings.grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
+                    columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = if (settings.grid) 12.dp else 0.dp, end = if (settings.grid) 12.dp else 0.dp, top = 4.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(start = if (grid) 12.dp else 0.dp, end = if (grid) 12.dp else 0.dp, top = 4.dp, bottom = 120.dp),
                 ) {
                     sectioned(list, sortBy, settings.foldersFirst, marked = snippets.isEmpty()) { e ->
                         val isSel = e.file in selected || e.file.name == lit
@@ -351,7 +376,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                             }
                         }
                         val long: () -> Unit = { if (isSel) selected.remove(e.file) else selected.add(e.file) }
-                        if (settings.grid) FileCell(e, isSel, click, long)
+                        if (grid) FileCell(e, isSel, click, long)
                         else FileRow(e, isSel, selecting, click, long, extra = snippets[e.file.path] ?: if (!query.isNullOrBlank()) e.file.parentFile?.name else null) {
                             if (e.isDir) Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -378,11 +403,11 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     }
 
     if (sheet) SortSheet(
-        sortBy, sortDown, settings.foldersFirst, settings.showHidden, settings.grid,
+        sortBy, sortDown, settings.foldersFirst, settings.showHidden, grid,
         onSort = { s, d -> scope.launch { AppGraph.prefs.update { it.sortedAt("folders", s, d) } } },
         onFoldersFirst = { v -> scope.launch { AppGraph.prefs.update { it.copy(foldersFirst = v) } } },
         onHidden = { v -> scope.launch { AppGraph.prefs.update { it.copy(showHidden = v) } } },
-        onGrid = { v -> scope.launch { AppGraph.prefs.update { it.copy(grid = v) } } },
+        onGrid = { v -> scope.launch { AppGraph.prefs.update { it.gridAt(path, v) } } },
         onDismiss = { sheet = false },
     )
     if (newItem) NewItemDialog(dir, onDismiss = { newItem = false }) { name, folder ->

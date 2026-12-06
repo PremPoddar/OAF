@@ -1,0 +1,3 @@
+• Returning to a folder lands on the same files, not at the top.
+• Each folder keeps its own list or grid layout.
+• Each file keeps its own light or dark page theme.

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -60,6 +61,10 @@ data class OafSettings(
     val thumbsOff: Set<ThumbType> = emptySet(),
     /** Look for a newer release once a day. Only used when no app store manages the install. */
     val autoUpdate: Boolean = true,
+    /** List or grid chosen in each folder, so one can show previews while another stays a list. */
+    val grids: Map<String, Boolean> = emptyMap(),
+    /** Light or dark pages chosen for each file, so one PDF can differ from the rest. */
+    val viewerModes: Map<String, Appearance.Mode> = emptyMap(),
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -68,6 +73,8 @@ class Prefs(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val strings = ListSerializer(String.serializer())
     private val recentList = ListSerializer(Recent.serializer())
+    private val boolMap = MapSerializer(String.serializer(), Boolean.serializer())
+    private val stringMap = MapSerializer(String.serializer(), String.serializer())
 
     private object K {
         val theme = stringPreferencesKey("theme")
@@ -88,6 +95,8 @@ class Prefs(private val context: Context) {
         val thumbnails = booleanPreferencesKey("thumbnails")
         val thumbsOff = stringPreferencesKey("thumbs_off")
         val autoUpdate = booleanPreferencesKey("auto_update")
+        val grids = stringPreferencesKey("folder_grids")
+        val viewerModes = stringPreferencesKey("file_viewer_modes")
     }
 
     val settings: Flow<OafSettings> = context.dataStore.data.map { it.toSettings() }
@@ -114,6 +123,8 @@ class Prefs(private val context: Context) {
             p[K.thumbnails] = n.thumbnails
             p[K.thumbsOff] = n.thumbsOff.joinToString(",") { it.name }
             p[K.autoUpdate] = n.autoUpdate
+            p[K.grids] = json.encodeToString(boolMap, n.grids)
+            p[K.viewerModes] = json.encodeToString(stringMap, n.viewerModes.mapValues { it.value.name })
         }
     }
 
@@ -151,6 +162,9 @@ class Prefs(private val context: Context) {
             thumbnails = this[K.thumbnails] ?: d.thumbnails,
             thumbsOff = this[K.thumbsOff].orEmpty().split(',').mapNotNull { n -> ThumbType.entries.firstOrNull { it.name == n } }.toSet(),
             autoUpdate = this[K.autoUpdate] ?: d.autoUpdate,
+            grids = this[K.grids]?.let { runCatching { json.decodeFromString(boolMap, it) }.getOrNull() } ?: d.grids,
+            viewerModes = this[K.viewerModes]?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }
+                ?.mapNotNull { (uri, name) -> Appearance.Mode.entries.firstOrNull { it.name == name }?.let { uri to it } }?.toMap() ?: d.viewerModes,
         )
     }
 
@@ -164,6 +178,18 @@ fun OafSettings.sortFor(place: String): Pair<SortBy, Boolean> = sorts[place] ?: 
 
 /** These settings with [place] sorted by [by], [descending] or not. */
 fun OafSettings.sortedAt(place: String, by: SortBy, descending: Boolean) = copy(sorts = sorts + (place to (by to descending)))
+
+/** The layout for the folder at [path]: its own if one was picked there, else the app-wide one. */
+fun OafSettings.gridFor(path: String): Boolean = grids[path] ?: grid
+
+/** These settings with the folder at [path] shown as a grid or a list. */
+fun OafSettings.gridAt(path: String, value: Boolean) = copy(grids = grids + (path to value))
+
+/** The page theme for the file at [uri]: its own if one was picked there, else the viewer-wide one. */
+fun OafSettings.viewerModeFor(uri: String): Appearance.Mode = viewerModes[uri] ?: viewerMode
+
+/** These settings with the file at [uri]'s pages shown in [mode]. */
+fun OafSettings.viewerModeAt(uri: String, mode: Appearance.Mode) = copy(viewerModes = viewerModes + (uri to mode))
 
 /** "folders=NAME:0;category:IMAGES=DATE:1", as kept in the preferences. */
 internal object SortMap {

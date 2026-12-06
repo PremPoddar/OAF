@@ -58,6 +58,9 @@ class EngineSwitch(val label: String, val toggle: () -> Unit)
 
 val LocalEngineSwitch = androidx.compose.runtime.staticCompositionLocalOf<EngineSwitch?> { null }
 
+/** Changes the page theme of the file on screen, so it can differ from the app and from other files. */
+val LocalViewerMode = androidx.compose.runtime.staticCompositionLocalOf<((com.prempoddar.oaf.ui.design.Appearance.Mode) -> Unit)?> { null }
+
 /**
  * The quiet chrome: the document fills the screen; a title bar and a floating pill toolbar slide
  * in on tap and away again on their own after a few seconds of reading.
@@ -76,6 +79,7 @@ fun ViewerScaffold(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val paper = LocalPaper.current
+    val setViewerMode = LocalViewerMode.current
     LaunchedEffect(chrome.visible.value, autoHide) {
         if (autoHide && chrome.visible.value) {
             delay(AUTO_HIDE_MS)
@@ -99,7 +103,8 @@ fun ViewerScaffold(
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
                         IconButton(onClick = tap {
                             val next = if (paper.dark) com.prempoddar.oaf.ui.design.Appearance.Mode.LIGHT else com.prempoddar.oaf.ui.design.Appearance.Mode.DARK
-                            scope.launch { com.prempoddar.oaf.AppGraph.prefs.update { it.copy(viewerMode = next) } }
+                            if (setViewerMode != null) setViewerMode(next)
+                            else scope.launch { com.prempoddar.oaf.AppGraph.prefs.update { it.copy(viewerMode = next) } }
                         }) {
                             Icon(
                                 if (paper.dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,

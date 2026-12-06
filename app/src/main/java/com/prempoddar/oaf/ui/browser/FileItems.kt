@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -179,8 +180,16 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
     val paper = LocalPaper.current
     val color = if (kind == null) MaterialTheme.colorScheme.primary else familyColor(kind, paper.dark)
     val thumb = if (file != null) rememberThumbnail(file, kind, media = media) else null
+    // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
+    val labelTile = kind != null && thumb !is Thumb.Image
     Box(
-        Modifier.size(size).clip(MaterialTheme.shapes.medium),
+        Modifier.size(size).clip(MaterialTheme.shapes.medium)
+            .then(
+                if (labelTile) Modifier
+                    .background(color.copy(alpha = if (paper.dark) 0.22f else 0.16f))
+                    .border(1.dp, color.copy(alpha = if (paper.dark) 0.45f else 0.30f), MaterialTheme.shapes.medium)
+                else Modifier
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -344,13 +353,21 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
     val paper = LocalPaper.current
     val color = if (e.kind == null) MaterialTheme.colorScheme.primary else familyColor(e.kind, paper.dark)
     val thumb = rememberThumbnail(e.file, e.kind, 384, e.media)
+    // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
+    val labelTile = e.kind != null && thumb !is Thumb.Image
     Column(
         Modifier.padding(4.dp).clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = { Haptics.select(); onLongClick() }),
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+                .then(
+                    if (labelTile) Modifier
+                        .background(color.copy(alpha = if (paper.dark) 0.22f else 0.16f))
+                        .border(1.dp, color.copy(alpha = if (paper.dark) 0.45f else 0.30f), MaterialTheme.shapes.large)
+                    else Modifier
+                ),
             contentAlignment = Alignment.Center,
         ) {
             when {

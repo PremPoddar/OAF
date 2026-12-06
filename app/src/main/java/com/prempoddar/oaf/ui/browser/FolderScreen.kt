@@ -144,12 +144,17 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     // Opened to point out one file: scroll to it once, and light it up for a moment.
     var pointOut by rememberSaveable { mutableStateOf(focus) }
     var lit by remember { mutableStateOf<String?>(null) }
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     val changes by AppGraph.clipboard.changes.collectAsStateWithLifecycle()
     var path by rememberSaveable { mutableStateOf(start.path) }
+    // Start each folder at the spot it was left, before the first frame, so coming back never
+    // flashes the top of the folder on the way.
+    val gridState = androidx.compose.runtime.key(path) {
+        val saved = if (pointOut == null) FolderScroll.get(path) else null
+        androidx.compose.foundation.lazy.grid.rememberLazyGridState(saved?.first ?: 0, saved?.second ?: 0)
+    }
     val dir = File(path)
     var query by rememberSaveable { mutableStateOf(if (startSearch) "" else null as String?) }
     val selected = remember { mutableStateListOf<File>() }
@@ -280,14 +285,8 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     val entries = if (querying) found?.entries else live?.takeIf { liveFor == path }
     val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
     val list = entries
-    // Each folder remembers where it was left; a new one opens at the top.
-    LaunchedEffect(path, list != null) {
-        if (list == null) return@LaunchedEffect
-        // Opened to point out a file: that scroll wins once the list is in.
-        if (pointOut == null) {
-            val saved = FolderScroll.get(path)
-            gridState.scrollToItem(saved?.first ?: 0, saved?.second ?: 0)
-        }
+    // Keep the folder's latest position, so the next visit can start there.
+    LaunchedEffect(path) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> FolderScroll.put(path, index, offset) }
     }

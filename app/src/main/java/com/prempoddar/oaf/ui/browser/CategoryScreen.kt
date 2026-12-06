@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.ui.browser
 
+import com.prempoddar.oaf.data.gridAt
+import com.prempoddar.oaf.data.gridFor
 import com.prempoddar.oaf.data.sortFor
 import com.prempoddar.oaf.data.sortedAt
 import com.prempoddar.oaf.ui.design.tap
@@ -123,13 +125,13 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
     var renaming by remember { mutableStateOf<File?>(null) }
     var batch by remember { mutableStateOf<List<File>?>(null) }
     var details by remember { mutableStateOf<File?>(null) }
-    var grid by rememberSaveable { mutableStateOf(category.grid) }
     var reload by remember { mutableIntStateOf(0) }
     // New downloads are indexed while this screen is in the background; re-read them on return.
     LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
     BackHandler(selected.isNotEmpty() || query != null) { if (selected.isNotEmpty()) selected.clear() else query = null }
 
     val place = "category:${category.name}"
+    val grid = settings.gridFor(place, category.grid)
     val all by produceState<List<Entry>?>(null, changes, settings.showHidden, reload) {
         value = withContext(Dispatchers.IO) {
             queryCategory(context, category).filter { settings.showHidden || !it.file.path.contains("/.") }
@@ -188,7 +190,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
         onSort = { s, d -> scope.launch { AppGraph.prefs.update { it.sortedAt(place, s, d) } } },
         onFoldersFirst = { v -> scope.launch { AppGraph.prefs.update { it.copy(foldersFirst = v) } } },
         onHidden = { v -> scope.launch { AppGraph.prefs.update { it.copy(showHidden = v) } } },
-        onGrid = { grid = it },
+        onGrid = { v -> scope.launch { AppGraph.prefs.update { it.gridAt(place, v) } } },
         onDismiss = { sheet = false },
     )
     renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; selected.clear(); AppGraph.clipboard.run("Renaming", toast(context)) { FileOps.rename(f, name) } } }

@@ -179,8 +179,8 @@ fun OafSettings.sortFor(place: String): Pair<SortBy, Boolean> = sorts[place] ?: 
 /** These settings with [place] sorted by [by], [descending] or not. */
 fun OafSettings.sortedAt(place: String, by: SortBy, descending: Boolean) = copy(sorts = sorts + (place to (by to descending)))
 
-/** The layout for the folder at [path]: its own if one was picked there, else the app-wide one. */
-fun OafSettings.gridFor(path: String): Boolean = grids[path] ?: grid
+/** The layout for the folder at [path]: its own if one was picked there, else [fallback]. */
+fun OafSettings.gridFor(path: String, fallback: Boolean = grid): Boolean = grids[path] ?: fallback
 
 /** These settings with the folder at [path] shown as a grid or a list. */
 fun OafSettings.gridAt(path: String, value: Boolean) = copy(grids = grids + (path to value))

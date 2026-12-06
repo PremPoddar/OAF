@@ -32,6 +32,14 @@ class NamesAndSortsTest {
         assertThat(s.gridFor("/storage/Downloads")).isFalse()
     }
 
+    @Test fun eachSymbolicFolderKeepsItsOwnLayout() {
+        val s = OafSettings().gridAt("category:IMAGES", false)
+        assertThat(s.gridFor("category:IMAGES", true)).isFalse()
+        // Symbolic folders never changed keep their built-in default.
+        assertThat(s.gridFor("category:VIDEOS", true)).isTrue()
+        assertThat(s.gridFor("category:AUDIO", false)).isFalse()
+    }
+
     @Test fun eachFileKeepsItsOwnPageTheme() {
         val s = OafSettings().viewerModeAt("file:///trip.pdf", Appearance.Mode.LIGHT)
         assertThat(s.viewerModeFor("file:///trip.pdf")).isEqualTo(Appearance.Mode.LIGHT)

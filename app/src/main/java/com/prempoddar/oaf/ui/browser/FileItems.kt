@@ -175,7 +175,7 @@ private fun loadThumb(context: Context, file: File, kind: FileKind, px: Int): Bi
 
 /** The coloured tile beside a name: a folder, a preview, a lock, or the file type. */
 @Composable
-fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: android.net.Uri? = null) {
+fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: android.net.Uri? = null, filled: Boolean = false) {
     val paper = LocalPaper.current
     val color = if (kind == null) MaterialTheme.colorScheme.primary else familyColor(kind, paper.dark)
     val thumb = if (file != null) rememberThumbnail(file, kind, media = media) else null
@@ -192,7 +192,7 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
         when {
             thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
             thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.4f))
-            kind == null -> FolderGlyph(color, paper.dark, Modifier.fillMaxSize())
+            kind == null -> FolderGlyph(color, paper.dark, filled, Modifier.fillMaxSize())
             else -> Text(extLabel(kind), style = MaterialTheme.typography.labelSmall, color = color)
         }
     }
@@ -200,7 +200,7 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
 
 /** A macOS-style folder: a tab behind a glossy pocket in the theme colour. */
 @Composable
-private fun FolderGlyph(color: Color, dark: Boolean, modifier: Modifier = Modifier) {
+private fun FolderGlyph(color: Color, dark: Boolean, filled: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -239,6 +239,25 @@ private fun FolderGlyph(color: Color, dark: Boolean, modifier: Modifier = Modifi
                 endY = bottom,
             ),
         )
+
+        // Papers peeking out of a folder that has something in it.
+        if (filled) {
+            val paper = lerp(color, Color.White, if (dark) 0.70f else 0.88f)
+            val rule = lerp(color, Color.Black, if (dark) 0.30f else 0.22f).copy(alpha = 0.30f)
+            val sheetW = (right - left) * 0.34f
+            val sheetH = (pocketTop - top) * 0.78f
+            val corner = CornerRadius(radius * 0.55f, radius * 0.55f)
+            fun sheet(x: Float, y: Float) {
+                drawRoundRect(paper, Offset(x, y), UiSize(sheetW, sheetH), corner)
+                val lineStart = x + sheetW * 0.16f
+                val lineEnd = x + sheetW * 0.84f
+                val stroke = (h * 0.014f).coerceAtLeast(1f)
+                drawLine(rule, Offset(lineStart, y + sheetH * 0.32f), Offset(lineEnd, y + sheetH * 0.32f), stroke, StrokeCap.Round)
+                drawLine(rule, Offset(lineStart, y + sheetH * 0.56f), Offset(lineEnd, y + sheetH * 0.56f), stroke, StrokeCap.Round)
+            }
+            sheet(left + (right - left) * 0.16f, top + (bottom - top) * 0.17f)
+            sheet(left + (right - left) * 0.50f, top + (bottom - top) * 0.23f)
+        }
 
         drawRoundRect(
             brush = Brush.verticalGradient(
@@ -329,7 +348,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            KindMark(e.kind, e.file, media = e.media)
+            KindMark(e.kind, e.file, media = e.media, filled = e.children > 0)
             if (selected) Icon(
                 Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.BottomEnd).size(18.dp).clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.surface),
@@ -372,7 +391,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
                 }
                 thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
                 thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.34f))
-                e.kind == null -> FolderGlyph(color, paper.dark, Modifier.fillMaxSize())
+                e.kind == null -> FolderGlyph(color, paper.dark, e.children > 0, Modifier.fillMaxSize())
                 else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, softWrap = false)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))

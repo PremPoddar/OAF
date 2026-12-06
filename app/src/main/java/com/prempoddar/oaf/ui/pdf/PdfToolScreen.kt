@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -18,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -45,11 +50,12 @@ import com.prempoddar.oaf.ui.browser.humanSize
 import com.prempoddar.oaf.ui.browser.openWith
 import com.prempoddar.oaf.ui.browser.shareAll
 import com.prempoddar.oaf.ui.design.BigButton
-import com.prempoddar.oaf.ui.design.ChoiceChips
 import com.prempoddar.oaf.ui.design.ExpressiveScaffold
+import com.prempoddar.oaf.ui.design.Haptics
 import com.prempoddar.oaf.ui.design.PillTextField
 import com.prempoddar.oaf.ui.design.SettingsGroup
 import com.prempoddar.oaf.ui.design.SettingsRow
+import com.prempoddar.oaf.ui.design.sliding
 import com.prempoddar.oaf.ui.design.tap
 import com.prempoddar.oaf.ui.edit.announce
 import io.github.artcraftandroid.pdfcraft.PdfCompression
@@ -252,35 +258,16 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                     }
                 }
             }
-            item {
-                Text(
-                    "Results are saved in ${PdfToolRunner.outputDir(context).absolutePath}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             if (tool == PdfTool.Compress) item {
-                SettingsGroup("Compression level") {
-                    ChoiceChips(
-                        listOf(
-                            0 to "High compression", 1 to "Medium compression", 2 to "Low compression", 3 to "Chosen size",
-                        ), level,
-                        { level = it; custom = it == 3 },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                    if (custom && files.isNotEmpty() && current != Long.MAX_VALUE) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(
-                                "Target size: ${humanSize(target ?: current)}",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Slider(value = fraction, onValueChange = { fraction = it })
-                            Text(
-                                "From ${humanSize(PdfCompression.MIN_TARGET_BYTES)} to ${humanSize(current - 1)}",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                SettingsGroup("Compression") {
+                    CompressionLevel(0, "High", "Smallest file, softer images", level) { level = it; custom = false }
+                    CompressionLevel(1, "Medium", "Balanced size and quality", level) { level = it; custom = false }
+                    CompressionLevel(2, "Low", "Keeps the most detail", level) { level = it; custom = false }
+                    CompressionLevel(3, "Chosen size", "Pick an exact target", level) { level = it; custom = it == 3 }
                 }
+            }
+            if (tool == PdfTool.Compress && custom && files.isNotEmpty() && current != Long.MAX_VALUE) item {
+                TargetSizeCard(target ?: current, current, fraction) { fraction = it }
             }
             if (tool == PdfTool.Protect) item {
                 SettingsGroup("Password") {
@@ -318,6 +305,13 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
             }
             if (problem != null) item {
                 Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
+            item {
+                Text(
+                    "Saved to ${PdfToolRunner.outputDir(context).absolutePath}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                )
             }
         }
     }
@@ -391,6 +385,36 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 confirmButton = { TextButton(onClick = tap { result = null }) { Text("OK") } },
             )
             is PdfToolResult.PasswordNeeded -> {}
+        }
+    }
+}
+
+@Composable
+private fun CompressionLevel(value: Int, title: String, summary: String, selected: Int, onSelect: (Int) -> Unit) {
+    SettingsRow(
+        title, summary,
+        onClick = { if (value != selected) { Haptics.select(); onSelect(value) } },
+        trailing = { RadioButton(selected = value == selected, onClick = null) },
+    )
+}
+
+/** The chosen target on a log slider, between the smallest the tool can make and the original. */
+@Composable
+private fun TargetSizeCard(target: Long, original: Long, fraction: Float, onFraction: (Float) -> Unit) {
+    val s = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = s.surfaceContainer) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Target size", style = MaterialTheme.typography.titleSmall, color = s.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
+            Spacer(Modifier.height(8.dp))
+            Slider(value = fraction, onValueChange = sliding { onFraction(it) })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Smallest", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
         }
     }
 }

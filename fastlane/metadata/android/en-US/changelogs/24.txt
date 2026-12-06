@@ -1,0 +1,3 @@
+• Folders with items show papers peeking out; empty folders stay plain.
+• Deleting now offers Move to bin or Delete forever in a clearer prompt.
+• The PDF Compress screen has clearer levels and a target-size slider.

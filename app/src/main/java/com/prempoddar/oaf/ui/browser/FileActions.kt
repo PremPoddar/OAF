@@ -14,15 +14,22 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -31,12 +38,14 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
@@ -57,6 +67,7 @@ import com.prempoddar.oaf.archive.Compressor
 import com.prempoddar.oaf.files.ClipMode
 import com.prempoddar.oaf.files.FileOps
 import com.prempoddar.oaf.format.FileKind
+import com.prempoddar.oaf.ui.design.Haptics
 import java.io.File
 
 fun fileUri(context: Context, file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
@@ -116,16 +127,47 @@ fun extract(context: Context, archive: File, password: String? = null, onLocked:
     }
 }
 
-/** Asks before sending items to the bin, unless the user turned that off. */
+/** Asks what to do with the selected items: bin, forever, or nothing. */
 @Composable
-fun DeleteDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Move ${if (count == 1) "this item" else "$count items"} to the bin?") },
-        text = { Text("You can put things back from the bin for 30 days.") },
-        confirmButton = { TextButton(onClick = tap(onConfirm)) { Text("Move to bin") } },
-        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
-    )
+fun DeleteDialog(count: Int, onDismiss: () -> Unit, onMoveToBin: () -> Unit, onDeleteForever: () -> Unit) {
+    val s = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(28.dp), color = s.surfaceContainerHigh, tonalElevation = 6.dp) {
+            Column(Modifier.padding(24.dp)) {
+                Box(
+                    Modifier.size(52.dp).background(s.errorContainer, RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, null, tint = s.onErrorContainer, modifier = Modifier.size(28.dp))
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    if (count == 1) "Delete this item?" else "Delete $count items?",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Move to bin keeps them for 30 days. Delete forever can't be undone.",
+                    style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(22.dp))
+                Button(onClick = tap(onMoveToBin), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Text("Move to bin")
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { Haptics.reject(); onDeleteForever() },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = s.error),
+                    border = BorderStroke(1.dp, s.error.copy(alpha = 0.45f)),
+                ) { Text("Delete forever") }
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = tap(onDismiss), modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel", color = s.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 /** What can be done with the selected items. [onMore] items appear in the overflow menu. */
@@ -164,17 +206,25 @@ fun SelectionBar(
         }
         return
     }
-    fun delete() {
+    fun moveToBin() {
         val items = selected.toList()
         onDone()
         AppGraph.clipboard.run("Moving to the bin", toast(context)) { items.forEach { AppGraph.bin.delete(it) } }
+    }
+    fun deleteForever() {
+        val items = selected.toList()
+        onDone()
+        AppGraph.clipboard.run("Deleting", toast(context)) {
+            val failed = items.firstOrNull { !it.deleteRecursively() }
+            if (failed != null) error("Couldn't delete ${failed.name}")
+        }
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
             Action(Icons.Rounded.ContentCopy, "Copy") { AppGraph.clipboard.copy(selected.toList()); onDone() }
             Action(Icons.Rounded.ContentCut, "Cut") { AppGraph.clipboard.cut(selected.toList()); onDone() }
             Action(Icons.Rounded.Share, "Share") { shareAll(context, selected.toList()) }
-            Action(Icons.Rounded.Delete, "Delete") { if (settings?.confirmDelete != false) confirm = true else delete() }
+            Action(Icons.Rounded.Delete, "Delete") { if (settings?.confirmDelete != false) confirm = true else moveToBin() }
             androidx.compose.foundation.layout.Box {
                 Action(Icons.Rounded.MoreVert, "More") { menu = true }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -196,7 +246,12 @@ fun SelectionBar(
             }
         }
     }
-    if (confirm) DeleteDialog(selected.size, onDismiss = { confirm = false }, onConfirm = { confirm = false; delete() })
+    if (confirm) DeleteDialog(
+        selected.size,
+        onDismiss = { confirm = false },
+        onMoveToBin = { confirm = false; moveToBin() },
+        onDeleteForever = { confirm = false; deleteForever() },
+    )
     compressing?.let { items ->
         CompressDialog(items, onDismiss = { compressing = null }) { options -> compressing = null; compress(context, items, options); onDone() }
     }

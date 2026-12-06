@@ -184,7 +184,10 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                             Modifier.fillMaxWidth().clickable { if (e.isDirectory) folder = e.path.trimEnd('/') + "/" else open(s, e) }.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            KindMark(if (e.isDirectory) null else kindOf(e.name))
+                            KindMark(
+                                if (e.isDirectory) null else kindOf(e.name),
+                                filled = e.isDirectory && s.entries.any { it.parent == e.path.trimEnd('/') },
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val bits = listOfNotNull(

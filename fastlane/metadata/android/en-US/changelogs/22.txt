@@ -1,0 +1,1 @@
+• Files without a preview now sit on a soft tinted tile, so type labels and locks stay visible in light and dark.

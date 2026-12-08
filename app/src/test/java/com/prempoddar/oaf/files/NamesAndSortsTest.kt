@@ -28,8 +28,8 @@ class NamesAndSortsTest {
     @Test fun eachFolderKeepsItsOwnLayout() {
         val s = OafSettings().gridAt("/storage/Documents", true)
         assertThat(s.gridFor("/storage/Documents")).isTrue()
-        // A folder never changed follows the app-wide layout.
-        assertThat(s.gridFor("/storage/Downloads")).isFalse()
+        // A folder never changed follows the app-wide layout, which starts as a grid.
+        assertThat(s.gridFor("/storage/Downloads")).isTrue()
     }
 
     @Test fun eachSymbolicFolderKeepsItsOwnLayout() {

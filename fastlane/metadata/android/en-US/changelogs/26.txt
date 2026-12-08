@@ -1,0 +1,3 @@
+• Medium and Low compression keep more image detail.
+• The Chosen size slider stops at the smallest size a PDF can actually make.
+• Fresh installs start in grid view and scroll long file names.

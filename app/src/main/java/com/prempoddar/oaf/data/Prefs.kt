@@ -44,7 +44,7 @@ data class OafSettings(
     /** Light or dark pages in the viewers, whatever the rest of the app uses; SYSTEM follows the app. */
     val viewerMode: Appearance.Mode = Appearance.Mode.SYSTEM,
     val showHidden: Boolean = false,
-    val grid: Boolean = false,
+    val grid: Boolean = true,
     val foldersFirst: Boolean = true,
     /** Ask before moving to the bin. */
     val confirmDelete: Boolean = true,

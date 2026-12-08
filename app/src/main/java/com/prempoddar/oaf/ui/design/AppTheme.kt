@@ -49,7 +49,7 @@ data class Appearance(
     val textSize: TextSize = TextSize.DEFAULT,
     val haptics: Boolean = true,
     /** Slide file names that don't fit instead of shortening them. */
-    val scrollNames: Boolean = false,
+    val scrollNames: Boolean = true,
 ) {
     enum class Mode { SYSTEM, LIGHT, DARK }
     enum class Font(val label: String) { APP("App's own"), SYSTEM("System"), GROTESK("Grotesk"), ROUNDED("Rounded"), GEOMETRIC("Geometric"), SERIF("Serif") }

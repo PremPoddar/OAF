@@ -17,4 +17,8 @@ class AppearanceTest {
         assertThat(Appearance().withExtras(null)).isEqualTo(Appearance())
         assertThat(Appearance().withExtras("font=COMIC;haptics=0;junk")).isEqualTo(Appearance(haptics = false))
     }
+
+    @Test fun freshLookScrollsLongNames() {
+        assertThat(Appearance().scrollNames).isTrue()
+    }
 }

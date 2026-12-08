@@ -10,14 +10,14 @@ object PdfCompression {
     /** The three presets Compress offers (0 high, 1 medium, 2 low compression). */
     fun preset(level: Int): Settings = when (level) {
         0 -> Settings(72, 108, 40)
-        2 -> Settings(300, 450, 80)
-        else -> Settings(150, 225, 60)
+        2 -> Settings(450, 675, 90)
+        else -> Settings(200, 250, 70)
     }
 
     /** The settings tried for a chosen size, from the best looking to the smallest. */
     fun attempts(): List<Settings> = listOf(
-        Settings(300, 450, 80),
-        Settings(150, 225, 60),
+        Settings(450, 675, 90),
+        Settings(200, 250, 70),
         Settings(72, 108, 40),
         Settings(72, 108, 30),
         Settings(50, 75, 20),

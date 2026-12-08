@@ -119,13 +119,17 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     }
 
     val current = files.firstOrNull()?.size?.takeIf { it > 0 } ?: Long.MAX_VALUE
+    // The slider stops at the smallest size the presets actually make, not at the engine's
+    // theoretical 10 KB floor, so every target it offers can be reached.
+    val floor = maxOf(PdfCompression.MIN_TARGET_BYTES, sizes.values.minOrNull() ?: PdfCompression.MIN_TARGET_BYTES)
+    val canTarget = current != Long.MAX_VALUE && floor < current
     // The slider is logarithmic: the same drag covers a few KB and a few hundred MB usefully.
-    val smallest = PdfCompression.MIN_TARGET_BYTES.toDouble()
-    val largest = current.coerceAtLeast(PdfCompression.MIN_TARGET_BYTES + 1).toDouble()
+    val smallest = floor.toDouble()
+    val largest = current.coerceAtLeast(floor + 1).toDouble()
     fun sizeAt(f: Float): Long =
         (smallest * (largest / smallest).pow(f.toDouble())).roundToLong()
-            .coerceIn(PdfCompression.MIN_TARGET_BYTES, largest.toLong() - 1)
-    val target = if (custom && files.isNotEmpty() && current != Long.MAX_VALUE) sizeAt(fraction) else null
+            .coerceIn(floor, largest.toLong() - 1)
+    val target = if (custom && canTarget) sizeAt(fraction) else null
 
     // The engine has no estimate, so try each preset for real and show the sizes as they arrive.
     LaunchedEffect(tool, files.firstOrNull()?.uri) {
@@ -206,12 +210,16 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
 
     val sizeOk = !custom || target == null || PdfCompression.validTarget(target, current)
     val problem = when {
+        custom && files.isNotEmpty() && current != Long.MAX_VALUE && !canTarget ->
+            "This PDF is already as small as it gets."
         custom && target != null && !sizeOk ->
-            "Choose a size between ${humanSize(PdfCompression.MIN_TARGET_BYTES)} and ${humanSize(current - 1)}."
+            "Choose a size between ${humanSize(floor)} and ${humanSize(current - 1)}."
         else -> PdfToolRunner.validate(tool, options(), current)
     }
     val enough = if (tool == PdfTool.Combine) files.size >= 2 else files.isNotEmpty()
-    val ready = enough && sizeOk && problem == null && (tool != PdfTool.Protect || newPassword == confirmPassword)
+    val ready = enough && sizeOk && problem == null &&
+        (!custom || (target != null && (sizes.isNotEmpty() || !measuring))) &&
+        (tool != PdfTool.Protect || newPassword == confirmPassword)
 
     if (picking) {
         OafPicker(
@@ -298,7 +306,15 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 }
             }
             if (tool == PdfTool.Compress && custom) item {
-                TargetSizeCard(target, current.takeIf { it != Long.MAX_VALUE }, fraction) { fraction = it }
+                TargetSizeCard(
+                    target = target,
+                    original = current.takeIf { it != Long.MAX_VALUE },
+                    fraction = fraction,
+                    onFraction = { fraction = it },
+                    floor = floor,
+                    measuring = measuring && sizes.isEmpty(),
+                    possible = canTarget,
+                )
             }
             if (tool == PdfTool.Protect) item {
                 SettingsGroup("Password") {
@@ -448,26 +464,47 @@ private fun CompressionLevel(
 
 /** The chosen target on a log slider, between the smallest the tool can make and the original. */
 @Composable
-private fun TargetSizeCard(target: Long?, original: Long?, fraction: Float, onFraction: (Float) -> Unit) {
+private fun TargetSizeCard(
+    target: Long?,
+    original: Long?,
+    fraction: Float,
+    onFraction: (Float) -> Unit,
+    floor: Long,
+    measuring: Boolean,
+    possible: Boolean,
+) {
     val s = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = s.surfaceContainer) {
         Column(Modifier.padding(20.dp)) {
             Text("Target size", style = MaterialTheme.typography.titleSmall, color = s.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
-            if (target == null || original == null) {
-                Text("Pick a PDF first", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                Text("Then slide to the size you want.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
-            } else {
-                Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
-                Spacer(Modifier.height(8.dp))
-                Slider(value = fraction, onValueChange = sliding { onFraction(it) })
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Smallest", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
-                    Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+            when {
+                original == null -> {
+                    Text("Pick a PDF first", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Then slide to the size you want.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                measuring -> {
+                    Text("Measuring...", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Finding the smallest size this PDF can make.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                }
+                !possible || target == null -> {
+                    Text("No smaller size", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text("This PDF is already as small as it gets.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                }
+                else -> {
+                    Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
+                    Spacer(Modifier.height(8.dp))
+                    Slider(value = fraction, onValueChange = sliding { onFraction(it) })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Smallest ${humanSize(floor)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                        Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                }
             }
         }
     }

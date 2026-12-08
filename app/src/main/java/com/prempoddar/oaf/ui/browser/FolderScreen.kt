@@ -50,6 +50,10 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -146,6 +150,17 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     var lit by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    fun tell(message: String, undo: (() -> Unit)? = null) {
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                message,
+                actionLabel = if (undo != null) "Undo" else null,
+                duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     val changes by AppGraph.clipboard.changes.collectAsStateWithLifecycle()
     var path by rememberSaveable { mutableStateOf(start.path) }
@@ -343,7 +358,8 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                 }
             }
             if (query != null && !selecting) {
-                PillTextField(query!!, { query = it }, "Search in ${dir.name.ifEmpty { "storage" }}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
+                val searchIn = if (root != null && root.dir.path == dir.path) root.label else dir.name.ifEmpty { "storage" }
+                PillTextField(query!!, { query = it }, "Search in $searchIn", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
                 com.prempoddar.oaf.ui.design.ChoiceChips(listOf(false to "Names", true to "Inside files"), inside, { inside = it }, Modifier.padding(horizontal = 16.dp))
                 if (!query.isNullOrBlank() && (searchingFor != null || query != debounced)) {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -385,8 +401,15 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             if (selecting) SelectionBar(
                 selected.toList(), onDone = { selected.clear() },
                 onRename = { renaming = it }, onBatchRename = { batch = it }, onDetails = { details = it },
+                onMessage = ::tell,
             )
         }
+
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
+        )
 
         if (!selecting) Column(Modifier.align(Alignment.BottomEnd), horizontalAlignment = Alignment.End) {
             val clip by AppGraph.clipboard.clip.collectAsStateWithLifecycle()

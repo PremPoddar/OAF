@@ -128,7 +128,7 @@ fun BatchRenameDialog(files: List<File>, onDismiss: () -> Unit, onRename: (patte
     val clash = preview.toSet().size != preview.size
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename ${files.size} items") },
+        title = { Text("Rename ${files.size} item${if (files.size == 1) "" else "s"}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NameField(pattern, { pattern = it }, "Pattern", onDone = {}, error = if (clash) "Add # so every name is different" else null)
@@ -215,7 +215,7 @@ fun DetailsSheet(file: File, onDismiss: () -> Unit) {
                 "Where" to (file.parent ?: "/"),
                 "Type" to if (dir) "Folder" else (android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: kindOf(file).name.lowercase()),
                 "Size" to "${humanSize(FileOps.size(file))}${if (!dir) " (" + "%,d".format(file.length()) + " bytes)" else ""}",
-                if (dir) "Contains" to "$files files" else null,
+                if (dir) "Contains" to "$files file${if (files == 1) "" else "s"}" else null,
                 "Modified" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(file.lastModified())),
                 "Hidden" to if (file.name.startsWith(".")) "Yes" else "No",
                 "Permissions" to listOf(if (file.canRead()) "read" else null, if (file.canWrite()) "write" else null).filterNotNull().joinToString(", ").ifEmpty { "none" },

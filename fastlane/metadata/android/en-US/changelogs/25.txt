@@ -1,0 +1,4 @@
+• Delete shows what it will remove; moving to the bin can be undone, and Delete forever asks twice.
+• PDF Compress shows the measured output size for each level before you run it.
+• Inside-files search reads documents in parallel, so results arrive sooner.
+• Smaller fixes: Search in Phone, friendly save paths, plural counts and the delete setting's description.

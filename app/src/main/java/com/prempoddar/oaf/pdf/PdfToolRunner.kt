@@ -10,9 +10,12 @@ import io.github.artcraftandroid.pdfcraft.PdfCompression
 import io.github.artcraftandroid.pdfcraft.core.DocumentInfo
 import io.github.artcraftandroid.pdfcraft.core.MobileException
 import io.github.artcraftandroid.pdfcraft.core.MobileSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.coroutineContext
 
 /** The PDF tools that work on a file the user picks, without opening a viewer. */
 enum class PdfTool { Compress, Protect, Unprotect, Combine, Split, Watermark, Flatten }
@@ -107,6 +110,43 @@ object PdfToolRunner {
     /** A file that needs a password to go on. */
     private class PasswordAsk(val index: Int, val wrong: Boolean) : RuntimeException()
 
+    /** The size each preset would make, by optimizing the file for real. Empty when it cannot be
+     *  measured, for example when it needs a password. [onSize] is called as each level finishes. */
+    suspend fun measure(context: Context, uri: Uri, onSize: (Int, Long) -> Unit = { _, _ -> }): Map<Int, Long> {
+        val session = MobileSession()
+        val cache = File(context.cacheDir, "pdfmeasure-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val source = copyIn(context, uri, cache)
+            coroutineContext.ensureActive()
+            val info = session.open(source.absolutePath, null)
+            val doc = info.id
+            try {
+                val sizes = linkedMapOf<Int, Long>()
+                for (level in 0..2) {
+                    coroutineContext.ensureActive()
+                    val tmp = File(cache, "m$level-${System.nanoTime()}.pdf")
+                    optimize(session, doc.toLong(), tmp, PdfCompression.preset(level))
+                    if (tmp.exists()) {
+                        val size = tmp.length()
+                        sizes[level] = size
+                        onSize(level, size)
+                    }
+                    tmp.delete()
+                }
+                return sizes
+            } finally {
+                runCatching { session.close(doc, true) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return emptyMap()
+        } finally {
+            runCatching { session.close() }
+            cache.deleteRecursively()
+        }
+    }
+
     /** A copy of the picked file in the cache, under its own name. */
     private fun copyIn(context: Context, uri: Uri, dir: File): File {
         val name = DocSource.fromUri(context, uri).name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "file.pdf" }
@@ -128,6 +168,18 @@ object PdfToolRunner {
     private fun tool(session: MobileSession, name: String, args: Map<String, Any?>): JSONObject =
         JSONObject(session.execute(name, toJson(args).toString()))
 
+    /** Writes an optimized copy of [doc] to [out] with [settings]. */
+    private fun optimize(session: MobileSession, doc: Long, out: File, settings: PdfCompression.Settings) {
+        val images = mapOf(
+            "downsample" to true, "ppi" to settings.ppi, "above_ppi" to settings.abovePpi,
+            "compression" to "jpeg", "quality" to settings.quality,
+        )
+        tool(session, "doc_optimize", mapOf(
+            "doc" to doc, "path" to out.absolutePath, "color" to images, "gray" to images,
+            "discard_thumbnails" to true, "remove_unreferenced_dests" to true,
+        ))
+    }
+
     private fun compress(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
@@ -138,14 +190,7 @@ object PdfToolRunner {
             var smallest = Long.MAX_VALUE
             for (s in settings) {
                 val tmp = File(context.cacheDir, "compress-${System.nanoTime()}.pdf")
-                val images = mapOf(
-                    "downsample" to true, "ppi" to s.ppi, "above_ppi" to s.abovePpi,
-                    "compression" to "jpeg", "quality" to s.quality,
-                )
-                tool(session, "doc_optimize", mapOf(
-                    "doc" to doc.toLong(), "path" to tmp.absolutePath, "color" to images, "gray" to images,
-                    "discard_thumbnails" to true, "remove_unreferenced_dests" to true,
-                ))
+                optimize(session, doc.toLong(), tmp, s)
                 if (!tmp.exists()) {
                     tmp.delete()
                     continue

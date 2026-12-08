@@ -61,16 +61,19 @@ class Clipboard {
         }
     }
 
-    /** Runs [block] off the main thread with the shared progress bar. */
-    fun run(label: String, onError: (String) -> Unit, block: suspend () -> Unit) {
+    /** Runs [block] off the main thread with the shared progress bar. [onDone] runs on the main
+     *  thread after a successful job, once the bar is clear, so it can start another job. */
+    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, block: suspend () -> Unit) {
         if (running?.isActive == true) {
             onError("Wait for “${_job.value?.label}” to finish")
             return
         }
         _job.value = Job(label)
         running = scope.launch {
+            var ok = false
             try {
                 block()
+                ok = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -79,6 +82,7 @@ class Clipboard {
             } finally {
                 _job.value = null
                 _changes.value++
+                if (ok) launch(Dispatchers.Main) { onDone() }
             }
         }
     }

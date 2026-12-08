@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +38,10 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -117,6 +122,17 @@ fun queryCategory(context: Context, category: Category): List<Entry> {
 fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    fun tell(message: String, undo: (() -> Unit)? = null) {
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                message,
+                actionLabel = if (undo != null) "Undo" else null,
+                duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     val changes by AppGraph.clipboard.changes.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf<String?>(null) }
@@ -156,7 +172,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                     IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                     Column(Modifier.weight(1f)) {
                         Text(category.label, style = MaterialTheme.typography.titleLarge)
-                        list?.let { l -> Text("${l.size} files · ${humanSize(l.sumOf { it.size })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        list?.let { l -> Text("${l.size} file${if (l.size == 1) "" else "s"} · ${humanSize(l.sumOf { it.size })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     IconButton(onClick = tap { reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") }
                     IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, "Search") }
@@ -180,8 +196,13 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                     }
                 }
             }
-            if (selecting) SelectionBar(selected.toList(), onDone = { selected.clear() }, onRename = { renaming = it }, onBatchRename = { batch = it }, onDetails = { details = it })
+            if (selecting) SelectionBar(selected.toList(), onDone = { selected.clear() }, onRename = { renaming = it }, onBatchRename = { batch = it }, onDetails = { details = it }, onMessage = ::tell)
         }
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
+        )
         if (!selecting) Box(Modifier.align(Alignment.BottomCenter)) { ClipAndJobBar(pasteInto = null) }
     }
 

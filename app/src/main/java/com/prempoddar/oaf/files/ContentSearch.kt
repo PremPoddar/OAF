@@ -2,8 +2,18 @@ package com.prempoddar.oaf.files
 
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.ui.browser.kindOf
+import io.github.artcraftandroid.pdfcraft.core.MobileSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
 
@@ -17,6 +27,8 @@ object ContentSearch {
     private const val MAX_BYTES = 25L * 1024 * 1024
     private const val MAX_TEXT = 2_000_000
     private const val PDF_PAGES = 40
+    /** Reading a file is mostly waiting on the disk or the PDF engine, so a few workers help. */
+    private const val WORKERS = 3
 
     /** Text already read, so typing one more letter doesn't read every file again. */
     private val cache = object : android.util.LruCache<String, String>(8 * 1024 * 1024) {
@@ -29,26 +41,86 @@ object ContentSearch {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         val hits = ArrayList<Hit>()
-        var looked = 0
-        // One engine for every PDF, rather than starting one per file.
-        val pdf = runCatching { io.github.artcraftandroid.pdfcraft.core.MobileSession() }.getOrNull()
-        try {
-            for (f in dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
-                coroutineContext.ensureActive()
-                if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
-                val text = textCached(f, pdf) ?: continue
-                if (++looked > maxFiles) break
-                snippet(text, q)?.let { hit -> hits += Hit(f, hit); onHit?.invoke(Hit(f, hit)) }
-                if (hits.size >= limit) break
+        val lock = Mutex()
+        val looked = AtomicInteger(0)
+        val stop = AtomicBoolean(false)
+        val files = Channel<File>(64)
+        var producer: Job? = null
+
+        fun stopAll() {
+            if (stop.compareAndSet(false, true)) {
+                // Cancelling the producer runs its finally, which closes the channel and wakes
+                // any worker still waiting for a file.
+                producer?.cancel()
             }
-        } finally {
-            pdf?.let { runCatching { it.close() } }
         }
-        return hits
+
+        coroutineScope<Unit> {
+            val workers: List<Job> = List(WORKERS) {
+                launch(Dispatchers.IO) {
+                    val pdf = LazyPdf()
+                    try {
+                        for (f in files) {
+                            coroutineContext.ensureActive()
+                            if (stop.get()) break
+                            val text = textCached(f, pdf) ?: continue
+                            if (looked.incrementAndGet() > maxFiles) { stopAll(); break }
+                            val snippet = snippet(text, q) ?: continue
+                            var full = false
+                            lock.withLock {
+                                if (hits.size < limit) {
+                                    val hit = Hit(f, snippet)
+                                    hits += hit
+                                    onHit?.invoke(hit)
+                                    full = hits.size >= limit
+                                }
+                            }
+                            if (full) { stopAll(); break }
+                        }
+                    } finally {
+                        pdf.close()
+                    }
+                }
+            }
+            producer = launch(Dispatchers.IO) {
+                try {
+                    for (f in dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
+                        coroutineContext.ensureActive()
+                        if (stop.get()) break
+                        if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
+                        files.send(f)
+                    }
+                } finally {
+                    files.close()
+                }
+            }
+            producer?.join()
+            workers.forEach { it.join() }
+        }
+        return hits.sortedWith(compareBy({ it.file.path.count { c -> c == File.separatorChar } }, { it.file.path }))
+    }
+
+    /** One engine per worker, started only when that worker meets a PDF. */
+    private class LazyPdf {
+        private var session: MobileSession? = null
+        private var tried = false
+
+        fun get(): MobileSession? {
+            if (!tried) {
+                tried = true
+                session = runCatching { MobileSession() }.getOrNull()
+            }
+            return session
+        }
+
+        fun close() {
+            session?.let { runCatching { it.close() } }
+            session = null
+        }
     }
 
     /** [f]'s words, from the cache when it hasn't changed since they were read. */
-    private fun textCached(f: File, pdf: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String? {
+    private fun textCached(f: File, pdf: LazyPdf): String? {
         val key = "${f.path}:${f.lastModified()}:${f.length()}"
         cache.get(key)?.let { return it }
         val text = runCatching { textOf(f, pdf) }.getOrNull() ?: return null
@@ -59,7 +131,7 @@ object ContentSearch {
     /** The searchable words in [f], or null for files with no text to search. */
     fun textOf(f: File): String? = textOf(f, null)
 
-    private fun textOf(f: File, pdf: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String? = when (kindOf(f)) {
+    private fun textOf(f: File, pdf: LazyPdf?): String? = when (kindOf(f)) {
         FileKind.TEXT, FileKind.CODE, FileKind.MARKDOWN, FileKind.CSV, FileKind.TSV, FileKind.JSON, FileKind.XML, FileKind.YAML -> readText(f)
         FileKind.HTML, FileKind.SVG -> readText(f)?.let(::stripTags)
         FileKind.DOCX -> zipText(f) { it == "word/document.xml" || it.startsWith("word/header") || it.startsWith("word/footer") }
@@ -67,7 +139,7 @@ object ContentSearch {
         FileKind.PPTX -> zipText(f) { it.startsWith("ppt/slides/slide") || it.startsWith("ppt/notesSlides/") }
         FileKind.ODT, FileKind.ODS, FileKind.ODP -> zipText(f) { it == "content.xml" }
         FileKind.EPUB -> zipText(f) { it.endsWith(".xhtml") || it.endsWith(".html") }
-        FileKind.PDF -> pdfText(f, pdf)
+        FileKind.PDF -> pdfText(f, pdf?.get())
         else -> null
     }
 
@@ -87,8 +159,8 @@ object ContentSearch {
         }
     }
 
-    private fun pdfText(f: File, shared: io.github.artcraftandroid.pdfcraft.core.MobileSession?): String {
-        val engine = shared ?: io.github.artcraftandroid.pdfcraft.core.MobileSession()
+    private fun pdfText(f: File, shared: MobileSession?): String {
+        val engine = shared ?: MobileSession()
         try {
             val doc = runCatching { engine.open(f.absolutePath, null) }.getOrNull() ?: return ""
             return try {

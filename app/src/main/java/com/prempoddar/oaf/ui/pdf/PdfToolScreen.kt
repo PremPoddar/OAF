@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,7 @@ import com.prempoddar.oaf.ui.design.SettingsRow
 import com.prempoddar.oaf.ui.design.sliding
 import com.prempoddar.oaf.ui.design.tap
 import com.prempoddar.oaf.ui.edit.announce
+import com.prempoddar.oaf.ui.edit.shownPath
 import io.github.artcraftandroid.pdfcraft.PdfCompression
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,8 +91,12 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     val files = remember { mutableStateListOf<DocSource>() }
     var level by remember { mutableIntStateOf(1) }
     var custom by remember { mutableStateOf(false) }
-    /** Where the chosen size sits between the smallest target and the file's size, on a log scale. */
-    var fraction by remember { mutableFloatStateOf(0.6f) }
+    /** Where the chosen size sits between the smallest target and the file's size, on a log scale.
+     *  0.9 lands near half the file for the usual PDF, instead of near the minimum. */
+    var fraction by remember { mutableFloatStateOf(0.9f) }
+    /** Measured output sizes for the three presets, and whether the measuring is still going. */
+    var sizes by remember { mutableStateOf<Map<Int, Long>>(emptyMap()) }
+    var measuring by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -120,6 +126,25 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
         (smallest * (largest / smallest).pow(f.toDouble())).roundToLong()
             .coerceIn(PdfCompression.MIN_TARGET_BYTES, largest.toLong() - 1)
     val target = if (custom && files.isNotEmpty() && current != Long.MAX_VALUE) sizeAt(fraction) else null
+
+    // The engine has no estimate, so try each preset for real and show the sizes as they arrive.
+    LaunchedEffect(tool, files.firstOrNull()?.uri) {
+        sizes = emptyMap()
+        val source = files.firstOrNull()
+        if (tool != PdfTool.Compress || source == null) {
+            measuring = false
+            return@LaunchedEffect
+        }
+        measuring = true
+        try {
+            val measured = withContext(Dispatchers.IO) {
+                PdfToolRunner.measure(context, source.uri) { level, size -> sizes = sizes + (level to size) }
+            }
+            sizes = measured
+        } finally {
+            measuring = false
+        }
+    }
 
     fun options() = PdfToolOptions(
         level = level,
@@ -259,15 +284,21 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 }
             }
             if (tool == PdfTool.Compress) item {
+                val sourceSize = current.takeIf { it != Long.MAX_VALUE }
+                val chosenSummary = when {
+                    sourceSize == null -> "Pick a PDF first"
+                    target != null -> "Target ${humanSize(target)}"
+                    else -> "Pick an exact target"
+                }
                 SettingsGroup("Compression") {
-                    CompressionLevel(0, "High", "Smallest file, softer images", level) { level = it; custom = false }
-                    CompressionLevel(1, "Medium", "Balanced size and quality", level) { level = it; custom = false }
-                    CompressionLevel(2, "Low", "Keeps the most detail", level) { level = it; custom = false }
-                    CompressionLevel(3, "Chosen size", "Pick an exact target", level) { level = it; custom = it == 3 }
+                    CompressionLevel(0, "High", "Smallest file, softer images", level, { level = it; custom = false }, sizes[0], measuring, sourceSize)
+                    CompressionLevel(1, "Medium", "Balanced size and quality", level, { level = it; custom = false }, sizes[1], measuring, sourceSize)
+                    CompressionLevel(2, "Low", "Keeps the most detail", level, { level = it; custom = false }, sizes[2], measuring, sourceSize)
+                    CompressionLevel(3, "Chosen size", chosenSummary, level, { level = it; custom = it == 3 })
                 }
             }
-            if (tool == PdfTool.Compress && custom && files.isNotEmpty() && current != Long.MAX_VALUE) item {
-                TargetSizeCard(target ?: current, current, fraction) { fraction = it }
+            if (tool == PdfTool.Compress && custom) item {
+                TargetSizeCard(target, current.takeIf { it != Long.MAX_VALUE }, fraction) { fraction = it }
             }
             if (tool == PdfTool.Protect) item {
                 SettingsGroup("Password") {
@@ -308,7 +339,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
             }
             item {
                 Text(
-                    "Saved to ${PdfToolRunner.outputDir(context).absolutePath}",
+                    "Saved to ${shownPath(PdfToolRunner.outputDir(context))}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
@@ -367,7 +398,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                         if (tool == PdfTool.Compress && current != Long.MAX_VALUE) {
                             Text("Was ${humanSize(current)}", style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("In ${PdfToolRunner.outputDir(context).absolutePath}", style = MaterialTheme.typography.bodySmall)
+                        Text("In ${shownPath(PdfToolRunner.outputDir(context))}", style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
@@ -390,31 +421,54 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CompressionLevel(value: Int, title: String, summary: String, selected: Int, onSelect: (Int) -> Unit) {
+private fun CompressionLevel(
+    value: Int,
+    title: String,
+    summary: String,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    size: Long? = null,
+    measuring: Boolean = false,
+    sourceSize: Long? = null,
+) {
+    val s = MaterialTheme.colorScheme
+    val detail = when {
+        size != null && sourceSize != null && size >= sourceSize -> "$summary · No smaller"
+        size != null -> "$summary · ${humanSize(size)}"
+        measuring && sourceSize != null -> "$summary · Measuring..."
+        else -> summary
+    }
     SettingsRow(
-        title, summary,
+        title, detail,
         onClick = { if (value != selected) { Haptics.select(); onSelect(value) } },
         trailing = { RadioButton(selected = value == selected, onClick = null) },
+        container = if (value == selected) s.primaryContainer.copy(alpha = 0.55f) else null,
     )
 }
 
 /** The chosen target on a log slider, between the smallest the tool can make and the original. */
 @Composable
-private fun TargetSizeCard(target: Long, original: Long, fraction: Float, onFraction: (Float) -> Unit) {
+private fun TargetSizeCard(target: Long?, original: Long?, fraction: Float, onFraction: (Float) -> Unit) {
     val s = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = s.surfaceContainer) {
         Column(Modifier.padding(20.dp)) {
             Text("Target size", style = MaterialTheme.typography.titleSmall, color = s.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
-            Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
-            Spacer(Modifier.height(8.dp))
-            Slider(value = fraction, onValueChange = sliding { onFraction(it) })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Smallest", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
-                Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+            if (target == null || original == null) {
+                Text("Pick a PDF first", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Text("Then slide to the size you want.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+            } else {
+                Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
+                Spacer(Modifier.height(8.dp))
+                Slider(value = fraction, onValueChange = sliding { onFraction(it) })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Smallest", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
             }
-            Spacer(Modifier.height(4.dp))
-            Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
         }
     }
 }

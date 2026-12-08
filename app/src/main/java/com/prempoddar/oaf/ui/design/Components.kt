@@ -211,11 +211,12 @@ fun SettingsRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    container: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val alpha = if (enabled) 1f else 0.45f
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().background(container ?: MaterialTheme.colorScheme.surfaceContainer)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = tap(onClick)) else Modifier)
             .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

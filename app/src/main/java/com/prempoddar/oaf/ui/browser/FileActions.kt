@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.archive.Archives
 import com.prempoddar.oaf.archive.Compressor
+import com.prempoddar.oaf.files.Bin
 import com.prempoddar.oaf.files.ClipMode
 import com.prempoddar.oaf.files.FileOps
 import com.prempoddar.oaf.format.FileKind
@@ -127,10 +128,19 @@ fun extract(context: Context, archive: File, password: String? = null, onLocked:
     }
 }
 
+/** A short list of names for a delete prompt: "a.txt", "a.txt and b.pdf", "a.txt, b.pdf and 2 more". */
+private fun namesSummary(names: List<String>): String = when {
+    names.isEmpty() -> "This item"
+    names.size == 1 -> "“${names[0]}”"
+    names.size == 2 -> "“${names[0]}” and “${names[1]}”"
+    else -> "“${names[0]}”, “${names[1]}” and ${names.size - 2} more"
+}
+
 /** Asks what to do with the selected items: bin, forever, or nothing. */
 @Composable
-fun DeleteDialog(count: Int, onDismiss: () -> Unit, onMoveToBin: () -> Unit, onDeleteForever: () -> Unit) {
+fun DeleteDialog(names: List<String>, onDismiss: () -> Unit, onMoveToBin: () -> Unit, onDeleteForever: () -> Unit) {
     val s = MaterialTheme.colorScheme
+    val count = names.size
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = s.surfaceContainerHigh, tonalElevation = 6.dp) {
             Column(Modifier.padding(24.dp)) {
@@ -146,8 +156,10 @@ fun DeleteDialog(count: Int, onDismiss: () -> Unit, onMoveToBin: () -> Unit, onD
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Spacer(Modifier.height(6.dp))
+                Text(namesSummary(names), style = MaterialTheme.typography.bodyMedium, color = s.onSurface)
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    "Move to bin keeps them for 30 days. Delete forever can't be undone.",
+                    "Move to bin keeps ${if (count == 1) "it" else "them"} for 30 days. Delete forever can't be undone.",
                     style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(22.dp))
@@ -170,6 +182,24 @@ fun DeleteDialog(count: Int, onDismiss: () -> Unit, onMoveToBin: () -> Unit, onD
     }
 }
 
+/** The second ask before something is deleted for good. */
+@Composable
+fun DeleteForeverDialog(names: List<String>, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
+        title = { Text("Delete forever?") },
+        text = { Text("${namesSummary(names)} will be gone for good. This can't be undone.") },
+        confirmButton = {
+            TextButton(
+                onClick = { Haptics.reject(); onConfirm() },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Delete forever") }
+        },
+        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
+    )
+}
+
 /** What can be done with the selected items. [onMore] items appear in the overflow menu. */
 @Composable
 fun SelectionBar(
@@ -178,12 +208,14 @@ fun SelectionBar(
     onRename: (File) -> Unit,
     onBatchRename: (List<File>) -> Unit,
     onDetails: (File) -> Unit,
+    onMessage: ((String, (() -> Unit)?) -> Unit)? = null,
     extra: @Composable (closeMenu: () -> Unit) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(null)
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var confirmForever by remember { mutableStateOf<List<File>?>(null) }
     var compressing by remember { mutableStateOf<List<File>?>(null) }
     var locked by remember { mutableStateOf<Pair<File, Boolean>?>(null) }
     val one = selected.singleOrNull()
@@ -206,15 +238,30 @@ fun SelectionBar(
         }
         return
     }
+    fun say(message: String, undo: (() -> Unit)? = null) {
+        val tell = onMessage
+        if (tell != null) tell(message, undo) else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
     fun moveToBin() {
         val items = selected.toList()
         onDone()
-        AppGraph.clipboard.run("Moving to the bin", toast(context)) { items.forEach { AppGraph.bin.delete(it) } }
+        val moved = mutableListOf<Bin.Item>()
+        AppGraph.clipboard.run("Moving to the bin", toast(context), onDone = {
+            val restored = moved.toList()
+            say(if (restored.size == 1) "Moved to bin" else "${restored.size} items moved to bin") {
+                AppGraph.clipboard.run("Restoring", toast(context)) {
+                    restored.forEach { AppGraph.bin.restore(it) }
+                }
+            }
+        }) {
+            items.forEach { moved += AppGraph.bin.delete(it) }
+        }
     }
-    fun deleteForever() {
-        val items = selected.toList()
+    fun deleteForever(items: List<File>) {
         onDone()
-        AppGraph.clipboard.run("Deleting", toast(context)) {
+        AppGraph.clipboard.run("Deleting", toast(context), onDone = {
+            say(if (items.size == 1) "Deleted permanently" else "${items.size} items deleted permanently")
+        }) {
             val failed = items.firstOrNull { !it.deleteRecursively() }
             if (failed != null) error("Couldn't delete ${failed.name}")
         }
@@ -247,11 +294,18 @@ fun SelectionBar(
         }
     }
     if (confirm) DeleteDialog(
-        selected.size,
+        selected.map { it.name },
         onDismiss = { confirm = false },
         onMoveToBin = { confirm = false; moveToBin() },
-        onDeleteForever = { confirm = false; deleteForever() },
+        onDeleteForever = { confirm = false; confirmForever = selected.toList() },
     )
+    confirmForever?.let { items ->
+        DeleteForeverDialog(
+            names = items.map { it.name },
+            onDismiss = { confirmForever = null },
+            onConfirm = { confirmForever = null; deleteForever(items) },
+        )
+    }
     compressing?.let { items ->
         CompressDialog(items, onDismiss = { compressing = null }) { options -> compressing = null; compress(context, items, options); onDone() }
     }

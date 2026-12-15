@@ -1,83 +1,63 @@
 package com.prempoddar.oaf.ui.edit
 
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.CropFree
-import androidx.compose.material.icons.rounded.Interests
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BrandingWatermark
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Grain
-import androidx.compose.material.icons.rounded.Vignette
-import androidx.compose.material.icons.rounded.Deblur
-import androidx.compose.material.icons.rounded.Compare
-import com.prempoddar.oaf.ui.design.Swatch
-import com.prempoddar.oaf.ui.design.Haptics
-import com.prempoddar.oaf.edit.Smart
-import com.prempoddar.oaf.edit.ImageEffects
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.clickable
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AssistChip
-import android.widget.Toast
-import com.prempoddar.oaf.ui.design.sliding
-import com.prempoddar.oaf.ui.design.tap
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
+import android.text.format.DateFormat
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Deblur
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Vignette
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,36 +66,53 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.edit.EditGeometry
+import com.prempoddar.oaf.edit.ImageEffects
+import com.prempoddar.oaf.edit.ImageMetadata
 import com.prempoddar.oaf.edit.ImageOps
+import com.prempoddar.oaf.edit.LocationInput
 import com.prempoddar.oaf.edit.Rect
+import com.prempoddar.oaf.edit.Smart
+import com.prempoddar.oaf.edit.formatCoordinate
+import com.prempoddar.oaf.edit.formatCoordinateInput
+import com.prempoddar.oaf.edit.parseLocationInput
+import com.prempoddar.oaf.edit.readImageMetadata
+import com.prempoddar.oaf.edit.readPickedMetadata
 import com.prempoddar.oaf.io.DocSource
-import com.prempoddar.oaf.ui.design.ChoiceChips
+import com.prempoddar.oaf.ui.browser.humanSize
+import com.prempoddar.oaf.ui.design.Haptics
 import com.prempoddar.oaf.ui.design.PillTextField
+import com.prempoddar.oaf.ui.design.Swatch
+import com.prempoddar.oaf.ui.design.sliding
+import com.prempoddar.oaf.ui.design.tap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.time.LocalDateTime
 import kotlin.math.abs
-
-private enum class Tool(val label: String) {
-    CROP("Crop"), ADJUST("Adjust"), FILTERS("Filters"), DRAW("Draw"), HIDE("Blur"), SHAPE("Shape"), FRAME("Frame"), RESIZE("Resize"), MORE("More")
-}
+import kotlin.math.roundToInt
 
 /** What the brush or box does in the Blur tool. */
 private enum class Shape { BRUSH, BOX }
@@ -136,10 +133,13 @@ private data class Look(
 /** Colours offered for drawing and text. */
 private val INKS = listOf(0xFFFFFFFF, 0xFF000000, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFFEC407A).map { it.toInt() }
 
+private val PREVIEW_BG = Color(0xFF121316)
+private val DockMaxHeight = 268.dp
+
 /**
  * Crop (with turn and flip), adjust colours, one-tap filters and effects, draw and write on it,
- * blur or hide parts, cut to a shape, fit into a frame, resize, remove the background or read its
- * text; save a copy.
+ * blur or hide parts, cut to a shape, fit into a frame, resize, edit details, remove the
+ * background or read its text; save a copy.
  */
 @Composable
 fun ImageEditor(source: DocSource, onClose: () -> Unit) {
@@ -154,11 +154,14 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     }
     var edits by remember { mutableStateOf<Bitmap?>(null) }
     val undo = remember { mutableStateListOf<Bitmap>() }
+    val redo = remember { mutableStateListOf<Bitmap>() }
     val bitmap = edits ?: loaded
-    var tool by remember { mutableStateOf(Tool.CROP) }
+    var tool by remember { mutableStateOf(EditorTool.CROP) }
     var busy by remember { mutableStateOf(false) }
+    var saveSheet by remember { mutableStateOf(false) }
 
     // Tool state.
+    var adjustGroup by remember { mutableIntStateOf(0) }
     var aspect by remember { mutableFloatStateOf(0f) }
     var crop by remember(bitmap) { mutableStateOf(bitmap?.let { Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) }) }
     var hideHow by remember { mutableStateOf(ImageOps.Hide.BLUR) }
@@ -168,7 +171,6 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     var box by remember { mutableStateOf<Rect?>(null) }
     val stroke = remember { mutableStateListOf<Offset>() }
     var look by remember { mutableStateOf(Look()) }
-    var saving by remember { mutableStateOf(false) }
     var pen by remember { mutableStateOf(ImageEffects.Pen.PEN) }
     var ink by remember { mutableIntStateOf(INKS[2]) }
     var penDp by remember { mutableFloatStateOf(6f) }
@@ -177,11 +179,100 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     var watermarking by remember { mutableStateOf(false) }
     var readText by remember { mutableStateOf<String?>(null) }
 
+    // Metadata state.
+    var originalMeta by remember(source) { mutableStateOf(ImageMetadata()) }
+    var taken by remember(source) { mutableStateOf<LocalDateTime?>(null) }
+    var latText by remember(source) { mutableStateOf("") }
+    var lonText by remember(source) { mutableStateOf("") }
+    var caption by remember(source) { mutableStateOf("") }
+    var metadataTouched by remember(source) { mutableStateOf(false) }
+    var metadataMessage by remember(source) { mutableStateOf<String?>(null) }
+    var metadataOpen by remember { mutableStateOf(false) }
+    var copying by remember { mutableStateOf(false) }
+
+    LaunchedEffect(source) {
+        val m = withContext(Dispatchers.IO) { readImageMetadata(context, source) }
+        originalMeta = m
+        if (!metadataTouched) {
+            taken = m.taken
+            latText = m.latitude?.let(::formatCoordinateInput).orEmpty()
+            lonText = m.longitude?.let(::formatCoordinateInput).orEmpty()
+            caption = m.caption.orEmpty()
+        }
+    }
+
+    val pickMetadataFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            copying = true
+            metadataMessage = null
+            scope.launch {
+                val found = withContext(Dispatchers.IO) { readPickedMetadata(context, uri) }
+                val parts = mutableListOf<String>()
+                if (found.taken != null) {
+                    taken = found.taken
+                    metadataTouched = true
+                    parts += "date and time"
+                }
+                if (found.hasLocation) {
+                    latText = formatCoordinateInput(found.latitude!!)
+                    lonText = formatCoordinateInput(found.longitude!!)
+                    metadataTouched = true
+                    parts += "location"
+                }
+                metadataMessage = when {
+                    parts.isEmpty() -> "No date, time or location was found in that file. Nothing changed."
+                    parts.size == 2 -> "Copied date, time and location."
+                    parts[0] == "location" -> "Copied location. No date or time was found."
+                    else -> "Copied date and time. No location was found."
+                }
+                if (parts.isEmpty()) Haptics.reject() else Haptics.confirm()
+                copying = false
+            }
+        }
+    }
+
+    val locationInput = parseLocationInput(latText, lonText)
+    val locationError = when (locationInput) {
+        LocationInput.Invalid ->
+            if (latText.isNotBlank() && lonText.isNotBlank()) "Latitude must be between -90 and 90 and longitude between -180 and 180."
+            else "Enter both latitude and longitude, or leave both empty."
+        else -> null
+    }
+    val metadataValid = locationError == null
+    val editedMetadata = ImageMetadata(
+        taken = taken,
+        latitude = (locationInput as? LocationInput.Valid)?.latitude,
+        longitude = (locationInput as? LocationInput.Valid)?.longitude,
+        caption = caption.trim().takeIf { it.isNotEmpty() },
+    )
+    val info = remember(source, loaded) {
+        buildList {
+            add("Name" to source.name)
+            loaded?.let { add("Dimensions" to "${it.width} × ${it.height}") }
+            val ext = source.name.substringAfterLast('.', "").lowercase()
+            val format = when (ext) {
+                "jpg", "jpeg" -> "JPEG"
+                "png" -> "PNG"
+                "webp" -> "WebP"
+                else -> source.mime?.substringAfter('/')?.uppercase() ?: ext.uppercase().ifEmpty { "Unknown" }
+            }
+            add("Format" to format)
+            if (source.size > 0) add("Size" to humanSize(source.size))
+        }
+    }
+
+    fun push(from: Bitmap, next: Bitmap) {
+        undo.add(from)
+        if (undo.size > 12) undo.removeAt(0)
+        redo.clear()
+        edits = next
+    }
+
     fun smart(label: String, op: suspend (Bitmap) -> Bitmap) {
         val b = bitmap ?: return
         busy = true
         scope.launch {
-            runCatching { op(b) }.onSuccess { next -> undo.add(b); if (undo.size > 12) undo.removeAt(0); edits = next; Haptics.confirm() }
+            runCatching { op(b) }.onSuccess { next -> push(b, next); Haptics.confirm() }
                 .onFailure { Haptics.reject(); Toast.makeText(context, "$label: ${Smart.explain(it)}", Toast.LENGTH_LONG).show() }
             busy = false
         }
@@ -192,32 +283,45 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         busy = true
         scope.launch {
             val next = withContext(Dispatchers.Default) { runCatching { op(b) }.getOrNull() }
-            if (next != null) {
-                undo.add(b); if (undo.size > 12) undo.removeAt(0)
-                edits = next
-            }
+            if (next != null) push(b, next)
             busy = false
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        EditorBar("Edit picture", onClose, "Save", enabled = bitmap != null && !busy, onAction = { saving = true })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(bitmap?.let { "${it.width} × ${it.height}" } ?: "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            // Hold to see the picture as it was before any changes.
-            if (edits != null || look.changed) Box(
-                Modifier.size(48.dp).pointerInput(Unit) { detectTapGestures(onPress = { comparing = true; Haptics.tap(); tryAwaitRelease(); comparing = false }) },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Compare, "Hold to compare with the original") }
-            IconButton(enabled = undo.isNotEmpty() && !busy, onClick = tap { edits = undo.removeAt(undo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
-        }
+    fun undoEdit() {
+        val cur = bitmap ?: return
+        if (undo.isEmpty() || busy) return
+        redo.add(cur)
+        if (redo.size > 12) redo.removeAt(0)
+        edits = undo.removeAt(undo.lastIndex)
+    }
+
+    fun redoEdit() {
+        val cur = bitmap ?: return
+        if (redo.isEmpty() || busy) return
+        undo.add(cur)
+        if (undo.size > 12) undo.removeAt(0)
+        edits = redo.removeAt(redo.lastIndex)
+    }
+
+    fun chooseDateTime() {
+        val base = taken ?: LocalDateTime.now()
+        DatePickerDialog(context, { _, y, m, d ->
+            TimePickerDialog(context, { _, h, min ->
+                taken = LocalDateTime.of(y, m + 1, d, h, min)
+                metadataTouched = true
+            }, base.hour, base.minute, DateFormat.is24HourFormat(context)).show()
+        }, base.year, base.monthValue - 1, base.dayOfMonth).show()
+    }
+
+    @Composable
+    fun Preview(modifier: Modifier) {
         // The edges of the screen belong to the picture here, not to the back gesture, so crop
-        // handles and brush strokes near them don't close the editor. A margin keeps handles reachable.
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().systemGestureExclusion().padding(horizontal = 24.dp, vertical = 12.dp)) {
+        // handles and brush strokes near them don't close the editor.
+        BoxWithConstraints(modifier.background(PREVIEW_BG).systemGestureExclusion().padding(horizontal = 16.dp, vertical = 10.dp)) {
             val b = if (comparing) loaded else bitmap
             if (b == null) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
+                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             } else {
                 val density = LocalDensity.current
                 val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
@@ -230,7 +334,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     shown.left + r.right / b.width * shown.width, shown.top + r.bottom / b.height * shown.height,
                 )
                 val reach = with(density) { 36.dp.toPx() }
-                if (tool == Tool.CROP) crop?.let { c ->
+                if (tool == EditorTool.CROP) crop?.let { c ->
                     Canvas(
                         Modifier.fillMaxSize().pointerInput(b, aspect) {
                             var grab = Grab.NONE
@@ -267,7 +371,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                         drawLine(Color.White, Offset(s.right, mid.y - arm / 2), Offset(s.right, mid.y + arm / 2), t)
                     }
                 }
-                if (tool == Tool.HIDE) {
+                if (tool == EditorTool.BLUR) {
                     val brushPx = with(density) { brushDp.dp.toPx() }
                     Canvas(
                         Modifier.fillMaxSize().pointerInput(b, hideHow, shape, strength, brushPx) {
@@ -306,7 +410,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                         }
                     }
                 }
-                if (tool == Tool.DRAW && !comparing) {
+                if (tool == EditorTool.DRAW && !comparing) {
                     val penPx = with(density) { penDp.dp.toPx() }
                     val toImageWidth = penPx / shown.width * b.width
                     Canvas(
@@ -334,176 +438,250 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                         }
                     }
                 }
+                Surface(
+                    shape = RoundedCornerShape(8.dp), color = Color.Black.copy(alpha = 0.55f), contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart),
+                ) {
+                    Text("${b.width} × ${b.height}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
             }
+            if (busy) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(22.dp), strokeWidth = 2.dp, color = Color.White)
         }
+    }
 
-        // Tool options.
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).verticalScroll(rememberScrollState())) {
-            val b = bitmap
-            when (tool) {
-                Tool.CROP -> {
-                    ChoiceChips(
-                        listOf(0f to "Free", 1f to "Square", 4f / 3 to "4:3", 3f / 4 to "3:4", 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 5 to "4:5"),
-                        aspect, { a -> aspect = a; if (b != null) crop = if (a > 0) EditGeometry.aspectCrop(b.width, b.height, a) else Rect(0f, 0f, b.width.toFloat(), b.height.toFloat()) },
-                        Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
+    @Composable
+    fun Options() {
+        val b = bitmap
+        when (tool) {
+            EditorTool.CROP -> {
+                EditorChoiceRow(
+                    listOf(0f to "Free", 1f to "Square", 4f / 3 to "4:3", 3f / 4 to "3:4", 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 5 to "4:5"),
+                    aspect,
+                    onSelect = { a ->
+                        aspect = a
+                        if (b != null) crop = if (a > 0) EditGeometry.aspectCrop(b.width, b.height, a) else Rect(0f, 0f, b.width.toFloat(), b.height.toFloat())
+                    },
+                )
+                EditorActionRow {
+                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateLeft, "Turn left") { apply { ImageOps.rotate(it, -90f) } }
+                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateRight, "Turn right") { apply { ImageOps.rotate(it, 90f) } }
+                    EditorIconButton(Icons.Rounded.Flip, "Flip sideways") { apply { ImageOps.flip(it, true) } }
+                    EditorIconButton(Icons.Rounded.Flip, "Flip upside down", iconModifier = Modifier.rotate(90f)) { apply { ImageOps.flip(it, false) } }
+                    Spacer(Modifier.weight(1f))
+                    EditorButton(
+                        "Crop",
+                        enabled = b != null && crop != null && crop != Rect(0f, 0f, b.width.toFloat(), b.height.toFloat()) && !busy,
+                        onClick = { crop?.let { r -> apply { ImageOps.crop(it, r) } } },
                     )
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = tap { apply { ImageOps.rotate(it, -90f) } }) { Icon(Icons.AutoMirrored.Rounded.RotateLeft, "Turn left") }
-                        IconButton(onClick = tap { apply { ImageOps.rotate(it, 90f) } }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, "Turn right") }
-                        IconButton(onClick = tap { apply { ImageOps.flip(it, true) } }) { Icon(Icons.Rounded.Flip, "Flip sideways") }
-                        IconButton(onClick = tap { apply { ImageOps.flip(it, false) } }) { Icon(Icons.Rounded.Flip, "Flip upside down", Modifier.rotate(90f)) }
-                        Spacer(Modifier.weight(1f))
-                        Button(
-                            enabled = b != null && crop != null && crop != Rect(0f, 0f, b.width.toFloat(), b.height.toFloat()) && !busy,
-                            onClick = tap { crop?.let { r -> apply { ImageOps.crop(it, r) } } },
-                        ) { Text("Crop") }
-                    }
-                }
-                Tool.ADJUST -> {
-                    LabeledSlider("Brightness", look.brightness, -0.5f..0.5f) { look = look.copy(brightness = it) }
-                    LabeledSlider("Contrast", look.contrast, 0.5f..1.8f) { look = look.copy(contrast = it) }
-                    LabeledSlider("Saturation", look.saturation, 0f..2f) { look = look.copy(saturation = it) }
-                    LabeledSlider("Warmth", look.warmth, -1f..1f) { look = look.copy(warmth = it) }
-                    LabeledSlider("Hue", look.hue, -180f..180f) { look = look.copy(hue = it) }
-                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(enabled = look.changed, onClick = tap { look = Look() }) { Text("Reset") }
-                        Button(
-                            enabled = look.changed && !busy,
-                            onClick = tap { val l = look; apply { l.apply(it) }; look = Look() },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Apply") }
-                    }
-                }
-                Tool.HIDE -> {
-                    ChoiceChips(listOf(ImageOps.Hide.BLUR to "Blur", ImageOps.Hide.PIXELATE to "Pixelate", ImageOps.Hide.BLACK to "Black out"), hideHow, { hideHow = it }, Modifier.padding(horizontal = 16.dp))
-                    ChoiceChips(listOf(Shape.BRUSH to "Brush", Shape.BOX to "Box"), shape, { shape = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    if (hideHow != ImageOps.Hide.BLACK) LabeledSlider("Strength ${(strength * 100).toInt()}%", strength, 0f..1f) { strength = it }
-                    if (shape == Shape.BRUSH) LabeledSlider("Brush size", brushDp, 12f..96f) { brushDp = it }
-                    Text(
-                        if (shape == Shape.BRUSH) "Paint over faces, numbers or anything private." else "Drag a box over what to hide.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                    )
-                }
-                Tool.FILTERS -> {
-                    val thumb = remember(b) { b?.let { Bitmap.createScaledBitmap(it, 120, maxOf(1, 120 * it.height / it.width), true).asImageBitmap() } }
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ImageEffects.Preset.entries.forEach { p ->
-                            val on = look.preset == p
-                            Column(
-                                Modifier.clip(MaterialTheme.shapes.medium).clickable { if (!on) Haptics.select(); look = look.copy(preset = p) }
-                                    .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).padding(6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                thumb?.let { Image(it, p.label, Modifier.size(72.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(p.matrix().array))) }
-                                Text(p.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = look.changed && !busy, onClick = tap { val l = look; apply { l.apply(it) }; look = Look() }, modifier = Modifier.weight(1f)) { Text("Apply") }
-                    }
-                    Text("Effects", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = tap { apply { ImageEffects.sharpen(it, 0.8f) } }, label = { Text("Sharpen") }, leadingIcon = { Icon(Icons.Rounded.Deblur, null) })
-                        AssistChip(onClick = tap { apply { ImageEffects.vignette(it, 0.55f) } }, label = { Text("Vignette") }, leadingIcon = { Icon(Icons.Rounded.Vignette, null) })
-                        AssistChip(onClick = tap { apply { ImageEffects.grain(it, 0.35f) } }, label = { Text("Film grain") }, leadingIcon = { Icon(Icons.Rounded.Grain, null) })
-                        AssistChip(onClick = tap { apply { ImageOps.blur(it, android.graphics.Rect(0, 0, it.width, it.height), minOf(it.width, it.height) / 60f) } }, label = { Text("Soften") }, leadingIcon = { Icon(Icons.Rounded.BlurOn, null) })
-                    }
-                }
-                Tool.DRAW -> {
-                    ChoiceChips(ImageEffects.Pen.entries.map { it to it.label }, pen, { pen = it }, Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        INKS.forEach { c -> Swatch(Color(c), ink == c, "Colour") { ink = c } }
-                    }
-                    LabeledSlider(if (pen == ImageEffects.Pen.TEXT) "Text size" else "Thickness", penDp, 2f..24f) { penDp = it }
-                    Text(
-                        if (pen == ImageEffects.Pen.TEXT) "Tap where the text should start." else "Draw on the picture. Each mark can be undone.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                    )
-                }
-                Tool.SHAPE -> {
-                    Text("Cut the middle of the picture to a shape. Outside it becomes see-through, so save as PNG or WebP.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ImageEffects.Mask.entries.forEach { m ->
-                            Column(Modifier.clip(MaterialTheme.shapes.medium).clickable { Haptics.tap(); apply { ImageEffects.cutToShape(it, m) } }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                val tint = MaterialTheme.colorScheme.primary
-                                Canvas(Modifier.size(48.dp)) { drawIntoCanvas { c -> c.nativeCanvas.drawPath(ImageEffects.maskPath(m, size.minDimension), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = tint.toArgb() }) } }
-                                Text(m.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                }
-                Tool.FRAME -> {
-                    var ratio by remember { mutableFloatStateOf(1f) }
-                    var fill by remember { mutableStateOf<Int?>(null) }
-                    Text("Fit the whole picture into a shape for posting, with space around it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-                    ChoiceChips(listOf(1f to "Square", 4f / 5 to "4:5", 9f / 16 to "Story 9:16", 16f / 9 to "16:9", 3f / 2 to "3:2"), ratio, { ratio = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    ChoiceChips(listOf<Pair<Int?, String>>(null to "Blurred", android.graphics.Color.WHITE to "White", android.graphics.Color.BLACK to "Black"), fill, { fill = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    Button(enabled = !busy, onClick = tap { val r = ratio; val f = fill; apply { ImageEffects.frame(it, r, f) } }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { Text("Add frame") }
-                }
-                Tool.MORE -> {
-                    val tiles = listOf(
-                        Triple(Icons.Rounded.AutoFixHigh, "Remove background") { smart("Remove background") { Smart.removeBackground(it) } },
-                        Triple(Icons.Rounded.TextFields, "Copy text") {
-                            val pic = bitmap
-                            if (pic != null) { busy = true; scope.launch { runCatching { Smart.readText(pic) }.onSuccess { readText = it }.onFailure { Toast.makeText(context, Smart.explain(it), Toast.LENGTH_LONG).show() }; busy = false } }
-                        },
-                        Triple(Icons.Rounded.BrandingWatermark, "Watermark") { watermarking = true },
-                    )
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tiles.forEach { (icon, label, go) ->
-                            Surface(onClick = tap(go), enabled = !busy, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f)) {
-                                Column(Modifier.padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        "Removing the background and reading text use Google's on-phone tools from Play services; the picture stays on your phone. Save as PNG or WebP to keep a removed background see-through.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                }
-                Tool.RESIZE -> if (b != null) {
-                    var w by remember(b) { mutableStateOf(b.width.toString()) }
-                    var h by remember(b) { mutableStateOf(b.height.toString()) }
-                    ChoiceChips(listOf(75 to "75%", 50 to "50%", 25 to "25%"), -1, { pct ->
-                        w = (b.width * pct / 100).toString(); h = (b.height * pct / 100).toString()
-                    }, Modifier.padding(horizontal = 16.dp))
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PillTextField(w, { v -> w = v.filter(Char::isDigit).take(5); w.toIntOrNull()?.let { h = EditGeometry.scaledTo(b.width, b.height, width = it).second.toString() } }, "Width", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        PillTextField(h, { v -> h = v.filter(Char::isDigit).take(5); h.toIntOrNull()?.let { w = EditGeometry.scaledTo(b.width, b.height, height = it).first.toString() } }, "Height", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    }
-                    val nw = w.toIntOrNull(); val nh = h.toIntOrNull()
-                    Button(
-                        enabled = nw != null && nh != null && nw in 1..20000 && nh in 1..20000 && (nw != b.width || nh != b.height) && !busy,
-                        onClick = tap { apply { ImageOps.resize(it, nw!!, nh!!) } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    ) { Text("Resize to ${w} × ${h}") }
                 }
             }
-        }
-        // Nine tools: a row that scrolls, each an icon over its name.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp)) {
-                Tool.entries.forEach { t ->
-                    val on = tool == t
-                    Column(
-                        Modifier.clip(MaterialTheme.shapes.large).clickable { if (!on) Haptics.select(); tool = t }
-                            .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            when (t) {
-                                Tool.CROP -> Icons.Rounded.Crop; Tool.ADJUST -> Icons.Rounded.Tune; Tool.FILTERS -> Icons.Rounded.AutoAwesome
-                                Tool.DRAW -> Icons.Rounded.Brush; Tool.HIDE -> Icons.Rounded.BlurOn; Tool.SHAPE -> Icons.Rounded.Interests
-                                Tool.FRAME -> Icons.Rounded.CropFree; Tool.RESIZE -> Icons.Rounded.PhotoSizeSelectLarge; Tool.MORE -> Icons.Rounded.MoreHoriz
-                            },
-                            null, tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+            EditorTool.ADJUST -> {
+                EditorChoiceRow(listOf(0 to "Light", 1 to "Colour", 2 to "Tint"), adjustGroup, onSelect = { adjustGroup = it })
+                when (adjustGroup) {
+                    0 -> {
+                        val bright = (look.brightness * 100).roundToInt()
+                        val contrast = (look.contrast * 100).roundToInt()
+                        EditorSlider("Brightness", look.brightness, -0.5f..0.5f, if (bright > 0) "+$bright" else "$bright") { look = look.copy(brightness = it) }
+                        EditorSlider("Contrast", look.contrast, 0.5f..1.8f, "$contrast%") { look = look.copy(contrast = it) }
                     }
+                    1 -> {
+                        val saturation = (look.saturation * 100).roundToInt()
+                        val warmth = (look.warmth * 100).roundToInt()
+                        EditorSlider("Saturation", look.saturation, 0f..2f, "$saturation%") { look = look.copy(saturation = it) }
+                        EditorSlider("Warmth", look.warmth, -1f..1f, if (warmth > 0) "+$warmth" else "$warmth") { look = look.copy(warmth = it) }
+                    }
+                    else -> EditorSlider("Hue", look.hue, -180f..180f, "${look.hue.roundToInt()}°") { look = look.copy(hue = it) }
+                }
+                EditorActionRow {
+                    EditorButton("Reset", enabled = look.changed, tonal = true, onClick = { look = Look() })
+                    EditorButton(
+                        "Apply", enabled = look.changed && !busy, modifier = Modifier.weight(1f),
+                        onClick = { val l = look; apply { l.apply(it) }; look = Look() },
+                    )
+                }
+            }
+            EditorTool.FILTERS -> {
+                val thumb = remember(b) { b?.let { Bitmap.createScaledBitmap(it, 96, maxOf(1, 96 * it.height / it.width), true).asImageBitmap() } }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ImageEffects.Preset.entries.forEach { p ->
+                        val on = look.preset == p
+                        Column(
+                            Modifier.clip(RoundedCornerShape(14.dp)).clickable { if (!on) Haptics.select(); look = look.copy(preset = p) }
+                                .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).padding(5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            thumb?.let { Image(it, p.label, Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(p.matrix().array))) }
+                            Text(p.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp), maxLines = 1)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = tap { apply { ImageEffects.sharpen(it, 0.8f) } }, label = { Text("Sharpen") }, leadingIcon = { Icon(Icons.Rounded.Deblur, null) })
+                    AssistChip(onClick = tap { apply { ImageEffects.vignette(it, 0.55f) } }, label = { Text("Vignette") }, leadingIcon = { Icon(Icons.Rounded.Vignette, null) })
+                    AssistChip(onClick = tap { apply { ImageEffects.grain(it, 0.35f) } }, label = { Text("Film grain") }, leadingIcon = { Icon(Icons.Rounded.Grain, null) })
+                    AssistChip(onClick = tap { apply { ImageOps.blur(it, android.graphics.Rect(0, 0, it.width, it.height), minOf(it.width, it.height) / 60f) } }, label = { Text("Soften") }, leadingIcon = { Icon(Icons.Rounded.BlurOn, null) })
+                }
+                EditorActionRow {
+                    EditorButton("Reset", enabled = look.changed, tonal = true, onClick = { look = Look() })
+                    EditorButton(
+                        "Apply", enabled = look.changed && !busy, modifier = Modifier.weight(1f),
+                        onClick = { val l = look; apply { l.apply(it) }; look = Look() },
+                    )
+                }
+            }
+            EditorTool.DRAW -> {
+                EditorChoiceRow(ImageEffects.Pen.entries.map { it to it.label }, pen, onSelect = { pen = it })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    INKS.forEach { c -> Swatch(Color(c), ink == c, "Colour", size = 34.dp) { ink = c } }
+                }
+                EditorSlider(if (pen == ImageEffects.Pen.TEXT) "Text size" else "Thickness", penDp, 2f..24f, "${penDp.roundToInt()}") { penDp = it }
+                EditorHint(if (pen == ImageEffects.Pen.TEXT) "Tap where the text should start." else "Draw on the picture. Each mark can be undone.")
+            }
+            EditorTool.BLUR -> {
+                EditorChoiceRow(listOf(ImageOps.Hide.BLUR to "Blur", ImageOps.Hide.PIXELATE to "Pixelate", ImageOps.Hide.BLACK to "Black out"), hideHow, onSelect = { hideHow = it })
+                EditorChoiceRow(listOf(Shape.BRUSH to "Brush", Shape.BOX to "Box"), shape, onSelect = { shape = it })
+                if (hideHow != ImageOps.Hide.BLACK) EditorSlider("Strength", strength, 0f..1f, "${(strength * 100).roundToInt()}%") { strength = it }
+                if (shape == Shape.BRUSH) EditorSlider("Brush size", brushDp, 12f..96f, "${brushDp.roundToInt()} dp") { brushDp = it }
+                EditorHint(if (shape == Shape.BRUSH) "Paint over faces, numbers or anything private." else "Drag a box over what to hide.")
+            }
+            EditorTool.SHAPE -> {
+                EditorHint("Cut the middle of the picture to a shape. Outside it becomes see-through, so save as PNG or WebP.")
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ImageEffects.Mask.entries.forEach { m ->
+                        Column(
+                            Modifier.clip(RoundedCornerShape(14.dp)).clickable { Haptics.tap(); apply { ImageEffects.cutToShape(it, m) } }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val tint = MaterialTheme.colorScheme.primary
+                            Canvas(Modifier.size(42.dp)) { drawIntoCanvas { c -> c.nativeCanvas.drawPath(ImageEffects.maskPath(m, size.minDimension), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = tint.toArgb() }) } }
+                            Text(m.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
+                        }
+                    }
+                }
+            }
+            EditorTool.FRAME -> {
+                var ratio by remember { mutableFloatStateOf(1f) }
+                var fill by remember { mutableStateOf<Int?>(null) }
+                EditorHint("Fit the whole picture into a shape for posting, with space around it.")
+                EditorChoiceRow(listOf(1f to "Square", 4f / 5 to "4:5", 9f / 16 to "Story 9:16", 16f / 9 to "16:9", 3f / 2 to "3:2"), ratio, onSelect = { ratio = it })
+                EditorChoiceRow(listOf<Pair<Int?, String>>(null to "Blurred", android.graphics.Color.WHITE to "White", android.graphics.Color.BLACK to "Black"), fill, onSelect = { fill = it })
+                EditorActionRow {
+                    EditorButton(
+                        "Add frame", enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        onClick = { val r = ratio; val f = fill; apply { ImageEffects.frame(it, r, f) } },
+                    )
+                }
+            }
+            EditorTool.RESIZE -> if (b != null) {
+                var w by remember(b) { mutableStateOf(b.width.toString()) }
+                var h by remember(b) { mutableStateOf(b.height.toString()) }
+                EditorChoiceRow(listOf(75 to "75%", 50 to "50%", 25 to "25%"), -1, onSelect = { pct ->
+                    w = (b.width * pct / 100).toString(); h = (b.height * pct / 100).toString()
+                })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillTextField(w, { v -> w = v.filter(Char::isDigit).take(5); w.toIntOrNull()?.let { h = EditGeometry.scaledTo(b.width, b.height, width = it).second.toString() } }, "Width", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    PillTextField(h, { v -> h = v.filter(Char::isDigit).take(5); h.toIntOrNull()?.let { w = EditGeometry.scaledTo(b.width, b.height, height = it).first.toString() } }, "Height", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                val nw = w.toIntOrNull(); val nh = h.toIntOrNull()
+                EditorActionRow {
+                    EditorButton(
+                        "Resize to $w × $h",
+                        enabled = nw != null && nh != null && nw in 1..20000 && nh in 1..20000 && (nw != b.width || nh != b.height) && !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { apply { ImageOps.resize(it, nw!!, nh!!) } },
+                    )
+                }
+            }
+            EditorTool.METADATA -> {
+                EditorActionRow {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            taken?.let(::formatTaken) ?: "Date and time not set",
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            when {
+                                editedMetadata.hasLocation -> "${formatCoordinate(editedMetadata.latitude!!, true)}, ${formatCoordinate(editedMetadata.longitude!!, false)}"
+                                locationError != null -> "Check the location fields"
+                                else -> "Location not set"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (locationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    EditorButton("Edit details", tonal = true, onClick = { metadataOpen = true })
+                }
+                EditorHint(
+                    if (metadataTouched) "Changes are written when you save a copy."
+                    else "Add a date, time, location or caption, or copy them from another file.",
+                )
+            }
+            EditorTool.MORE -> {
+                val tiles = listOf(
+                    Triple(Icons.Rounded.AutoFixHigh, "Remove background") { smart("Remove background") { Smart.removeBackground(it) } },
+                    Triple(Icons.Rounded.TextFields, "Copy text") {
+                        val pic = bitmap
+                        if (pic != null) {
+                            busy = true
+                            scope.launch {
+                                runCatching { Smart.readText(pic) }.onSuccess { readText = it }
+                                    .onFailure { Toast.makeText(context, Smart.explain(it), Toast.LENGTH_LONG).show() }
+                                busy = false
+                            }
+                        }
+                    },
+                    Triple(Icons.AutoMirrored.Rounded.BrandingWatermark, "Watermark") { watermarking = true },
+                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    tiles.forEach { (icon, label, go) ->
+                        Surface(onClick = tap(go), enabled = !busy, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f)) {
+                            Column(Modifier.padding(vertical = 12.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                EditorHint("Removing the background and reading text use Google's on-phone tools from Play services; the picture stays on your phone. Save as PNG or WebP to keep a removed background see-through.")
+            }
+        }
+    }
+
+    val selectTool: (EditorTool) -> Unit = { picked ->
+        tool = picked
+        if (picked == EditorTool.METADATA) metadataOpen = true
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        EditorTopBar(
+            canUndo = undo.isNotEmpty() && !busy,
+            canRedo = redo.isNotEmpty() && !busy,
+            canCompare = (edits != null || look.changed) && !busy,
+            comparing = comparing,
+            saveEnabled = bitmap != null && !busy && metadataValid,
+            onClose = onClose,
+            onUndo = ::undoEdit,
+            onRedo = ::redoEdit,
+            onCompareChange = { comparing = it },
+            onSave = { saveSheet = true },
+        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val landscape = maxWidth > maxHeight
+            val dockWidth = (maxWidth * 0.36f).coerceIn(240.dp, 320.dp)
+            if (landscape) {
+                Row(Modifier.fillMaxSize()) {
+                    Preview(Modifier.weight(1f).fillMaxHeight())
+                    Column(Modifier.width(dockWidth).fillMaxHeight()) {
+                        OptionsDock(Modifier.weight(1f).fillMaxWidth(), roundedTop = false) { Options() }
+                        EditorToolRail(tool, onSelect = selectTool)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Preview(Modifier.weight(1f).fillMaxWidth())
+                    OptionsDock(Modifier.fillMaxWidth().heightIn(max = DockMaxHeight)) { Options() }
+                    EditorToolRail(tool, onSelect = selectTool)
                 }
             }
         }
@@ -545,7 +723,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { readText = null },
             title = { Text(if (found.isBlank()) "No text found" else "Text in the picture") },
-            text = { if (found.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(found, modifier = Modifier.verticalScroll(rememberScrollState())) } },
+            text = { if (found.isNotBlank()) SelectionContainer { Text(found, modifier = Modifier.verticalScroll(rememberScrollState())) } },
             confirmButton = {
                 if (found.isNotBlank()) TextButton(onClick = tap {
                     context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Text", found))
@@ -556,9 +734,37 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         )
     }
 
-    if (saving) bitmap?.let { b ->
+    if (metadataOpen) {
+        MetadataSheet(
+            metadata = editedMetadata,
+            latText = latText, lonText = lonText, caption = caption,
+            locationError = locationError, copying = copying, message = metadataMessage, info = info, dirty = metadataTouched,
+            onLat = { latText = it; metadataTouched = true },
+            onLon = { lonText = it; metadataTouched = true },
+            onCaption = { caption = it; metadataTouched = true },
+            onPickDateTime = ::chooseDateTime,
+            onClearDateTime = { taken = null; metadataTouched = true },
+            onClearLocation = { latText = ""; lonText = ""; metadataTouched = true },
+            onPickFile = { pickMetadataFile.launch(arrayOf("image/*", "video/*")) },
+            onReset = {
+                val m = originalMeta
+                taken = m.taken
+                latText = m.latitude?.let(::formatCoordinateInput).orEmpty()
+                lonText = m.longitude?.let(::formatCoordinateInput).orEmpty()
+                caption = m.caption.orEmpty()
+                metadataTouched = false
+                metadataMessage = null
+            },
+            onDone = { metadataOpen = false },
+        )
+    }
+
+    if (saveSheet) bitmap?.let { b ->
         val l = look
-        SaveImageDialog(source, b, adjust = { l.apply(it) }, onDismiss = { saving = false }, onSaved = { saving = false })
+        SaveImageSheet(
+            source, b, adjust = { l.apply(it) }, metadata = editedMetadata, metadataTouched = metadataTouched,
+            onDismiss = { saveSheet = false }, onSaved = { saveSheet = false },
+        )
     }
 }
 
@@ -619,93 +825,4 @@ private fun dragCrop(cur: Rect, grab: Grab, dx: Float, dy: Float, w: Int, h: Int
         }
     }
     return Rect(l, t, r, bt)
-}
-
-@Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Slider(value, sliding(range, onChange), valueRange = range)
-    }
-}
-
-@Composable
-private fun SaveImageDialog(source: DocSource, bitmap: Bitmap, adjust: (Bitmap) -> Bitmap, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val original = source.name.substringAfterLast('.', "").lowercase()
-    var format by remember { mutableStateOf(when (original) { "png" -> ImageOps.Format.PNG; "webp" -> ImageOps.Format.WEBP; else -> ImageOps.Format.JPEG }) }
-    var quality by remember { mutableFloatStateOf(90f) }
-    var limitKb by remember { mutableIntStateOf(0) }
-    var keepDetails by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf<File?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    if (saving || saved != null || error != null) {
-        ExportDialog(null, saved, error, onCancel = {}, onDone = { if (saved != null) onSaved() else onDismiss() })
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Save a copy") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ChoiceChips(ImageOps.Format.entries.map { it to it.label }, format, { format = it })
-                if (format.lossy) {
-                    Text("File size", style = MaterialTheme.typography.labelLarge)
-                    ChoiceChips(listOf(0 to "Any", 200 to "Under 200 KB", 500 to "Under 500 KB", 1024 to "Under 1 MB", 2048 to "Under 2 MB"), limitKb, { limitKb = it }, Modifier.padding(horizontal = 0.dp))
-                    if (limitKb == 0) {
-                        Text("Quality ${quality.toInt()}", style = MaterialTheme.typography.labelLarge)
-                        Slider(quality, sliding(40f..100f) { quality = it }, valueRange = 40f..100f)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { keepDetails = !keepDetails }) {
-                    Checkbox(keepDetails, { Haptics.toggle(it); keepDetails = it })
-                    Text("Keep the date, camera and location details", style = MaterialTheme.typography.bodyMedium)
-                }
-                Text(
-                    if (format == ImageOps.Format.PNG) "PNG is lossless and keeps transparency; files are larger." else "Smaller files. ${if (format == ImageOps.Format.JPEG) "Transparent areas become white." else "Keeps transparency."}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = tap {
-                saving = true
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val final = adjust(bitmap)
-                            val out = outputFor(source, format.ext)
-                            if (limitKb > 0 && format.lossy) out.writeBytes(ImageEffects.encodeWithin(final, format, limitKb * 1024L).first)
-                            else out.outputStream().use { ImageOps.encode(final, format, quality.toInt(), it) }
-                            // Re-encoding drops the camera's details; put back the ones asked for.
-                            if (keepDetails && format == ImageOps.Format.JPEG) runCatching { copyDetails(context, source, out) }
-                            out
-                        }
-                    }
-                    saving = false
-                    result.onSuccess { saved = it; AppGraph.clipboard.changed() }.onFailure { error = it.message ?: "Couldn't save the picture" }
-                }
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
-    )
-}
-
-/** Copies the date, camera and location from the original picture's EXIF into [out] (a JPEG). */
-private fun copyDetails(context: android.content.Context, source: DocSource, out: File) {
-    val from = source.open(context).use { androidx.exifinterface.media.ExifInterface(it) }
-    val to = androidx.exifinterface.media.ExifInterface(out)
-    listOf(
-        androidx.exifinterface.media.ExifInterface.TAG_DATETIME, androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL,
-        androidx.exifinterface.media.ExifInterface.TAG_DATETIME_DIGITIZED, androidx.exifinterface.media.ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-        androidx.exifinterface.media.ExifInterface.TAG_MAKE, androidx.exifinterface.media.ExifInterface.TAG_MODEL,
-        androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER, androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME,
-        androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH,
-        androidx.exifinterface.media.ExifInterface.TAG_GPS_LATITUDE, androidx.exifinterface.media.ExifInterface.TAG_GPS_LATITUDE_REF,
-        androidx.exifinterface.media.ExifInterface.TAG_GPS_LONGITUDE, androidx.exifinterface.media.ExifInterface.TAG_GPS_LONGITUDE_REF,
-        androidx.exifinterface.media.ExifInterface.TAG_GPS_ALTITUDE, androidx.exifinterface.media.ExifInterface.TAG_GPS_ALTITUDE_REF,
-    ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
-    to.saveAttributes()
 }

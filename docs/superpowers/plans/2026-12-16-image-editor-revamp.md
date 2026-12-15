@@ -46,11 +46,11 @@
   - `fun applyMetadata(out: File, metadata: ImageMetadata)`
   - `fun copyDetails(context: Context, source: DocSource, out: File)` (moved from ImageEditor.kt)
 
-- [ ] **Step 1: Write failing parser tests** for EXIF date round trip, MP4 UTC date conversion, ISO 6709 location with altitude, comma location, invalid or out-of-range inputs, and `parseLocationInput` Empty/Valid/Invalid cases.
-- [ ] **Step 2: Run `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew testDebugUnitTest --tests com.prempoddar.oaf.edit.ImageMetadataTest`** and confirm it fails to compile.
-- [ ] **Step 3: Implement `ImageMetadata.kt`** with pure parsers plus ExifInterface read/write and MediaMetadataRetriever video read guarded by `Build.VERSION.SDK_INT >= 30` for `METADATA_KEY_LOCATION`. `applyMetadata` writes date tags and offset, sets or clears GPS tags including altitude/timestamp, and sets or clears `TAG_IMAGE_DESCRIPTION`. `copyDetails` moves the existing tag list and applies to JPEG, PNG and WebP.
-- [ ] **Step 4: Run the same test command** and confirm all tests pass.
-- [ ] **Step 5: Commit** `Image metadata model and helpers`.
+- [x] **Step 1: Write failing parser tests** for EXIF date round trip, MP4 UTC date conversion, ISO 6709 location with altitude, comma location, invalid or out-of-range inputs, and `parseLocationInput` Empty/Valid/Invalid cases.
+- [x] **Step 2: Run `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew testDebugUnitTest --tests com.prempoddar.oaf.edit.ImageMetadataTest`** and confirm it fails to compile.
+- [x] **Step 3: Implement `ImageMetadata.kt`** with pure parsers plus ExifInterface read/write and MediaMetadataRetriever video read guarded by `Build.VERSION.SDK_INT >= 30` for `METADATA_KEY_LOCATION`. `applyMetadata` writes date tags and offset, sets or clears GPS tags including altitude/timestamp, and sets or clears `TAG_IMAGE_DESCRIPTION`. `copyDetails` moves the existing tag list and applies to JPEG, PNG and WebP.
+- [x] **Step 4: Run the same test command** and confirm all tests pass.
+- [x] **Step 5: Commit** `Image metadata model and helpers`.
 
 ### Task 2: Metadata task sheet and save pipeline
 
@@ -64,11 +64,11 @@
 - Produces `@Composable fun MetadataSheet(metadata, latText, lonText, caption, valid, copying, message, info, onLat, onLon, onCaption, onPickDateTime, onClearDateTime, onClearLocation, onPickFile, onReset, onDismiss)` and `@Composable fun SaveImageSheet(...)`.
 - Consumes existing `ToolSheet`, `SheetHeader`, `SheetLabel`, `CardSection`, `SheetActions`, `BigButton`, `PillTextField`, `SegmentedBar`, `ToggleCard`.
 
-- [ ] **Step 1: Build the sheet UI** with date/time row opening Android date then time pickers, latitude/longitude fields with inline validation, caption field, copy-from-file button with progress and result message, read-only file details, reset and Done.
-- [ ] **Step 2: Wire editor state** in `ImageEditor`: load original metadata on IO, hold taken/lat/lon/caption and `metadataTouched`, launch `ActivityResultContracts.OpenDocument()` for `image/*` and `video/*`, ignore null results, fill only found fields, keep current metadata on failure, expose `metadataValid`.
-- [ ] **Step 3: Replace save dialog** with `SaveImageSheet` and update save pipeline: encode, copy original details when the toggle is on (all formats), write edited metadata when touched, delete the partial output if metadata writing fails.
-- [ ] **Step 4: Compile and run metadata tests**; fix issues.
-- [ ] **Step 5: Commit** `Metadata editor sheet and save flow`.
+- [x] **Step 1: Build the sheet UI** with date/time row opening Android date then time pickers, latitude/longitude fields with inline validation, caption field, copy-from-file button with progress and result message, read-only file details, reset and Done.
+- [x] **Step 2: Wire editor state** in `ImageEditor`: load original metadata on IO, hold taken/lat/lon/caption and `metadataTouched`, launch `ActivityResultContracts.OpenDocument()` for `image/*` and `video/*`, ignore null results, fill only found fields, keep current metadata on failure, expose `metadataValid`.
+- [x] **Step 3: Replace save dialog** with `SaveImageSheet` and update save pipeline: encode, copy original details when the toggle is on (all formats), write edited metadata when touched, delete the partial output if metadata writing fails.
+- [x] **Step 4: Compile and run metadata tests**; fix issues.
+- [x] **Step 5: Commit** `Metadata editor sheet and save flow`.
 
 ### Task 3: Editor shell and controls revamp
 
@@ -81,22 +81,22 @@
 - Produces `enum class EditorTool(val label: String, val icon: ImageVector)`, `EditorTopBar`, `HoldButton`, `EditorToolRail`, `OptionsDock`, `EditorSlider`, `EditorChoiceRow`, `EditorActionRow`.
 - Consumes `SegmentedBar`, `Swatch`, `PillTextField`, `EmptyState`-style spacing, existing icons. Keeps all pixel operations from `ImageOps` and `ImageEffects` unchanged.
 
-- [ ] **Step 1: Write controls file** with top bar (close, undo, redo, hold compare, save), equal 68 dp rail slots, max-height dock with vertical scroll, compact value sliders and horizontal choice chips.
-- [ ] **Step 2: Rewrite ImageEditor shell** to use the controls, dark preview canvas with size badge and busy indicator, portrait bottom dock and landscape right dock, per-tool panels with consistent 16 dp margins and aligned action rows.
-- [ ] **Step 3: Add redo stack** so new edits clear redo and undo/redo swap bitmaps correctly; keep existing compare and look preview behavior.
-- [ ] **Step 4: Build debug APK** with `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew assembleDebug` and confirm success.
-- [ ] **Step 5: Commit** `Revamp image editor layout and controls`.
+- [x] **Step 1: Write controls file** with top bar (close, undo, redo, hold compare, save), equal 68 dp rail slots, max-height dock with vertical scroll, compact value sliders and horizontal choice chips.
+- [x] **Step 2: Rewrite ImageEditor shell** to use the controls, dark preview canvas with size badge and busy indicator, portrait bottom dock and landscape right dock, per-tool panels with consistent 16 dp margins and aligned action rows.
+- [x] **Step 3: Add redo stack** so new edits clear redo and undo/redo swap bitmaps correctly; keep existing compare and look preview behavior.
+- [x] **Step 4: Build debug APK** with `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew assembleDebug` and confirm success.
+- [x] **Step 5: Commit** `Revamp image editor layout and controls`.
 
 ### Task 4: About app website link
 
 **Files:**
 - Modify: `app/src/main/java/com/prempoddar/oaf/ui/design/AppearanceScreen.kt`
 
-- [ ] **Step 1: Add an "App website" SettingsRow** under Links using `Icons.Rounded.Language`, summary `prempoddar.is-a.dev/OAF/`, opening `https://prempoddar.is-a.dev/OAF/`.
-- [ ] **Step 2: Commit** `Add app website link to About`.
+- [x] **Step 1: Add an "App website" SettingsRow** under Links using `Icons.Rounded.Language`, summary `prempoddar.is-a.dev/OAF/`, opening `https://prempoddar.is-a.dev/OAF/`.
+- [x] **Step 2: Commit** `Add app website link to About`.
 
 ### Task 5: Verification
 
-- [ ] **Step 1: Run `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew testDebugUnitTest`** and confirm all tests pass.
-- [ ] **Step 2: Run `git diff --check` and scan added prose for em or en dashes.**
-- [ ] **Step 3: Smoke test on the emulator** if available: editor layout in portrait and landscape, undo/redo, save with edited metadata, copy metadata from a picked file, About link. Shut the emulator down when done.
+- [x] **Step 1: Run `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home ./gradlew testDebugUnitTest`** and confirm all tests pass.
+- [x] **Step 2: Run `git diff --check` and scan added prose for em or en dashes.**
+- [x] **Step 3: Smoke test on the emulator** if available: editor layout in portrait and landscape, undo/redo, save with edited metadata, copy metadata from a picked file, About link. Shut the emulator down when done.

@@ -359,9 +359,9 @@ fun TonalCard(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorS
 
 /** Round colour swatch; [selected] draws a ring around it. */
 @Composable
-fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit) {
+fun Swatch(color: Color, selected: Boolean, label: String, size: Dp = 48.dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape)
+        Modifier.size(size).clip(CircleShape)
             .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
             .clickable(onClickLabel = label, onClick = { if (!selected) Haptics.select(); onClick() })
             .padding(if (selected) 3.dp else 0.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface)

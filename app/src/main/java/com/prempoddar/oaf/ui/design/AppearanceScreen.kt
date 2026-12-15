@@ -123,6 +123,8 @@ fun AboutScreen(
                     SettingsRow("Report a problem", "Tell us what went wrong on GitHub", androidx.compose.material.icons.Icons.Rounded.BugReport, onClick = { open("$repo/issues") })
                     SettingsRow("More apps by ${Developer.NAME}", Developer.GITHUB.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Apps, onClick = { open(Developer.GITHUB) })
                     SettingsRow("Website", Developer.WEBSITE.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(Developer.WEBSITE) })
+                    val appSite = "https://prempoddar.is-a.dev/$appName/"
+                    SettingsRow("App website", appSite.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(appSite) })
                     SettingsRow("Contact me", Developer.EMAIL, androidx.compose.material.icons.Icons.Rounded.Email, onClick = { open("mailto:${Developer.EMAIL}") })
                 }
             }

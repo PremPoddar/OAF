@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.RoundedCorner
@@ -111,6 +112,7 @@ fun SettingsScreen(
                     SettingsGroup("Look") {
                         SettingsRow("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, onClick = onAppearance) { Chevron() }
                         SwitchRow("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, s.grid) { v -> update { it.copy(grid = v) } }
+                        SwitchRow("Keep screen on", "While a document is open", Icons.Rounded.LightMode, s.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
                     }
                 }
                 item {
@@ -125,6 +127,7 @@ fun SettingsScreen(
                         )
                         SwitchRow("Ask before deleting", "Choose bin or forever each time. Off: straight to the bin", Icons.Rounded.DeleteOutline, s.confirmDelete) { v -> update { it.copy(confirmDelete = v) } }
                         SettingsRow("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } })
+                        SettingsRow("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } })
                     }
                 }
                 item {
@@ -169,12 +172,14 @@ private fun settingsHits(
 ): List<SettingHit> = buildList {
     add(SettingHit("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, "dark mode night color colour theme font shape haptic", onClick = onAppearance))
     add(SettingHit("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, "layout tiles", checked = s.grid, onToggle = { v -> update { it.copy(grid = v) } }))
+    add(SettingHit("Keep screen on", "While a document is open", Icons.Rounded.LightMode, "awake sleep dim timeout reading viewer", checked = s.keepScreenOn, onToggle = { v -> update { it.copy(keepScreenOn = v) } }))
     add(SettingHit("Thumbnails", "Choose which file previews appear", Icons.Rounded.Image, "pictures videos pdf documents sheets slides books text fonts preview", onClick = onThumbnails))
     add(SettingHit("Show hidden files", "Names that start with a dot", Icons.Rounded.VisibilityOff, "dot files", checked = s.showHidden, onToggle = { v -> update { it.copy(showHidden = v) } }))
     add(SettingHit("Folders first", "Keep folders above files", Icons.Rounded.CreateNewFolder, "order sorting", checked = s.foldersFirst, onToggle = { v -> update { it.copy(foldersFirst = v) } }))
     add(SettingHit("Sort by", when (s.sort) { SortBy.NAME -> "Name"; SortBy.DATE -> "Newest first"; SortBy.SIZE -> "Largest first"; SortBy.TYPE -> "Type" }, Icons.AutoMirrored.Rounded.Sort, "order name date size type newest largest", onClick = { update { it.copy(sort = SortBy.entries[(s.sort.ordinal + 1) % SortBy.entries.size]) } }))
     add(SettingHit("Ask before deleting", "Choose bin or forever each time. Off: straight to the bin", Icons.Rounded.DeleteOutline, "confirm bin trash", checked = s.confirmDelete, onToggle = { v -> update { it.copy(confirmDelete = v) } }))
     add(SettingHit("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, "history", enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } }))
+    add(SettingHit("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, "history queries", enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } }))
     add(SettingHit("Bin", "Restore or empty", Icons.Rounded.DeleteOutline, "trash deleted", onClick = onBin))
     add(SettingHit("Storage", "What's using space", Icons.Rounded.PieChart, "space size", onClick = onStorage))
     if (selfUpdate) {

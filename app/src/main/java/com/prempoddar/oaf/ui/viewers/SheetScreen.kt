@@ -93,6 +93,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +111,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.sheet.A1
@@ -130,6 +133,7 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -138,7 +142,7 @@ import java.io.OutputStream
 
 private sealed interface SheetLoaded {
     /** [xlsx] is set for Excel files (saved in place); [csv] for delimited text; neither for read-only formats. */
-    class Ready(val editor: SheetEditor, val xlsx: XlsxDoc?, val original: File?, val csv: CsvDialect?) : SheetLoaded
+    class Ready(val editor: SheetEditor, val xlsx: XlsxDoc?, val original: File?, val csv: CsvDialect?, var position: Int = 0) : SheetLoaded
     class Failed(val reason: String) : SheetLoaded
 }
 
@@ -171,7 +175,10 @@ fun SheetScreen(source: DocSource, onBack: () -> Unit) {
     val paper = LocalPaper.current
     val loaded by produceState<SheetLoaded?>(null, source) {
         value = withContext(Dispatchers.IO) {
-            runCatching { loadSheet(context, source) }.getOrElse { SheetLoaded.Failed(it.message ?: "Couldn't read this spreadsheet") }
+            runCatching {
+                val position = runCatching { AppGraph.prefs.position(source.uri.toString()) }.getOrDefault(0)
+                loadSheet(context, source).also { if (it is SheetLoaded.Ready) it.position = position }
+            }.getOrElse { SheetLoaded.Failed(it.message ?: "Couldn't read this spreadsheet") }
         }
     }
     when (val l = loaded) {
@@ -203,6 +210,42 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
     var goTo by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+
+    // Position is sheet, first visible row and column, 8/12/12 bits each.
+    val restoredSheet = (l.position ushr 24) and 0xFF
+    val restoredRow = (l.position ushr 12) and 0xFFF
+    val restoredCol = l.position and 0xFFF
+    val hasRestored = l.position != 0
+    var readyToSave by remember { mutableStateOf(!hasRestored) }
+    LaunchedEffect(l.position) {
+        if (hasRestored) {
+            if (restoredSheet in editor.wb.sheets.indices) act { active = restoredSheet; select(restoredRow, restoredCol) }
+            repeat(3) { withFrameNanos { } }
+            val g = grid.geo
+            if (g != null) {
+                val maxX = (g.cols.start(maxOf(editor.sheet.maxCol + 6, 26)) - (grid.viewW - g.headerW)).coerceAtLeast(0f)
+                val maxY = (g.rows.start(maxOf(editor.sheet.maxRow + 30, 100)) - (grid.viewH - g.headerH)).coerceAtLeast(0f)
+                grid.sx = (g.cols.start(restoredCol) - g.frozenW).coerceIn(0f, maxX)
+                grid.sy = (g.rows.start(restoredRow) - g.frozenH).coerceIn(0f, maxY)
+            }
+        }
+        readyToSave = true
+    }
+    LaunchedEffect(readyToSave, editor, grid) {
+        if (!readyToSave) return@LaunchedEffect
+        snapshotFlow {
+            tick
+            val sx = grid.sx
+            val sy = grid.sy
+            val g = grid.geo
+            val sheet = editor.active.coerceIn(0, 0xFF)
+            val col = g?.cols?.indexAt(sx + g.frozenW)?.coerceIn(0, 0xFFF) ?: 0
+            val row = g?.rows?.indexAt(sy + g.frozenH)?.coerceIn(0, 0xFFF) ?: 0
+            (sheet shl 24) or (row shl 12) or col
+        }.distinctUntilChanged().collect { pos ->
+            runCatching { AppGraph.prefs.savePosition(source.uri.toString(), pos) }
+        }
+    }
 
     // The formula bar follows the cursor while not typing.
     LaunchedEffect(editor.cursor, editor.active, tick) {

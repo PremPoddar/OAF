@@ -37,7 +37,10 @@ import com.prempoddar.oaf.ui.browser.CategoryScreen
 import com.prempoddar.oaf.ui.browser.FilesHome
 import com.prempoddar.oaf.ui.browser.FolderScreen
 import com.prempoddar.oaf.ui.browser.HomeTarget
+import com.prempoddar.oaf.ui.browser.RecentsScreen
+import com.prempoddar.oaf.ui.browser.ScanShortcutScreen
 import com.prempoddar.oaf.ui.browser.SettingsScreen
+import com.prempoddar.oaf.ui.browser.Storage
 import com.prempoddar.oaf.ui.design.AboutScreen
 import com.prempoddar.oaf.ui.design.Appearance
 import com.prempoddar.oaf.ui.design.AppearanceScreen
@@ -58,6 +61,8 @@ import java.net.URLEncoder
 class MainActivity : ComponentActivity() {
     /** A file another app asked us to open. */
     private val incoming = mutableStateOf<DocSource?>(null)
+    /** A launcher shortcut waiting to open its screen. */
+    private val shortcut = mutableStateOf<ShortcutAction?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +73,7 @@ class MainActivity : ComponentActivity() {
             val settings: OafSettings? by AppGraph.prefs.settings.collectAsStateWithLifecycle(null)
             val s = settings ?: return@setContent
             OafTheme(s.appearance) {
-                OafNav(s, incoming, ::finish)
+                OafNav(s, incoming, ::finish, shortcut = shortcut)
             }
         }
     }
@@ -91,6 +96,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         if (intent.action == com.prempoddar.oaf.files.FtpService.OPEN) { com.prempoddar.oaf.files.FtpShare.openScreen.value = true; return }
+        ShortcutAction.fromIntent(intent.action)?.let { shortcut.value = it; return }
         val uri: Uri = when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data
             Intent.ACTION_SEND -> @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
@@ -110,7 +116,11 @@ class MainActivity : ComponentActivity() {
  * another app is choosing a file ([picker] is set then).
  */
 @androidx.compose.runtime.Composable
-internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableState<DocSource?>, finish: () -> Unit, picker: com.prempoddar.oaf.pick.PickRequest? = null) {
+internal fun OafNav(
+    s: OafSettings, incoming: androidx.compose.runtime.MutableState<DocSource?>, finish: () -> Unit,
+    picker: com.prempoddar.oaf.pick.PickRequest? = null,
+    shortcut: androidx.compose.runtime.MutableState<ShortcutAction?>? = null,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -165,6 +175,18 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         is HomeTarget.PdfToolTarget -> nav.navigate("pdftool/${t.tool.name}")
     }
     val back: () -> Unit = { nav.popBackStack() }
+    LaunchedEffect(shortcut?.value) {
+        val action = shortcut?.value ?: return@LaunchedEffect
+        shortcut.value = null
+        when (action) {
+            ShortcutAction.SCAN -> nav.navigate("scan") { launchSingleTop = true }
+            ShortcutAction.SEARCH -> {
+                val root = Storage.roots(context).firstOrNull()?.dir
+                if (root != null) nav.navigate("folder/${enc(root.path)}?search=true&focus=") { launchSingleTop = true; popUpTo("browser") }
+            }
+            ShortcutAction.RECENTS -> nav.navigate("recents") { launchSingleTop = true }
+        }
+    }
     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
     NavHost(
         nav, picker?.startRoute ?: "browser",
@@ -172,6 +194,16 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
         popEnterTransition = { fadeIn() }, popExitTransition = { slideOutHorizontally { it / 6 } + fadeOut() },
     ) {
         composable("browser") { FilesHome(onOpen = ::open, onGo = ::go) }
+        composable("recents") { RecentsScreen(onOpen = ::open, onBack = back) }
+        composable("scan") {
+            ScanShortcutScreen(
+                onOpen = { source ->
+                    if (picker != null) picker.offer(context, source)
+                    else nav.navigate("view/" + URLEncoder.encode(AppGraph.put(source), "UTF-8") + "?outside=false") { popUpTo("browser") }
+                },
+                onDone = back,
+            )
+        }
         composable(
             "folder/{path}?search={search}&focus={focus}",
             arguments = listOf(navArgument("search") { type = NavType.BoolType; defaultValue = false }, navArgument("focus") { type = NavType.StringType; defaultValue = "" }),
@@ -227,6 +259,7 @@ internal fun OafNav(s: OafSettings, incoming: androidx.compose.runtime.MutableSt
                     Credit("Apache Commons Compress", "Apache 2.0"), Credit("XZ for Java", "Public domain"),
                     Credit("junrar", "UnRAR licence"), Credit("commonmark-java", "BSD 2-Clause"),
                     Credit("AndroidSVG", "Apache 2.0"), Credit("AndroidX Media3", "Apache 2.0"),
+                    Credit("ZXing", "Apache 2.0"),
                     Credit("Apache Commons Net", "Apache 2.0"), Credit("JSch", "BSD"), Credit("SMBJ", "Apache 2.0"), Credit("OkHttp", "Apache 2.0"),
                     Credit("Literata, Inter, JetBrains Mono", "SIL Open Font License"),
                 ),

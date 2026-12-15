@@ -5,13 +5,21 @@ import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.io.DocSource
 import io.github.artcraftandroid.pdfcraft.ui.AppViewModel
+import io.github.artcraftandroid.pdfcraft.ui.OpenDocument
 import io.github.artcraftandroid.pdfcraft.ui.PdfCraftHost
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,11 +34,35 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
     val vm: AppViewModel = remember(activity) {
         ViewModelProvider(activity, activity.defaultViewModelProviderFactory).get(AppViewModel::class.java)
     }
+    val key = source.uri.toString()
+    var restoredDoc by remember(key) { mutableStateOf<OpenDocument?>(null) }
     LaunchedEffect(source.uri) {
+        val savedPage = runCatching { AppGraph.prefs.position(key) }.getOrDefault(0)
+        val previous = vm.document
         // A content URI from a picker or another app is copied in while its permission lasts;
         // the engine works on real paths, and some providers stop handing their URI out later.
         val ready = withContext(Dispatchers.IO) { DocSource.received(activity, source.uri, source.mime) }
         vm.open(ready.file?.let { android.net.Uri.fromFile(it) } ?: ready.uri)
+        val doc = snapshotFlow { vm.document }.first { it != null && it !== previous } ?: return@LaunchedEffect
+        val page = savedPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+        if (doc.viewer.currentPage != page) {
+            vm.pendingPage = page
+            vm.pendingSpot = null
+            if (doc.viewer.viewW > 0f) {
+                doc.viewer.goToPage(page)
+                vm.pendingPage = null
+            }
+        } else {
+            vm.pendingPage = null
+            vm.pendingSpot = null
+        }
+        restoredDoc = doc
+    }
+    LaunchedEffect(key, restoredDoc) {
+        val doc = restoredDoc ?: return@LaunchedEffect
+        snapshotFlow { if (vm.pendingPage == null) doc.viewer.currentPage else null }
+            .distinctUntilChanged()
+            .collect { page -> if (page != null) runCatching { AppGraph.prefs.savePosition(key, page) } }
     }
     PdfCraftHost(vm, onClose = {
         // Unsaved changes are offered as Save, Discard or Cancel before OAF's screen goes away.

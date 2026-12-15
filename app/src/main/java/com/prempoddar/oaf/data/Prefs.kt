@@ -43,6 +43,8 @@ data class OafSettings(
     val descending: Boolean = false,
     /** Light or dark pages in the viewers, whatever the rest of the app uses; SYSTEM follows the app. */
     val viewerMode: Appearance.Mode = Appearance.Mode.SYSTEM,
+    /** Keep the screen awake while a document is open. */
+    val keepScreenOn: Boolean = false,
     val showHidden: Boolean = false,
     val grid: Boolean = true,
     val foldersFirst: Boolean = true,
@@ -65,6 +67,8 @@ data class OafSettings(
     val grids: Map<String, Boolean> = emptyMap(),
     /** Light or dark pages chosen for each file, so one PDF can differ from the rest. */
     val viewerModes: Map<String, Appearance.Mode> = emptyMap(),
+    /** Searches typed in the browser, newest first. */
+    val recentSearches: List<String> = emptyList(),
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -97,6 +101,8 @@ class Prefs(private val context: Context) {
         val autoUpdate = booleanPreferencesKey("auto_update")
         val grids = stringPreferencesKey("folder_grids")
         val viewerModes = stringPreferencesKey("file_viewer_modes")
+        val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+        val recentSearches = stringPreferencesKey("recent_searches")
     }
 
     val settings: Flow<OafSettings> = context.dataStore.data.map { it.toSettings() }
@@ -125,6 +131,8 @@ class Prefs(private val context: Context) {
             p[K.autoUpdate] = n.autoUpdate
             p[K.grids] = json.encodeToString(boolMap, n.grids)
             p[K.viewerModes] = json.encodeToString(stringMap, n.viewerModes.mapValues { it.value.name })
+            p[K.keepScreenOn] = n.keepScreenOn
+            p[K.recentSearches] = json.encodeToString(strings, n.recentSearches)
         }
     }
 
@@ -165,6 +173,8 @@ class Prefs(private val context: Context) {
             grids = this[K.grids]?.let { runCatching { json.decodeFromString(boolMap, it) }.getOrNull() } ?: d.grids,
             viewerModes = this[K.viewerModes]?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }
                 ?.mapNotNull { (uri, name) -> Appearance.Mode.entries.firstOrNull { it.name == name }?.let { uri to it } }?.toMap() ?: d.viewerModes,
+            keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
+            recentSearches = this[K.recentSearches]?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.recentSearches,
         )
     }
 

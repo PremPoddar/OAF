@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name">OAF</string>
     <string name="save_as">Save as…</string>
+    <string name="shortcut_scan_short">Scan</string>
+    <string name="shortcut_scan_long">Scan a document</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search files</string>
+    <string name="shortcut_recents_short">Recents</string>
+    <string name="shortcut_recents_long">Open recent files</string>
 </resources>

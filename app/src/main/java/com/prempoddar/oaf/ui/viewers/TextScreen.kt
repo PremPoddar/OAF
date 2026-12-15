@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -65,6 +67,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.io.readNBytesCompat
@@ -100,6 +104,7 @@ import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TablesExtension
@@ -110,8 +115,8 @@ private const val EDIT_LIMIT = 2L * 1024 * 1024
 private const val HIGHLIGHT_EDIT_LIMIT = 300_000
 
 private sealed interface TextLoaded {
-    data class Small(val text: String, val format: TextFormat) : TextLoaded
-    data class Big(val index: LineIndex) : TextLoaded
+    data class Small(val text: String, val format: TextFormat, val position: Int = 0) : TextLoaded
+    data class Big(val index: LineIndex, val position: Int = 0) : TextLoaded
     data class Failed(val reason: String) : TextLoaded
 }
 
@@ -148,14 +153,17 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     val chrome = rememberChrome()
+    val speaker = rememberTextSpeaker()
     val highlighter = remember(source.kind, source.lang) { Highlighter.forKind(source.kind, source.lang) }
     val isCode = highlighter != null || source.kind == FileKind.CODE
     val loaded by produceState<TextLoaded?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val file = source.local(context)
+                val position = runCatching { AppGraph.prefs.position(source.uri.toString()) }.getOrDefault(0)
                 val format = TextLoad.format(file.inputStream().use { it.readNBytesCompat(8192) })
-                if (file.length() <= EDIT_LIMIT) TextLoaded.Small(TextLoad.read(file, format), format) else TextLoaded.Big(LineIndex(file, format))
+                if (file.length() <= EDIT_LIMIT) TextLoaded.Small(TextLoad.read(file, format), format, position)
+                else TextLoaded.Big(LineIndex(file, format), position)
             }.getOrElse { TextLoaded.Failed(it.message ?: "Couldn't read this file") }
         }
     }
@@ -195,6 +203,26 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             if (ok) { saved = value.text; Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show() } else saveCopy.launch(source.name)
         }
     }
+    fun readAloud() {
+        if (speaker.speaking) { speaker.stop(); return }
+        when (val l = loaded) {
+            is TextLoaded.Small -> speaker.speak(if (source.kind == FileKind.HTML && rendered) htmlToText(value.text) else value.text)
+            is TextLoaded.Big -> scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        buildString {
+                            for (i in 0 until l.index.count) {
+                                if (i > 0) append('\n')
+                                append(l.index.line(i))
+                            }
+                        }
+                    }.getOrNull()
+                }
+                if (!text.isNullOrBlank()) speaker.speak(text)
+            }
+            else -> Unit
+        }
+    }
 
     BackHandler(enabled = dirty || findOpen) { if (findOpen) findOpen = false else confirmLeave = true }
 
@@ -231,6 +259,13 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                     DropdownMenuItem(text = { Text("Larger text") }, onClick = tap { menu = false; fontScale = (fontScale + 0.15f).coerceAtMost(2.5f) })
                     DropdownMenuItem(text = { Text("Smaller text") }, onClick = tap { menu = false; fontScale = (fontScale - 0.15f).coerceAtLeast(0.6f) })
                     if (editing) DropdownMenuItem(text = { Text("Save a copy…") }, onClick = tap { menu = false; saveCopy.launch(source.name) })
+                    if (loaded is TextLoaded.Small || loaded is TextLoaded.Big) {
+                        DropdownMenuItem(
+                            text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
+                            leadingIcon = { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null) },
+                            onClick = tap { menu = false; readAloud() },
+                        )
+                    }
                     DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; (loaded as? TextLoaded.Small)?.let { l -> Printing.printHtml(context, source.name, PrintHtml.text(source.name, if (editing) value.text else l.text, markdown = source.kind == FileKind.MARKDOWN)) } })
                     DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
                     DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
@@ -243,7 +278,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
         when (val l = loaded) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             is TextLoaded.Failed -> Text(l.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 80.dp))
-            is TextLoaded.Big -> LinesView(count = l.index.count, line = { l.index.line(it) }, style = style, numbers = isCode, wrap = wrap, insets = insets, onTap = chrome::toggle, highlighter = null, paper = paper)
+            is TextLoaded.Big -> LinesView(count = l.index.count, line = { l.index.line(it) }, style = style, numbers = isCode, wrap = wrap, insets = insets, onTap = chrome::toggle, highlighter = null, paper = paper, initial = l.position, uri = source.uri.toString())
             is TextLoaded.Small -> when {
                 editing -> Column(Modifier.fillMaxSize().imePadding().padding(top = insets.calculateTopPadding() + 64.dp)) {
                     if (findOpen) FindBar(value, onChange = { v -> undo += value; value = v }, onClose = { findOpen = false })
@@ -271,7 +306,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                         (p ?: l.text).split('\n')
                     }
                     val modes = remember(shown, highlighter) { lineModes(shown, highlighter) }
-                    LinesView(shown.size, { shown[it] }, style, isCode, wrap, insets, chrome::toggle, highlighter, paper, modes)
+                    LinesView(shown.size, { shown[it] }, style, isCode, wrap, insets, chrome::toggle, highlighter, paper, modes, initial = l.position, uri = source.uri.toString())
                 }
             }
         }
@@ -299,8 +334,16 @@ private fun lineModes(lines: List<String>, h: Highlighter?): Array<Highlighter.M
 private fun LinesView(
     count: Int, line: (Int) -> String, style: androidx.compose.ui.text.TextStyle, numbers: Boolean, wrap: Boolean,
     insets: PaddingValues, onTap: () -> Unit, highlighter: Highlighter?, paper: Paper, modes: Array<Highlighter.Mode>? = null,
+    initial: Int = 0, uri: String? = null,
 ) {
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = initial.coerceIn(0, (count - 1).coerceAtLeast(0)))
+    if (uri != null) {
+        LaunchedEffect(state, uri) {
+            snapshotFlow { state.firstVisibleItemIndex }
+                .distinctUntilChanged()
+                .collect { i -> runCatching { AppGraph.prefs.savePosition(uri, i) } }
+        }
+    }
     val gutter = remember(count) { count.toString().length }
     val hScroll = rememberScrollState()
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {

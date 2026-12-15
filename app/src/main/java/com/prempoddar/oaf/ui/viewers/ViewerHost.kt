@@ -6,7 +6,9 @@ import com.prempoddar.oaf.ui.ViewerScaffold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -17,7 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import com.prempoddar.oaf.AppGraph
+import com.prempoddar.oaf.data.OafSettings
 import com.prempoddar.oaf.data.viewerModeAt
 import com.prempoddar.oaf.engine.Engines
 import com.prempoddar.oaf.io.DocSource
@@ -29,6 +36,15 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Unit) {
     val context = LocalContext.current
+    val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(null)
+    val keepOn = settings?.keepScreenOn == true
+    DisposableEffect(keepOn) {
+        val window = context.findActivity()?.window
+        if (keepOn && window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        } else onDispose { }
+    }
     // Null while checking; a failure means the file can't be read at all.
     val detected by produceState<Result<DocSource>?>(null, source) {
         value = withContext(Dispatchers.IO) {
@@ -75,4 +91,10 @@ fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Uni
         if (other) com.prempoddar.oaf.engine.WebEngine.viewer(s.kind)!!(s, onBack, onOpen)
         else Engines.viewerFor(s.kind)(s, onBack, onOpen)
     }
+}
+
+private fun Context.findActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

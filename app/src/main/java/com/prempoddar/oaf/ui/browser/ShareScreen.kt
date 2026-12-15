@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,12 +49,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import com.prempoddar.oaf.files.FtpServer
 import com.prempoddar.oaf.files.FtpSettings
 import com.prempoddar.oaf.files.FtpShare
@@ -230,6 +237,15 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                         }
                     }
                 }
+                state.addresses.firstOrNull()?.let { address ->
+                    val qr = remember(address) { qrBitmap(address) }
+                    if (qr != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
+                            Image(qr, contentDescription = "QR code for $address", modifier = Modifier.padding(10.dp).size(180.dp))
+                        }
+                        Text("Scan with a phone or FTP app to connect", style = MaterialTheme.typography.bodySmall, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (s.anonymous) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, Modifier.size(18.dp))
                     Text(
@@ -272,3 +288,13 @@ private fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
 private fun copy(context: android.content.Context, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Address", text))
 }
+
+private fun qrBitmap(text: String, size: Int = 512): ImageBitmap? = runCatching {
+    val hints = mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.CHARACTER_SET to "UTF-8")
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) for (x in 0 until size) {
+        pixels[y * size + x] = if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}.getOrNull()

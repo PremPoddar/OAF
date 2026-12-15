@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +61,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.slides.Deck
@@ -79,6 +83,7 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,14 +91,20 @@ import kotlinx.coroutines.withContext
 fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
-    val deck by produceState<Result<Deck>?>(null, source) {
+    val scope = rememberCoroutineScope()
+    val key = source.uri.toString()
+    val loaded by produceState<Pair<Result<Deck>, Int>?>(null, source) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            val position = runCatching { AppGraph.prefs.position(key) }.getOrDefault(0)
+            val deck = runCatching {
                 val f = source.local(context)
                 when (source.kind) { FileKind.PPT -> Slides.ppt(f); FileKind.ODP -> Slides.odp(f); else -> Slides.pptx(f) }
             }
+            deck to position
         }
     }
+    val deck = loaded?.first
+    val saved = loaded?.second ?: 0
     // Close the deck this effect was started for (not whatever has loaded since), so pictures
     // can still be read while it's on screen.
     val loadedDeck = deck
@@ -101,11 +112,14 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
     var notes by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var presenting by remember { mutableStateOf<Int?>(null) }
+    var current by remember { mutableIntStateOf(0) }
+    LaunchedEffect(saved) { if (saved > 0) current = saved }
+    fun saveSlide(i: Int) { current = i; scope.launch { runCatching { AppGraph.prefs.savePosition(key, i) } } }
     val d = deck?.getOrNull()
 
     val start = presenting
     if (d != null && start != null) {
-        Presenter(d, start) { presenting = null }
+        Presenter(d, start.coerceIn(0, (d.slides.size - 1).coerceAtLeast(0)), onPage = ::saveSlide) { presenting = null }
         return
     }
 
@@ -114,7 +128,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         subtitle = d?.let { "${source.kind.label} · ${it.slides.size} slides" + if (source.kind == FileKind.PPT) " · text only" else "" } ?: source.kind.label,
         chrome = rememberChrome(), autoHide = false, onBack = onBack,
         actions = {
-            if (d != null && d.slides.isNotEmpty()) IconButton(onClick = tap { presenting = 0 }) { Icon(Icons.Rounded.PlayArrow, "Present") }
+            if (d != null && d.slides.isNotEmpty()) IconButton(onClick = tap { presenting = current.coerceIn(0, d.slides.lastIndex) }) { Icon(Icons.Rounded.PlayArrow, "Present") }
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -129,16 +143,25 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         when {
             deck == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             d == null -> Text(deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
-            else -> LazyColumn(
-                Modifier.fillMaxSize().background(if (paper.dark) Color(0xFF0E0E0E) else Color(0xFFECE8E1)),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = 40.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                itemsIndexed(d.slides) { i, slide ->
-                    Column(Modifier.widthIn(max = 760.dp)) {
-                        Text("${i + 1}" + (slide.title?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = paper.muted, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
-                        SlideView(d, slide, Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp)).clickable { presenting = i })
-                        if (notes && slide.notes != null) Text(slide.notes, style = MaterialTheme.typography.bodyMedium, color = paper.ink, modifier = Modifier.padding(top = 8.dp))
+            else -> {
+                val list = rememberLazyListState(initialFirstVisibleItemIndex = saved.coerceIn(0, (d.slides.size - 1).coerceAtLeast(0)))
+                LaunchedEffect(list, key) {
+                    snapshotFlow { list.firstVisibleItemIndex }
+                        .distinctUntilChanged()
+                        .collect { i -> saveSlide(i) }
+                }
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.fillMaxSize().background(if (paper.dark) Color(0xFF0E0E0E) else Color(0xFFECE8E1)),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    itemsIndexed(d.slides) { i, slide ->
+                        Column(Modifier.widthIn(max = 760.dp)) {
+                            Text("${i + 1}" + (slide.title?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = paper.muted, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
+                            SlideView(d, slide, Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp)).clickable { presenting = i })
+                            if (notes && slide.notes != null) Text(slide.notes, style = MaterialTheme.typography.bodyMedium, color = paper.ink, modifier = Modifier.padding(top = 8.dp))
+                        }
                     }
                 }
             }
@@ -148,7 +171,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
 
 /** Full screen and sideways, one slide at a time; tap or swipe to move on. */
 @Composable
-private fun Presenter(deck: Deck, start: Int, onExit: () -> Unit) {
+private fun Presenter(deck: Deck, start: Int, onPage: (Int) -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     DisposableEffect(Unit) {
@@ -159,6 +182,9 @@ private fun Presenter(deck: Deck, start: Int, onExit: () -> Unit) {
     BackHandler(onBack = onExit)
     val pager = rememberPagerState(start) { deck.slides.size }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(pager, onPage) {
+        snapshotFlow { pager.currentPage }.distinctUntilChanged().collect { onPage(it) }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
             Box(Modifier.fillMaxSize().clickable { scope.launch { if (i < deck.slides.lastIndex) pager.animateScrollToPage(i + 1) else onExit() } }, contentAlignment = Alignment.Center) {

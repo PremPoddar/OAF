@@ -30,8 +30,8 @@ android {
         applicationId = "com.prempoddar.oaf"
         minSdk = 29
         targetSdk = 36
-        versionCode = 26
-        versionName = "3.1.0"
+        versionCode = 27
+        versionName = "3.2.0"
         ndk { abiFilters.addAll(rustAbis) }
     }
 
@@ -140,6 +140,7 @@ dependencies {
     implementation(libs.androidx.palette)
     // The AAR of JNA, not the jar: only the AAR carries libjnidispatch.so for Android.
     implementation(libs.jna) { artifact { type = "aar" } }
+    implementation(libs.zxing.core)
     implementation(libs.poi)
     implementation(libs.poi.scratchpad)
     implementation(libs.commons.compress)

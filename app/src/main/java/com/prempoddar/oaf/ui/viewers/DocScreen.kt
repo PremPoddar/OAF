@@ -89,7 +89,9 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -115,6 +117,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -159,6 +162,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.doc.Block
 import com.prempoddar.oaf.doc.Converters
 import com.prempoddar.oaf.doc.DocBody
@@ -181,6 +185,7 @@ import com.prempoddar.oaf.ui.Paper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -189,7 +194,7 @@ import java.io.ByteArrayOutputStream
 internal class LoadedDoc(val doc: DocxDoc, val body: DocBody, val native: Boolean)
 
 private sealed interface DocState {
-    class Ready(val loaded: LoadedDoc) : DocState
+    class Ready(val loaded: LoadedDoc, val position: Int) : DocState
     class Failed(val reason: String) : DocState
 }
 
@@ -214,10 +219,13 @@ fun DocScreen(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
     val state by produceState<DocState?>(null, source) {
-        value = withContext(Dispatchers.IO) { runCatching { DocState.Ready(loadDoc(context, source)) }.getOrElse { DocState.Failed(it.message ?: "Couldn't read this document") } }
+        value = withContext(Dispatchers.IO) {
+            val position = runCatching { AppGraph.prefs.position(source.uri.toString()) }.getOrDefault(0)
+            runCatching { DocState.Ready(loadDoc(context, source), position) }.getOrElse { DocState.Failed(it.message ?: "Couldn't read this document") }
+        }
     }
     when (val s = state) {
-        is DocState.Ready -> DocBodyScreen(source, s.loaded, onBack)
+        is DocState.Ready -> DocBodyScreen(source, s.loaded, s.position, onBack)
         else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
             if (s is DocState.Failed) Text(s.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 100.dp))
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -348,11 +356,12 @@ private class Look(val styles: DocStyles, val paper: Paper, val scale: Float, va
 }
 
 @Composable
-private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, onBack: () -> Unit) {
+private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: Int, onBack: () -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val speaker = rememberTextSpeaker()
     val doc = loaded.doc
     val editor = remember { DocEditor(loaded.body) }
     var tick by remember { mutableIntStateOf(0) }
@@ -377,8 +386,13 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, onBack: () -> Un
     var selection by remember { mutableStateOf(TextRange.Zero) }
     var pending by remember { mutableStateOf<RunStyle?>(null) }
     var caretTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = savedPosition.coerceAtLeast(0))
     val chrome = rememberChrome()
+    LaunchedEffect(list, source.uri) {
+        snapshotFlow { list.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { i -> runCatching { AppGraph.prefs.savePosition(source.uri.toString(), i) } }
+    }
 
     val body = remember(tick) { editor.body }
     val labels = remember(body) { doc.numbering.labels(body.paragraphs, doc.styles) }
@@ -447,6 +461,10 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, onBack: () -> Un
     }
 
     val dirty = editor.unsaved > 0
+    fun readAloud() {
+        if (speaker.speaking) { speaker.stop(); return }
+        speaker.speak(buildString { body.paragraphs.forEachIndexed { i, p -> if (i > 0) append('\n'); append(p.text) } })
+    }
     BackHandler(enabled = editing || finding || dirty) {
         when {
             finding -> { finding = false; query = "" }
@@ -488,6 +506,11 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, onBack: () -> Un
                         HorizontalDivider()
                     }
                     DropdownMenuItem(text = { Text("Contents") }, onClick = tap { menu = false; contents = true })
+                    DropdownMenuItem(
+                        text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
+                        leadingIcon = { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null) },
+                        onClick = tap { menu = false; readAloud() },
+                    )
                     DropdownMenuItem(
                         text = { Text(if (pageView) "Reading view" else "Page view") },
                         leadingIcon = { Icon(if (pageView) Icons.AutoMirrored.Rounded.Notes else Icons.Rounded.Description, null) },

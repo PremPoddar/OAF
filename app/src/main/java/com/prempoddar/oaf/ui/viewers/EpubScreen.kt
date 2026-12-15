@@ -23,8 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Toc
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -88,6 +90,7 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     val chrome = rememberChrome()
+    val speaker = rememberTextSpeaker()
     val book by produceState<Result<EpubBook>?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching { Epub.open(source.local(context), File(context.cacheDir, "epub/${source.uri.toString().hashCode().toUInt()}")) }
@@ -109,6 +112,7 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
         }
     }
     fun savePosition(ch: Int, fraction: Float) { scope.launch { runCatching { AppGraph.prefs.savePosition(key, ch * 1000 + (fraction * 999).toInt().coerceIn(0, 999)) } } }
+    LaunchedEffect(chapter) { if (speaker.speaking) speaker.stop() }
 
     val b = book?.getOrNull()
     ViewerScaffold(
@@ -120,6 +124,16 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                 IconButton(onClick = tap { contents = true }) { Icon(Icons.AutoMirrored.Rounded.Toc, "Contents") }
                 IconButton(onClick = tap { scale = (scale - 0.1f).coerceAtLeast(0.7f) }) { Icon(Icons.Rounded.TextDecrease, "Smaller text") }
                 IconButton(onClick = tap { scale = (scale + 0.1f).coerceAtMost(2f) }) { Icon(Icons.Rounded.TextIncrease, "Larger text") }
+                IconButton(enabled = chapter >= 0, onClick = tap {
+                    if (speaker.speaking) speaker.stop()
+                    else {
+                        val file = b.chapters.getOrNull(chapter)?.file ?: return@tap
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) { runCatching { htmlToText(file.readText()) }.getOrNull() }
+                            if (!text.isNullOrBlank()) speaker.speak(text)
+                        }
+                    }
+                }) { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, if (speaker.speaking) "Stop reading" else "Read aloud") }
             }
         },
     ) {

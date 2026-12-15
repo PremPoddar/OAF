@@ -47,6 +47,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,7 +80,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
+import com.prempoddar.oaf.data.SearchDate
+import com.prempoddar.oaf.data.SearchFilter
+import com.prempoddar.oaf.data.SearchSize
+import com.prempoddar.oaf.data.SearchType
 import com.prempoddar.oaf.data.SortBy
+import com.prempoddar.oaf.data.addRecentSearch
 import com.prempoddar.oaf.files.FileOps
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.design.EmptyState
@@ -231,6 +237,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     var debounced by remember { mutableStateOf(query) }
     // Names (quick) or the words inside files (slower, so it waits a little longer).
     var inside by rememberSaveable { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(SearchFilter()) }
     LaunchedEffect(query, inside) { if (query.isNullOrBlank()) debounced = query else { delay(if (inside) 600 else 250); debounced = query } }
     // Opening search puts the caret in the field and raises the keyboard, ready to type.
     val searchFocus = remember { FocusRequester() }
@@ -241,6 +248,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             runCatching { searchFocus.requestFocus() }
             keyboard?.show()
         } else {
+            filter = SearchFilter()
             keyboard?.hide()
         }
     }
@@ -263,8 +271,9 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     var found by remember { mutableStateOf<SearchFound?>(null) }
     var searchingFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(path, debounced, inside, settings.showHidden, sortBy, sortDown, settings.foldersFirst) {
-        val q = debounced?.trim()?.lowercase(java.util.Locale.ROOT)
-        if (q.isNullOrEmpty()) { found = null; searchingFor = null; return@LaunchedEffect }
+        val raw = debounced?.trim().orEmpty()
+        val q = raw.lowercase(java.util.Locale.ROOT)
+        if (q.isEmpty()) { found = null; searchingFor = null; return@LaunchedEffect }
         found = null
         searchingFor = q
         try {
@@ -292,12 +301,15 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     found = SearchFound(sortEntries(matches.map(::entryOf), sortBy, settings.foldersFirst, sortDown), emptyMap())
                 }
             }
+            runCatching { AppGraph.prefs.update { st -> st.copy(recentSearches = addRecentSearch(st.recentSearches, raw)) } }
         } finally {
             if (searchingFor == q) searchingFor = null
         }
     }
     val querying = !debounced.isNullOrBlank()
-    val entries = if (querying) found?.entries else live?.takeIf { liveFor == path }
+    val allEntries = if (querying) found?.entries else live?.takeIf { liveFor == path }
+    val now = remember(filter, allEntries) { System.currentTimeMillis() }
+    val entries = if (querying) allEntries?.filter { filter.matches(it.kind, it.size, it.modified, now) } else allEntries
     val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
     val list = entries
     // Keep the folder's latest position, so the next visit can start there.
@@ -361,6 +373,18 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                 val searchIn = if (root != null && root.dir.path == dir.path) root.label else dir.name.ifEmpty { "storage" }
                 PillTextField(query!!, { query = it }, "Search in $searchIn", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
                 com.prempoddar.oaf.ui.design.ChoiceChips(listOf(false to "Names", true to "Inside files"), inside, { inside = it }, Modifier.padding(horizontal = 16.dp))
+                SearchFilterBar(filter, { filter = it })
+                if (query.isNullOrBlank() && settings.recentSearches.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Recent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        settings.recentSearches.forEach { q ->
+                            AssistChip(onClick = tap { query = q }, label = { Text(q, maxLines = 1) })
+                        }
+                    }
+                }
                 if (!query.isNullOrBlank() && (searchingFor != null || query != debounced)) {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
                 }
@@ -369,12 +393,20 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
 
             when {
                 list == null -> Box(Modifier.weight(1f).fillMaxWidth())
-                list.isEmpty() -> EmptyState(
-                    if (query.isNullOrBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
-                    if (query.isNullOrBlank()) "This folder is empty" else "Nothing matches “$query”",
-                    if (query.isNullOrBlank()) "Paste something here or create a new folder." else if (inside) "Looked inside documents, sheets, slides, PDFs and text in this folder and below." else "Search looks in this folder and every folder inside it.",
-                    Modifier.weight(1f).fillMaxWidth(),
-                )
+                list.isEmpty() -> {
+                    val filteredOut = querying && filter.active && found?.entries?.isNotEmpty() == true
+                    EmptyState(
+                        if (query.isNullOrBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
+                        if (query.isNullOrBlank()) "This folder is empty" else if (filteredOut) "No results fit these filters" else "Nothing matches “$query”",
+                        when {
+                            query.isNullOrBlank() -> "Paste something here or create a new folder."
+                            filteredOut -> "Try another type, date or size, or clear the filters."
+                            inside -> "Looked inside documents, sheets, slides, PDFs and text in this folder and below."
+                            else -> "Search looks in this folder and every folder inside it."
+                        },
+                        Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
                 else -> LazyVerticalGrid(
                     state = gridState,
                     columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
@@ -451,6 +483,33 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         }
     }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }
+}
+
+@Composable
+private fun SearchFilterBar(filter: SearchFilter, onChange: (SearchFilter) -> Unit) {
+    val types: List<Pair<String, SearchType?>> = listOf<Pair<String, SearchType?>>("Any type" to null) + SearchType.entries.map { it.label to (it as SearchType?) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterMenuChip(if (filter.type != null) filter.type!!.label else "Type", filter.type != null, types) { t -> onChange(filter.copy(type = t)) }
+        FilterMenuChip(if (filter.date != SearchDate.ANY) filter.date.label else "Date", filter.date != SearchDate.ANY, SearchDate.entries.map { it.label to it }) { d -> onChange(filter.copy(date = d)) }
+        FilterMenuChip(if (filter.size != SearchSize.ANY) filter.size.label else "Size", filter.size != SearchSize.ANY, SearchSize.entries.map { it.label to it }) { s -> onChange(filter.copy(size = s)) }
+        if (filter.active) AssistChip(onClick = tap { onChange(SearchFilter()) }, label = { Text("Clear") })
+    }
+}
+
+@Composable
+private fun <T> FilterMenuChip(label: String, selected: Boolean, options: List<Pair<String, T>>, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(selected = selected, onClick = tap { open = true }, label = { Text(label, maxLines = 1) })
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            options.forEach { (text, value) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = tap { open = false; onPick(value) })
+            }
+        }
+    }
 }
 
 @Composable

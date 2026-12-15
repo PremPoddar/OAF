@@ -1,0 +1,5 @@
+• A rebuilt image editor: undo, redo, hold to compare and save in one bar, with a compact tool dock that keeps the picture large.
+• Edit a picture's date, time, location and caption, or copy the date, time and location from another image or video.
+• Details are saved in JPEG, PNG and WebP copies. Invalid coordinates stop the save with a clear message.
+• A clearer save sheet with format, size limit, quality and keep original details.
+• An App website link in About.

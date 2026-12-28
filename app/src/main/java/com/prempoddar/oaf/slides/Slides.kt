@@ -1,6 +1,6 @@
 package com.prempoddar.oaf.slides
 
-import com.prempoddar.oaf.R
+import com.prempoddar.oaf.R as AppR
 import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.xml.Xml
 import com.prempoddar.oaf.xml.descendants
@@ -115,7 +115,7 @@ object Slides {
                 .associate { it.getAttribute("Id") to resolve(dir, it.getAttribute("Target")) }
             return Part(path, Xml.parse(data).documentElement, rels)
         }
-        val pres = part("ppt/presentation.xml") ?: error(SysText.get(R.string.sys_not_powerpoint, "Not a PowerPoint file"))
+        val pres = part("ppt/presentation.xml") ?: error(SysText.get(AppR.string.sys_not_powerpoint, "Not a PowerPoint file"))
         val size = pres.root.kid("sldSz")
         val width = (size?.getAttribute("cx")?.toFloatOrNull() ?: 9144000f) / EMU
         val height = (size?.getAttribute("cy")?.toFloatOrNull() ?: 6858000f) / EMU
@@ -391,7 +391,7 @@ object Slides {
     fun odp(file: File): Deck {
         val zip = ZipFile(file)
         fun bytes(path: String) = zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
-        val content = Xml.parse(bytes("content.xml") ?: error(SysText.get(R.string.sys_not_opendocument_presentation, "Not an OpenDocument presentation"))).documentElement
+        val content = Xml.parse(bytes("content.xml") ?: error(SysText.get(AppR.string.sys_not_opendocument_presentation, "Not an OpenDocument presentation"))).documentElement
         val styles = bytes("styles.xml")?.let { Xml.parse(it).documentElement }
         val layout = styles?.getElementsByTagNameNS(STYLE, "page-layout-properties")?.item(0) as? Element
         val width = length(layout?.getAttributeNS(FO, "page-width")) ?: 792f

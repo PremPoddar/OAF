@@ -52,20 +52,20 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         .map { RemoteEntry(it.name, RemotePath.join(path, it.name), it.isDirectory, it.size, it.timestamp?.timeInMillis ?: 0) }
 
     @Synchronized override fun read(path: String): InputStream {
-        val s = c.retrieveFileStream(RemotePath.normal(path)) ?: throw IOException(SysText.get(R.string.sys_remote_couldnt_read_detail, "Couldn't read %1$s (%2$s)", RemotePath.name(path), c.replyString.trim()))
+        val s = c.retrieveFileStream(RemotePath.normal(path)) ?: throw IOException(SysText.get(R.string.sys_remote_couldnt_read_detail, "Couldn't read %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
         // The transfer only finishes once the server confirms it, after the stream is closed.
         return object : FilterInputStream(s) { override fun close() { super.close(); synchronized(this@FtpFs) { c.completePendingCommand() } } }
     }
 
     @Synchronized override fun write(path: String, input: InputStream, size: Long) {
-        if (!c.storeFile(RemotePath.normal(path), input)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1$s (%2$s)", RemotePath.name(path), c.replyString.trim()))
+        if (!c.storeFile(RemotePath.normal(path), input)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
     }
 
     @Synchronized override fun delete(entry: RemoteEntry) {
         if (entry.dir) {
             list(entry.path).forEach { delete(it) }
-            if (!c.removeDirectory(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1$s", entry.name))
-        } else if (!c.deleteFile(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1$s", entry.name))
+            if (!c.removeDirectory(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", entry.name))
+        } else if (!c.deleteFile(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", entry.name))
     }
 
     @Synchronized override fun rename(from: String, to: String) { if (!c.rename(RemotePath.normal(from), RemotePath.normal(to))) throw IOException(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename")) }
@@ -182,7 +182,7 @@ internal class WebDavFs(private val server: Server, password: String) : RemoteFs
     private fun call(b: Request.Builder): okhttp3.Response {
         auth?.let { b.header("Authorization", it) }
         val r = http.newCall(b.build()).execute()
-        if (!r.isSuccessful) { r.close(); throw IOException(SysText.get(R.string.sys_webdav_server_said, "The server said %1$d %2$s", r.code, r.message)) }
+        if (!r.isSuccessful) { r.close(); throw IOException(SysText.get(R.string.sys_webdav_server_said, "The server said %1\$d %2\$s", r.code, r.message)) }
         return r
     }
 

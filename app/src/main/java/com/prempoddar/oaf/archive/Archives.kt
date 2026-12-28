@@ -197,7 +197,7 @@ object Archives {
             found = true
             true
         }
-        if (!found) throw ArchiveException(SysText.get(R.string.sys_archive_entry_missing, "%1$s isn't in the archive", path), R.string.sys_archive_entry_missing, listOf(path))
+        if (!found) throw ArchiveException(SysText.get(R.string.sys_archive_entry_missing, "%1\$s isn't in the archive", path), R.string.sys_archive_entry_missing, listOf(path))
     }
 
     /** Extracts everything (or the entries under [prefix]) into [dir]. Returns the number of files written. */

@@ -75,12 +75,8 @@ jobs:
           import pathlib
           p = pathlib.Path('app/build.gradle.kts')
           s = p.read_text()
-          old = '''        create("fast") {
-              initWith(getByName("release"))'''
-          new = '''        create("fast") {
-              initWith(getByName("release"))
-              applicationIdSuffix = ".fa"
-              versionNameSuffix = "-fa"'''
+          old = 'initWith(getByName("release"))'
+          new = old + '\n            applicationIdSuffix = ".fa"\n            versionNameSuffix = "-fa"'
           assert old in s, 'fast build type not found'
           p.write_text(s.replace(old, new, 1))
           print('patched')

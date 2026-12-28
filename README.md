@@ -13,6 +13,8 @@
 
 **[Website](https://prempoddar.is-a.dev/OAF/)** · **[Download APK](https://github.com/PremPoddar/OAF/releases/latest)** · **[F-Droid repo](https://prempoddar.is-a.dev/fdroid/repo?fingerprint=20F46BCD5B9E4B19110876DC32B192014D4BC8B87745EAC024C59055D8A25193)** · **[Privacy](https://prempoddar.is-a.dev/OAF/privacy/)** · **[Report a problem](https://github.com/PremPoddar/OAF/issues)**
 
+**English** · **[فارسی](README.fa.md)**
+
 </div>
 
 ---

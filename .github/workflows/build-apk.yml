@@ -69,15 +69,15 @@ jobs:
 
       # Side-by-side test build: different applicationId so it installs next to the
       # original OAF instead of clashing with its signature. Build-time only patch.
-      - name: Mark as side-by-side test build
+      - name: Mark as side-by-side build
         run: |
           python3 - <<'PY'
           import pathlib
           p = pathlib.Path('app/build.gradle.kts')
           s = p.read_text()
-          old = 'initWith(getByName("release"))'
+          old = 'isShrinkResources = true'
           new = old + '\n            applicationIdSuffix = ".fa"\n            versionNameSuffix = "-fa"'
-          assert old in s, 'fast build type not found'
+          assert s.count(old) == 1, 'release build type not found'
           p.write_text(s.replace(old, new, 1))
           print('patched')
           PY
@@ -110,23 +110,24 @@ jobs:
               print('fetched', name)
           PY
 
-      - name: Build APK (fast build type, arm64)
-        run: ./gradlew :app:assembleFast --stacktrace
+      - name: Build APK (release build type, arm64)
+        run: ./gradlew :app:assembleRelease --stacktrace
 
-      # The fast build is unsigned without the release keystore; sign it with a
-      # throwaway debug key so it installs on a phone.
-      - name: Sign APK with debug key
+      # The release build is unsigned without upstream's keystore. Sign it with the
+      # fork's stable test key (.github/oaf-fa.p12, password "android", alias
+      # "oaf-fa"; a test key only, like a debug keystore) so updates install over
+      # earlier Persian builds instead of clashing with a fresh key each run.
+      - name: Sign APK
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/fast -name '*.apk' | head -n 1)
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
           test -n "$APK" && test -s "$APK"
           echo "Built: $APK"
           BT="$ANDROID_HOME/build-tools/36.0.0"
-          keytool -genkeypair -v -keystore /tmp/debug.keystore -storepass android \
-            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          KS=.github/oaf-fa.p12; ALIAS=oaf-fa
+          test -s "$KS"
           "$BT/zipalign" -f -p 4 "$APK" /tmp/OAF-fa-aligned.apk
-          "$BT/apksigner" sign --ks /tmp/debug.keystore --ks-pass pass:android \
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass pass:android \
             --key-pass pass:android --out OAF-fa.apk /tmp/OAF-fa-aligned.apk
           "$BT/apksigner" verify --verbose OAF-fa.apk
           ls -lh OAF-fa.apk

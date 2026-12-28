@@ -92,7 +92,6 @@ import com.prempoddar.oaf.ui.design.PillTextField
 import com.prempoddar.oaf.ui.design.SettingsRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
 import java.util.Date
 
 private enum class AppSort { NAME, SIZE, UPDATED }
@@ -225,7 +224,7 @@ fun AppsScreen(onBack: () -> Unit) {
                         Text(app.label, style = MaterialTheme.typography.titleLarge)
                         Text(app.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            stringResource(R.string.browser_app_version_info, app.version, humanSize(app.size), DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(app.updated))),
+                            stringResource(R.string.browser_app_version_info, app.version, humanSize(app.size), dateMedium(LocalConfiguration.current.locales[0], app.updated)),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

@@ -70,7 +70,6 @@ import com.prempoddar.oaf.ui.familyColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DateFormat
 import java.util.Date
 import java.util.zip.ZipFile
 
@@ -313,7 +312,7 @@ fun extLabel(k: FileKind) = when (k) {
 @Composable
 fun describe(e: Entry, extra: String? = null): String = listOfNotNull(
     if (e.isDir) pluralStringResource(R.plurals.browser_items_count, e.children, e.children) else humanSize(e.size),
-    DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(e.modified)),
+    dateMedium(LocalConfiguration.current.locales[0], e.modified),
     extra,
 ).joinToString(" · ")
 

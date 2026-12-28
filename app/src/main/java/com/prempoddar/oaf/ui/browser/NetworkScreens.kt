@@ -107,7 +107,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
 
@@ -360,7 +359,7 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                                 KindMark(kind)
                                 Column(Modifier.weight(1f)) {
                                     MiddleText(e.name, MaterialTheme.typography.titleMedium)
-                                    val date = if (e.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(e.modified)) else null
+                                    val date = if (e.modified > 0) dateMedium(LocalConfiguration.current.locales[0], e.modified) else null
                                     Text(listOfNotNull(if (e.dir) stringResource(R.string.browser_folder_label) else humanSize(e.size), date).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 IconButton(onClick = tap { menuFor = e }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.browser_more_for, e.name)) }

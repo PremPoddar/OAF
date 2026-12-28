@@ -59,20 +59,43 @@ object Storage {
 }
 
 /**
+ * Formatters are expensive to create (the Persian ones load ICU calendar data), and
+ * file lists ask for a size and a date per row while scrolling, so they are cached
+ * per thread: java.text formats are not thread-safe.
+ */
+private val formatters = ThreadLocal.withInitial { mutableMapOf<String, java.text.Format>() }
+
+private fun cached(key: String, make: () -> java.text.Format): java.text.Format =
+    formatters.get()!!.getOrPut(key, make)
+
+/** A medium date ("12 Dey 1404" in Persian) without building a formatter per row. */
+fun dateMedium(locale: java.util.Locale, time: Long): String =
+    (cached("date:$locale") { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale) }
+        as java.text.DateFormat).format(java.util.Date(time))
+
+/** An integer in the locale's digits, cached like [dateMedium]. */
+fun intText(locale: java.util.Locale, value: Long): String =
+    (cached("int:$locale") { java.text.NumberFormat.getIntegerInstance(locale) }
+        as java.text.NumberFormat).format(value)
+
+/**
  * A size for display, in the app locale: Persian digits and decimal separator when the
  * locale is fa (NumberFormat follows Locale.getDefault, which the per-app language sets).
  * Unit symbols stay KB/MB/GB/TB.
  */
 fun humanSize(bytes: Long): String {
     val locale = java.util.Locale.getDefault()
-    if (bytes < 1024) return "${java.text.NumberFormat.getIntegerInstance(locale).format(bytes)} B"
+    if (bytes < 1024) return "${intText(locale, bytes)} B"
     val units = listOf("KB", "MB", "GB", "TB")
     var v = bytes / 1024.0
     var i = 0
     while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
-    val number = java.text.NumberFormat.getNumberInstance(locale).apply {
-        minimumFractionDigits = if (v < 10) 1 else 0
-        maximumFractionDigits = if (v < 10) 1 else 0
-    }.format(v)
+    val digits = if (v < 10) 1 else 0
+    val number = (cached("num:$locale:$digits") {
+        java.text.NumberFormat.getNumberInstance(locale).apply {
+            minimumFractionDigits = digits
+            maximumFractionDigits = digits
+        }
+    } as java.text.NumberFormat).format(v)
     return "$number ${units[i]}"
 }

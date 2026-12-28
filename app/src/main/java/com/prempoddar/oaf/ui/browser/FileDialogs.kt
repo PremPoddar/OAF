@@ -221,7 +221,7 @@ fun DetailsSheet(file: File, onDismiss: () -> Unit) {
                 context.getString(R.string.common_name) to file.name,
                 context.getString(R.string.browser_where_label) to (file.parent ?: "/"),
                 context.getString(R.string.common_type) to if (dir) context.getString(R.string.browser_folder_label) else (android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: kindOf(file).name.lowercase()),
-                context.getString(R.string.common_size) to if (dir) humanSize(FileOps.size(file)) else context.getString(R.string.browser_size_with_bytes, humanSize(FileOps.size(file)), java.text.NumberFormat.getIntegerInstance(locale).format(file.length())),
+                context.getString(R.string.common_size) to if (dir) humanSize(FileOps.size(file)) else context.getString(R.string.browser_size_with_bytes, humanSize(FileOps.size(file)), intText(locale, file.length())),
                 if (dir) context.getString(R.string.browser_contains_label) to context.resources.getQuantityString(R.plurals.browser_files_count, files, files) else null,
                 context.getString(R.string.browser_modified_label) to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(file.lastModified())),
                 context.getString(R.string.browser_hidden_label) to context.getString(if (file.name.startsWith(".")) R.string.common_yes else R.string.common_no),

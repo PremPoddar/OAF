@@ -114,7 +114,7 @@ private fun SectionHeader(label: String, count: Int) {
         "0–9" -> stringResource(R.string.browser_digits_section)
         else -> label
     }
-    val countText = java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count)
+    val countText = intText(LocalConfiguration.current.locales[0], count.toLong())
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
         Text(shown, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         Text("  $countText", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

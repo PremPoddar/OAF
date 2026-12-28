@@ -63,13 +63,13 @@ import com.prempoddar.oaf.io.readNBytesCompat
 import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.browser.KindMark
+import com.prempoddar.oaf.ui.browser.dateMedium
 import com.prempoddar.oaf.ui.browser.humanSize
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DateFormat
 import java.util.Date
 
 private sealed interface ArchiveState {
@@ -205,7 +205,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                                 val itemCount = s.entries.count { it.parent == e.path.trimEnd('/') }
                                 val bits = listOfNotNull(
                                     if (e.isDirectory) pluralStringResource(R.plurals.archive_item_count, itemCount, itemCount) else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
-                                    e.modified?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) },
+                                    e.modified?.let { dateMedium(java.util.Locale.getDefault(), it) },
                                 )
                                 Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = paper.muted)
                             }

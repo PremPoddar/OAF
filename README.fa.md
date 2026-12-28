@@ -9,7 +9,7 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
-**[دانلود نسخه فارسی](https://github.com/Noperi-00/OAF/releases/latest)** · **[پروژه اصلی](https://github.com/PremPoddar/OAF)** · **[گزارش مشکل](https://github.com/Noperi-00/OAF/issues)**
+**[دانلود](https://github.com/PremPoddar/OAF/releases/latest)** · **[وب‌سایت](https://prempoddar.is-a.dev/OAF/)** · **[گزارش مشکل](https://github.com/PremPoddar/OAF/issues)**
 
 **[English](README.md)** · **فارسی**
 
@@ -17,9 +17,8 @@
 
 ---
 
-> **این نسخه فارسی OAF است.** رابط کاربری کاملاً فارسی و راست‌چین شده، با فونت وزیرمتن و اعداد فارسی.
+> رابط کاربری OAF فارسی و راست‌چین هم دارد، با فونت وزیرمتن و اعداد فارسی.
 > زبان برنامه از **تنظیمات ← زبان** قابل انتخاب است: پیش‌فرض سیستم، English یا فارسی؛ حتی اگر زبان گوشی انگلیسی باشد.
-> این نسخه کنار OAF اصلی نصب می‌شود و جای آن را نمی‌گیرد.
 
 ‏**OAF یعنی Open Any File: هر فایلی را روی گوشی باز می‌کند و بیشترشان را ویرایش هم می‌کند.** ‏PDF، ورد و اکسل،
 اسلاید، کتاب، فایل فشرده، عکس، موسیقی و ویدیو؛ همه در یک برنامه آرام و سریع که اول خواندن را مهم می‌داند:

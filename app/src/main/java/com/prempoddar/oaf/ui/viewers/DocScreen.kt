@@ -227,7 +227,7 @@ fun DocScreen(source: DocSource, onBack: () -> Unit) {
     when (val s = state) {
         is DocState.Ready -> DocBodyScreen(source, s.loaded, s.position, onBack)
         else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
-            if (s is DocState.Failed) Text(s.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 100.dp))
+            if (s is DocState.Failed) ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
     }

@@ -11,15 +11,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,13 +43,32 @@ import com.prempoddar.oaf.ui.design.EmptyState
 import com.prempoddar.oaf.ui.design.ExpressiveScaffold
 import com.prempoddar.oaf.ui.design.SettingsGroup
 import com.prempoddar.oaf.ui.design.SettingsRow
+import com.prempoddar.oaf.ui.design.tap
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
 fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
-    ExpressiveScaffold("Recents", onBack = onBack) { pad ->
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var rowMenu by remember { mutableStateOf<String?>(null) }
+    ExpressiveScaffold(
+        "Recents", onBack = onBack,
+        actions = {
+            if (settings.recents.isNotEmpty()) Box {
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More options") }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Clear all") },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
+                        onClick = tap { menu = false; scope.launch { AppGraph.prefs.update { it.copy(recents = emptyList()) } } },
+                    )
+                }
+            }
+        },
+    ) { pad ->
         if (settings.recents.isEmpty()) {
             EmptyState(
                 Icons.Rounded.History, "No recent files", "Files you open show up here.",
@@ -52,11 +80,27 @@ fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
                     SettingsGroup {
                         settings.recents.forEach { r ->
                             val kind = runCatching { FileKind.valueOf(r.kind) }.getOrDefault(FileKind.UNKNOWN)
-                            SettingsRow(r.name, kind.label, Icons.Rounded.History, onClick = {
-                                val uri = Uri.parse(r.uri)
-                                val file = if (uri.scheme == "file") uri.path?.let(::File) else null
-                                onOpen(file?.let(DocSource::fromFile) ?: DocSource.fromUri(context, uri))
-                            }) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Box {
+                                SettingsRow(
+                                    r.name, kind.label, Icons.Rounded.History,
+                                    onClick = {
+                                        val uri = Uri.parse(r.uri)
+                                        val file = if (uri.scheme == "file") uri.path?.let(::File) else null
+                                        onOpen(file?.let(DocSource::fromFile) ?: DocSource.fromUri(context, uri))
+                                    },
+                                    onLongClick = { rowMenu = r.uri },
+                                ) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                DropdownMenu(rowMenu == r.uri, onDismissRequest = { rowMenu = null }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from Recents") },
+                                        leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                                        onClick = tap {
+                                            rowMenu = null
+                                            scope.launch { AppGraph.prefs.update { st -> st.copy(recents = st.recents.filter { it.uri != r.uri }) } }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

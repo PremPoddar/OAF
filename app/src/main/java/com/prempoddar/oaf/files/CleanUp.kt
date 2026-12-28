@@ -24,6 +24,12 @@ object CleanUp {
     /** Folders a phone needs or that belong to apps; their contents aren't ours to suggest. */
     private val skip = setOf("Android", ".thumbnails", ".Trash")
 
+    /** OS-standard top-level folders: apps expect them to exist, so they aren't junk when empty. */
+    private val standardFolders = setOf(
+        "dcim", "documents", "download", "downloads", "music", "movies", "pictures",
+        "alarms", "ringtones", "notifications", "podcasts", "recordings", "audiobooks",
+    )
+
     fun scan(
         root: File, now: Long = System.currentTimeMillis(), largeBytes: Long = LARGE_BYTES,
         minDupeBytes: Long = 1024 * 1024, maxFiles: Int = 50_000, cancelled: () -> Boolean = { false },
@@ -34,7 +40,10 @@ object CleanUp {
         fun walk(dir: File, depth: Int) {
             if (cancelled() || files.size >= maxFiles || depth > 24) return
             val kids = dir.listFiles() ?: return
-            if (kids.isEmpty() && dir != root) { empty += dir; return }
+            if (kids.isEmpty() && dir != root) {
+                if (!(depth == 1 && dir.name.lowercase() in standardFolders)) empty += dir
+                return
+            }
             for (k in kids) {
                 if (k.name in skip) continue
                 if (k.isDirectory) walk(k, depth + 1) else if (k.isFile) files += k

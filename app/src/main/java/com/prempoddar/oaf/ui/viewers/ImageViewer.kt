@@ -239,7 +239,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                 null -> CircularProgressIndicator()
                 is Loaded.Still -> Image((sharp ?: l.bitmap).asImageBitmap(), source.name, contentScale = ContentScale.Fit, modifier = m)
                 is Loaded.Animated -> AndroidView({ ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, m, update = { it.setImageDrawable(l.drawable) })
-                is Loaded.Failed -> Text(l.reason, color = paper.muted)
+                is Loaded.Failed -> ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             }
         }
     }

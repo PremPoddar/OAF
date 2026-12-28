@@ -2,8 +2,10 @@
 
 package com.prempoddar.oaf.ui.design
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -204,6 +206,7 @@ fun FeatureCard(
 }
 
 /** One row in a [SettingsGroup]. Long titles and summaries wrap instead of being cut off. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsRow(
     title: String,
@@ -212,12 +215,22 @@ fun SettingsRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     container: Color? = null,
+    onLongClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val alpha = if (enabled) 1f else 0.45f
     Row(
         Modifier.fillMaxWidth().background(container ?: MaterialTheme.colorScheme.surfaceContainer)
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = tap(onClick)) else Modifier)
+            .then(
+                when {
+                    !enabled || (onClick == null && onLongClick == null) -> Modifier
+                    onLongClick != null -> Modifier.combinedClickable(
+                        onClick = tap { onClick?.invoke() },
+                        onLongClick = { Haptics.select(); onLongClick() },
+                    )
+                    else -> Modifier.clickable(onClick = tap(onClick!!))
+                },
+            )
             .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),

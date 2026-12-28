@@ -387,11 +387,10 @@ private fun SleepChoices(modifier: Modifier = Modifier, onPicked: () -> Unit = {
 }
 
 @Composable
-private fun ErrorNote(message: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.BottomCenter) {
-        Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = MaterialTheme.shapes.large) {
-            Text(message, modifier = Modifier.padding(16.dp))
-        }
+private fun ErrorNote(source: DocSource, message: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        ViewerError(source.name, message, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
     }
 }
 
@@ -508,7 +507,7 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
             }
         }
     }
-    state.error?.let { ErrorNote(it) }
+    state.error?.let { ErrorNote(source, it, onBack) }
 }
 
 // ---------------------------------------------------------------- video
@@ -829,7 +828,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                 }
             }
         }
-        state.error?.let { ErrorNote(it) }
+        state.error?.let { ErrorNote(source, it, onBack) }
     }
     if (more) VideoMoreSheet(
         state, onDismiss = { more = false },

@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
+import com.prempoddar.oaf.files.FtpShare
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.LocalPaper
@@ -102,6 +103,7 @@ sealed interface HomeTarget {
     data object Settings : HomeTarget
     data object Network : HomeTarget
     data object Share : HomeTarget
+    data object Recents : HomeTarget
     data object Batch : HomeTarget
     /** All the PDF tools on one screen. */
     data object PdfTools : HomeTarget
@@ -114,6 +116,7 @@ sealed interface HomeTarget {
 fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
     val context = LocalContext.current
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
+    val share by FtpShare.state.collectAsStateWithLifecycle()
     var access by remember { mutableStateOf(Storage.hasAllFilesAccess()) }
     LifecycleResumeEffect(Unit) { access = Storage.hasAllFilesAccess(); onPauseOrDispose { } }
     val legacyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access = Storage.hasAllFilesAccess() }
@@ -143,6 +146,23 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                         Text("Open any file", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     FilledTonalIconButton(onClick = tap { onGo(HomeTarget.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
+                }
+            }
+            if (share.running) item {
+                Surface(
+                    onClick = { onGo(HomeTarget.Share) },
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.WifiTethering, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text("Sharing is on", style = MaterialTheme.typography.titleMedium)
+                            Text("Files on this phone are open over FTP. Tap to see addresses or stop.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null)
+                    }
                 }
             }
             item {
@@ -211,6 +231,15 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                         }
                     }
                 }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onGo(HomeTarget.Recents) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("See all recent files", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
 
             if (access && settings.favourites.isNotEmpty()) {
@@ -225,7 +254,7 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
             if (access) item {
                 SettingsGroup("Collections") {
                     Storage.quickFolders().forEach { q ->
-                        SettingsRow(q.label, null, if (q.label == "Downloads") Icons.Rounded.Download else Icons.Rounded.Folder, onClick = { onGo(HomeTarget.Folder(q.dir)) }) { Chevron() }
+                        SettingsRow(q.label, null, if (q.label == "Download") Icons.Rounded.Download else Icons.Rounded.Folder, onClick = { onGo(HomeTarget.Folder(q.dir)) }) { Chevron() }
                     }
                 }
             }
@@ -294,8 +323,7 @@ private fun Categories(onGo: (HomeTarget) -> Unit) {
         Triple("Documents", categoryIcon(Category.DOCUMENTS), familyColor(FileKind.PDF, paper.dark) to HomeTarget.Of(Category.DOCUMENTS)),
         Triple("Archives", categoryIcon(Category.ARCHIVES), familyColor(FileKind.ZIP, paper.dark) to HomeTarget.Of(Category.ARCHIVES)),
         Triple("APKs", categoryIcon(Category.APKS), familyColor(FileKind.XLSX, paper.dark) to HomeTarget.Of(Category.APKS)),
-        Triple("Apps", Icons.Rounded.Apps, familyColor(FileKind.PPTX, paper.dark) to HomeTarget.Apps),
-        Triple("Downloads", Icons.Rounded.FolderOpen, MaterialTheme.colorScheme.primary to (Storage.quickFolders().firstOrNull { it.label == "Downloads" }?.let { HomeTarget.Folder(it.dir) } ?: HomeTarget.Apps)),
+        Triple("Download", Icons.Rounded.FolderOpen, MaterialTheme.colorScheme.primary to (Storage.quickFolders().firstOrNull { it.label == "Download" }?.let { HomeTarget.Folder(it.dir) } ?: HomeTarget.Folder(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))),
     )
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.chunked(4).forEach { row ->

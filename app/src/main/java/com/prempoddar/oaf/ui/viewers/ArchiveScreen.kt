@@ -170,7 +170,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 64.dp
         when (val s = state) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            is ArchiveState.Failed -> Text(s.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
+            is ArchiveState.Failed -> ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             is ArchiveState.Locked -> ArchivePassword(s.wrong, onBack, onUnlock = { password = it })
             is ArchiveState.Ready -> {
                 val here = remember(s, folder) {

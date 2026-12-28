@@ -170,6 +170,7 @@ internal fun OafNav(
         HomeTarget.Settings -> nav.navigate("settings")
         HomeTarget.Network -> nav.navigate("network")
         HomeTarget.Share -> nav.navigate("share")
+        HomeTarget.Recents -> nav.navigate("recents")
         HomeTarget.Batch -> nav.navigate("batch")
         HomeTarget.PdfTools -> nav.navigate("pdftools")
         is HomeTarget.PdfToolTarget -> nav.navigate("pdftool/${t.tool.name}")
@@ -214,7 +215,7 @@ internal fun OafNav(
         }
         composable("category/{c}") { e -> CategoryScreen(Category.valueOf(e.arguments!!.getString("c")!!), onOpen = ::open, onBack = back) }
         composable("apps") { AppsScreen(onBack = back) }
-        composable("bin") { BinScreen(onBack = back) }
+        composable("bin") { BinScreen(onBack = back, onShow = { f -> go(HomeTarget.Folder(f.parentFile ?: f, focus = f.name)) }) }
         composable("batch") { com.prempoddar.oaf.ui.edit.BatchScreen(onBack = back) }
         composable("share") { com.prempoddar.oaf.ui.browser.ShareScreen(onBack = back) }
         composable("pdftools") {

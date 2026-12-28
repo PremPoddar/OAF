@@ -19,6 +19,39 @@ import kotlin.random.Random
 
 /** Looks, effects, shapes, frames, drawing and watermarks for the picture editor. */
 object ImageEffects {
+    /** One picture's size and place in a joined picture. */
+    data class JoinCell(val left: Int, val top: Int, val width: Int, val height: Int)
+
+    /** Output size and each picture's size and place for a join. */
+    data class JoinPlan(val width: Int, val height: Int, val cells: List<JoinCell>) {
+        val pixels: Long get() = width.toLong() * height
+    }
+
+    const val JOIN_MAX_PIXELS = 100_000_000L
+    const val JOIN_TOO_MANY = "Too many pictures to join at once, choose fewer"
+
+    /**
+     * Works out a join's output size and per-picture cells, the same sizing as [stitch]:
+     * across scales every picture to the shortest height; otherwise to the narrowest width.
+     */
+    fun joinPlan(sizes: List<Pair<Int, Int>>, across: Boolean, gap: Int = 0): JoinPlan {
+        require(sizes.isNotEmpty())
+        val target = if (across) sizes.minOf { it.second } else sizes.minOf { it.first }
+        var at = 0
+        val cells = sizes.map { (w, h) ->
+            if (across) {
+                val cw = max(1, (w.toLong() * target / h).toInt())
+                JoinCell(at, 0, cw, target).also { at += cw + gap }
+            } else {
+                val ch = max(1, (h.toLong() * target / w).toInt())
+                JoinCell(0, at, target, ch).also { at += ch + gap }
+            }
+        }
+        val width = if (across) cells.sumOf { it.width } + gap * (cells.size - 1) else target
+        val height = if (across) target else cells.sumOf { it.height } + gap * (cells.size - 1)
+        return JoinPlan(width, height, cells)
+    }
+
     // ------------------------------------------------------------ filters
 
     /** One-tap looks, each a colour matrix so it can be previewed live. */
@@ -276,18 +309,15 @@ object ImageEffects {
 
     /** Pictures side by side ([across]) or one under another, each scaled to match. */
     fun stitch(pictures: List<Bitmap>, across: Boolean, gap: Int = 0, background: Int = android.graphics.Color.WHITE): Bitmap {
-        require(pictures.isNotEmpty())
-        val target = if (across) pictures.minOf { it.height } else pictures.minOf { it.width }
-        val scaled = pictures.map { p ->
-            if (across) Bitmap.createScaledBitmap(p, max(1, p.width * target / p.height), target, true)
-            else Bitmap.createScaledBitmap(p, target, max(1, p.height * target / p.width), true)
-        }
-        val w = if (across) scaled.sumOf { it.width } + gap * (scaled.size - 1) else target
-        val h = if (across) target else scaled.sumOf { it.height } + gap * (scaled.size - 1)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val plan = joinPlan(pictures.map { it.width to it.height }, across, gap)
+        val out = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
         val c = Canvas(out); c.drawColor(background)
-        var at = 0
-        scaled.forEach { p -> if (across) { c.drawBitmap(p, at.toFloat(), 0f, null); at += p.width + gap } else { c.drawBitmap(p, 0f, at.toFloat(), null); at += p.height + gap } }
+        pictures.forEachIndexed { i, p ->
+            val cell = plan.cells[i]
+            val scaled = Bitmap.createScaledBitmap(p, cell.width, cell.height, true)
+            c.drawBitmap(scaled, cell.left.toFloat(), cell.top.toFloat(), null)
+            if (scaled !== p) scaled.recycle()
+        }
         return out
     }
 }

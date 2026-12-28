@@ -2,7 +2,9 @@ package com.prempoddar.oaf.ui.edit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,14 +64,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.prempoddar.oaf.ui.design.Haptics
 import com.prempoddar.oaf.ui.design.sliding
 import com.prempoddar.oaf.ui.design.tap
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Every editing tool, in the order shown in the bottom rail. */
 enum class EditorTool(val label: String, val icon: ImageVector) {
@@ -116,30 +124,47 @@ fun EditorTopBar(
     }
 }
 
-/** Hold down to see the picture before any edits. */
+/** Tap to toggle the picture before any edits; holding it shows the original until released. */
 @Composable
 fun HoldButton(enabled: Boolean, active: Boolean, onChange: (Boolean) -> Unit) {
     val s = MaterialTheme.colorScheme
+    val latestActive by rememberUpdatedState(active)
+    val change by rememberUpdatedState(onChange)
     Box(
         Modifier.size(48.dp).clip(CircleShape)
             .background(if (active) s.primaryContainer else Color.Transparent)
             .alpha(if (enabled) 1f else 0.38f)
             .then(
                 if (enabled) Modifier.pointerInput(Unit) {
-                    detectTapGestures(onPress = {
-                        onChange(true)
-                        Haptics.tap()
-                        try {
-                            tryAwaitRelease()
-                        } finally {
-                            onChange(false)
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        val before = latestActive
+                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            waitForUpOrCancellation()
                         }
-                    })
+                        if (up != null) {
+                            change(!latestActive)
+                            Haptics.tap()
+                        } else if (currentEvent.changes.any { it.pressed }) {
+                            change(true)
+                            Haptics.tap()
+                            waitForUpOrCancellation()
+                            change(before)
+                        }
+                    }
                 } else Modifier,
             )
             .semantics {
-                contentDescription = "Hold to compare with the original"
+                contentDescription = "Compare with the original. Tap to toggle, or press and hold."
                 role = Role.Button
+                if (enabled) {
+                    onClick(label = "Compare with the original") {
+                        Haptics.tap()
+                        change(!latestActive)
+                        true
+                    }
+                } else disabled()
+                if (active) stateDescription = "Showing original"
             },
         contentAlignment = Alignment.Center,
     ) {

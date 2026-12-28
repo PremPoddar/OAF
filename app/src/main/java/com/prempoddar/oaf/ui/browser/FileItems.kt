@@ -48,11 +48,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -280,43 +279,21 @@ private fun FolderGlyph(color: Color, dark: Boolean, filled: Boolean, modifier: 
     }
 }
 
-/** One line that slides when it doesn't fit, with the file's extension fixed at the end. */
+/** One line: slides as a whole when it doesn't fit, or ends cleanly with an ellipsis. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileNameText(
     name: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified,
     center: Boolean = true,
 ) {
-    val dot = name.lastIndexOf('.')
-    val hasExt = dot in 1 until name.lastIndex
-    val base = if (hasExt) name.substring(0, dot) else name
-    val ext = if (hasExt) name.substring(dot) else ""
     val scroll = LocalAppearance.current.scrollNames
-    Layout(
-        modifier = modifier,
-        content = {
-            Text(
-                base,
-                style = style, color = color, maxLines = 1, softWrap = false,
-                overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
-                modifier = if (scroll) Modifier.basicMarquee(spacing = MarqueeSpacing(24.dp)) else Modifier,
-            )
-            if (hasExt) Text(ext, style = style, color = color, maxLines = 1, softWrap = false)
-        },
-    ) { measurables, constraints ->
-        val extPlaceable = if (hasExt) measurables[1].measure(Constraints()) else null
-        val extWidth = extPlaceable?.width ?: 0
-        // The base name scrolls only in the space left by the fixed extension.
-        val basePlaceable = measurables[0].measure(Constraints(maxWidth = (constraints.maxWidth - extWidth).coerceAtLeast(0)))
-        val contentWidth = basePlaceable.width + extWidth
-        val width = maxOf(contentWidth, constraints.minWidth)
-        val height = maxOf(basePlaceable.height, extPlaceable?.height ?: 0)
-        layout(width, height) {
-            val x = if (center) (width - contentWidth) / 2 else 0
-            basePlaceable.place(x, 0)
-            extPlaceable?.place(x + basePlaceable.width, 0)
-        }
-    }
+    Text(
+        name,
+        style = style, color = color, maxLines = 1, softWrap = false,
+        overflow = if (scroll) TextOverflow.Clip else TextOverflow.Ellipsis,
+        textAlign = if (center) TextAlign.Center else TextAlign.Start,
+        modifier = modifier.then(if (scroll) Modifier.basicMarquee(spacing = MarqueeSpacing(24.dp)) else Modifier),
+    )
 }
 
 fun extLabel(k: FileKind) = when (k) {

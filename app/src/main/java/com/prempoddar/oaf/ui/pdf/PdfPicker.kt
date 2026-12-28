@@ -112,7 +112,7 @@ fun OafPicker(
             }
             if (canGoUp && query.isBlank()) item {
                 SettingsGroup {
-                    SettingsRow("Up", dir.parentFile?.name, Icons.Rounded.ArrowUpward, onClick = { dir = dir.parentFile ?: root }) { Chevron() }
+                    SettingsRow("Up", null, Icons.Rounded.ArrowUpward, onClick = { dir = dir.parentFile ?: root }) { Chevron() }
                 }
             }
             val list = files

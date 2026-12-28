@@ -11,6 +11,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -36,13 +37,29 @@ object ContentSearch {
     }
 
     /** Up to [limit] matches for [query] under [dir], nearest folders first. [onHit] is called as
-     *  each match is found, so the screen can show results while the search is still going. */
-    suspend fun search(dir: File, query: String, showHidden: Boolean, limit: Int = 200, maxFiles: Int = 4_000, onHit: ((Hit) -> Unit)? = null): List<Hit> {
+     *  each match is found and [onProgress] with how many files were looked at so far (and the
+     *  total to look at), so the screen can show results and progress while the search runs.
+     *  Both callbacks run on worker threads; cancelling the caller stops the search. */
+    suspend fun search(
+        dir: File, query: String, showHidden: Boolean, limit: Int = 200, maxFiles: Int = 4_000,
+        onHit: ((Hit) -> Unit)? = null,
+        onProgress: ((looked: Int, total: Int) -> Unit)? = null,
+    ): List<Hit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
+        val candidates = withContext(Dispatchers.IO) {
+            dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)
+                .filter { it.isFile && it.length() <= MAX_BYTES && (showHidden || !it.name.startsWith(".")) }
+                .toList()
+        }
+        val total = candidates.size
+        onProgress?.invoke(0, total)
+        if (total == 0) return emptyList()
         val hits = ArrayList<Hit>()
         val lock = Mutex()
         val looked = AtomicInteger(0)
+        val done = AtomicInteger(0)
+        val progressOrder = Any()
         val stop = AtomicBoolean(false)
         val files = Channel<File>(64)
         var producer: Job? = null
@@ -63,19 +80,30 @@ object ContentSearch {
                         for (f in files) {
                             coroutineContext.ensureActive()
                             if (stop.get()) break
-                            val text = textCached(f, pdf) ?: continue
-                            if (looked.incrementAndGet() > maxFiles) { stopAll(); break }
-                            val snippet = snippet(text, q) ?: continue
-                            var full = false
-                            lock.withLock {
-                                if (hits.size < limit) {
-                                    val hit = Hit(f, snippet)
-                                    hits += hit
-                                    onHit?.invoke(hit)
-                                    full = hits.size >= limit
+                            try {
+                                val text = textCached(f, pdf)
+                                if (text != null) {
+                                    if (looked.incrementAndGet() > maxFiles) { stopAll(); break }
+                                    val snippet = snippet(text, q)
+                                    if (snippet != null) {
+                                        var full = false
+                                        lock.withLock {
+                                            if (hits.size < limit) {
+                                                val hit = Hit(f, snippet)
+                                                hits += hit
+                                                onHit?.invoke(hit)
+                                                full = hits.size >= limit
+                                            }
+                                        }
+                                        if (full) { stopAll(); break }
+                                    }
+                                }
+                            } finally {
+                                synchronized(progressOrder) {
+                                    val n = done.incrementAndGet().coerceAtMost(total)
+                                    onProgress?.invoke(n, total)
                                 }
                             }
-                            if (full) { stopAll(); break }
                         }
                     } finally {
                         pdf.close()
@@ -84,10 +112,9 @@ object ContentSearch {
             }
             producer = launch(Dispatchers.IO) {
                 try {
-                    for (f in dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
+                    for (f in candidates) {
                         coroutineContext.ensureActive()
                         if (stop.get()) break
-                        if (!f.isFile || f.length() > MAX_BYTES || (!showHidden && f.name.startsWith("."))) continue
                         files.send(f)
                     }
                 } finally {

@@ -93,6 +93,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     var opening by mutableStateOf(false)
         private set
 
+    /** Why opening the last document failed; cleared when another open starts. */
+    var openError by mutableStateOf<String?>(null)
+        private set
+
     val messages = Channel<Message>(Channel.BUFFERED)
 
     /** How many bytes of page images to keep: an eighth of the app's heap, between 32 and 192 MB. */
@@ -126,6 +130,12 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         messages.trySend(Message(text, actionLabel, action))
     }
 
+    /** Clears any open failure, for example when the host shows a different document. */
+    fun clearOpenError() { openError = null }
+
+    /** Shows a failure the host wrapper found, such as a 0-byte file. */
+    fun reportOpenError(message: String) { openError = message }
+
     fun refreshRecents() {
         viewModelScope.launch {
             val open = document?.source?.toString()
@@ -154,8 +164,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         // a file opened from another app comes to the front, not under Settings
         settingsOpen = false
         showLicences = false
+        openError = null
         viewModelScope.launch {
-            val eng = engine ?: application.engine.await().getOrNull() ?: run { tell(engineProblem ?: text(R.string.msg_engine_not_started)); return@launch }
+            val eng = engine ?: application.engine.await().getOrNull() ?: run {
+                val problem = engineProblem ?: text(R.string.msg_engine_not_started)
+                tell(problem)
+                openError = problem
+                return@launch
+            }
             opening = true
             try {
                 val file = withContext(Dispatchers.IO) {
@@ -174,7 +190,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 } else {
                     withContext(Dispatchers.IO) { recents.remove(setOf(uri.toString())) }
                     refreshRecents()
-                    tell(text(R.string.msg_file_moved))
+                    val problem = text(R.string.msg_file_moved)
+                    tell(problem)
+                    openError = problem
                 }
             } catch (e: SecurityException) {
                 // A file another app lent for one visit (Files, Downloads: "Open with"): Android
@@ -186,10 +204,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     openFile(eng, uri, copy, password)
                     tell(text(R.string.msg_opened_own_copy))
                 } else {
-                    tell(text(R.string.msg_file_access_lost))
+                    val problem = text(R.string.msg_file_access_lost)
+                    tell(problem)
+                    openError = problem
                 }
             } catch (e: Exception) {
-                tell(e.userMessage)
+                val problem = e.userMessage
+                tell(problem)
+                openError = problem
             } finally {
                 opening = false
             }
@@ -208,6 +230,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         val eng = engine ?: return
         viewModelScope.launch {
+            openError = null
             opening = true
             try {
                 openFile(eng, req.uri, req.file, password)
@@ -218,6 +241,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     private suspend fun openFile(eng: Engine, uri: Uri, file: File, password: String?) {
+        openError = null
         try {
             document?.let { saveAndClose(eng, it) }
             val info = eng.command { open(file.absolutePath, password) }
@@ -248,7 +272,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         } catch (e: MobileException.WrongPassword) {
             passwordRequest = PasswordRequest(uri, file, wrong = true)
         } catch (e: MobileException) {
-            tell(e.userMessage)
+            val problem = e.userMessage
+            tell(problem)
+            openError = problem
         }
     }
 

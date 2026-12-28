@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.ui.viewers
 
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -115,15 +117,17 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
     LaunchedEffect(chapter) { if (speaker.speaking) speaker.stop() }
 
     val b = book?.getOrNull()
+    val subtitle = if (b == null) "EPUB"
+        else listOfNotNull(b.author, b.chapters.getOrNull(chapter)?.title ?: stringResource(R.string.viewer_chapter_of, chapter + 1, b.chapters.size)).joinToString(" · ")
     ViewerScaffold(
         title = b?.title ?: source.name,
-        subtitle = b?.let { bk -> listOfNotNull(bk.author, bk.chapters.getOrNull(chapter)?.title ?: "Chapter ${chapter + 1} of ${bk.chapters.size}").joinToString(" · ") } ?: "EPUB",
+        subtitle = subtitle,
         chrome = chrome, onBack = onBack,
         actions = {
             if (b != null) {
-                IconButton(onClick = tap { contents = true }) { Icon(Icons.AutoMirrored.Rounded.Toc, "Contents") }
-                IconButton(onClick = tap { scale = (scale - 0.1f).coerceAtLeast(0.7f) }) { Icon(Icons.Rounded.TextDecrease, "Smaller text") }
-                IconButton(onClick = tap { scale = (scale + 0.1f).coerceAtMost(2f) }) { Icon(Icons.Rounded.TextIncrease, "Larger text") }
+                IconButton(onClick = tap { contents = true }) { Icon(Icons.AutoMirrored.Rounded.Toc, stringResource(R.string.viewer_contents)) }
+                IconButton(onClick = tap { scale = (scale - 0.1f).coerceAtLeast(0.7f) }) { Icon(Icons.Rounded.TextDecrease, stringResource(R.string.viewer_smaller_text)) }
+                IconButton(onClick = tap { scale = (scale + 0.1f).coerceAtMost(2f) }) { Icon(Icons.Rounded.TextIncrease, stringResource(R.string.viewer_larger_text)) }
                 IconButton(enabled = chapter >= 0, onClick = tap {
                     if (speaker.speaking) speaker.stop()
                     else {
@@ -133,19 +137,19 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                             if (!text.isNullOrBlank()) speaker.speak(text)
                         }
                     }
-                }) { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, if (speaker.speaking) "Stop reading" else "Read aloud") }
+                }) { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, if (speaker.speaking) stringResource(R.string.viewer_stop_reading) else stringResource(R.string.viewer_read_aloud)) }
             }
         },
     ) {
         when {
             book == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            b == null -> ViewerError(source.name, book?.exceptionOrNull()?.message ?: "Couldn't open this book", onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            b == null -> ViewerError(source.name, book?.exceptionOrNull()?.message ?: stringResource(R.string.viewer_couldnt_open_book), onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             chapter >= 0 -> {
                 val file = b.chapters[chapter].file
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        WebView(ctx).also { com.prempoddar.oaf.data.AppLocale.reapply(ctx) }.apply {
                             settings.javaScriptEnabled = false
                             settings.allowFileAccess = true
                             settings.allowContentAccess = false
@@ -196,7 +200,7 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                             }
                         }
                         fragment = null
-                        val html = runCatching { file.readText() }.getOrDefault("<p>Couldn't read this chapter.</p>")
+                        val html = runCatching { file.readText() }.getOrDefault(context.getString(R.string.viewer_chapter_read_error_html))
                         val styled = Regex("</head>", RegexOption.IGNORE_CASE).find(html)?.let { html.replaceRange(it.range, readerCss(paper, scale) + "</head>") } ?: (readerCss(paper, scale) + html)
                         web.loadDataWithBaseURL(Uri.fromFile(file).toString(), styled, "text/html", "utf-8", null)
                     },
@@ -205,12 +209,12 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                 if (chrome.visible.value) {
                     Surface(color = paper.chrome, shadowElevation = 6.dp, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         Row(Modifier.navigationBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(enabled = chapter > 0, onClick = tap { savePosition(chapter - 1, 0f); restoreFraction = 0f; chapter-- }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous chapter") }
+                            IconButton(enabled = chapter > 0, onClick = tap { savePosition(chapter - 1, 0f); restoreFraction = 0f; chapter-- }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.viewer_previous_chapter)) }
                             Text(
-                                b.chapters[chapter].title ?: "Chapter ${chapter + 1}", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                                b.chapters[chapter].title ?: stringResource(R.string.viewer_chapter_number, chapter + 1), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { contents = true },
                             )
-                            IconButton(enabled = chapter < b.chapters.lastIndex, onClick = tap { savePosition(chapter + 1, 0f); restoreFraction = 0f; chapter++ }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next chapter") }
+                            IconButton(enabled = chapter < b.chapters.lastIndex, onClick = tap { savePosition(chapter + 1, 0f); restoreFraction = 0f; chapter++ }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.viewer_next_chapter)) }
                         }
                     }
                 }
@@ -221,9 +225,9 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
     if (contents && b != null) {
         AlertDialog(
             onDismissRequest = { contents = false },
-            title = { Text("Contents") },
+            title = { Text(stringResource(R.string.viewer_contents)) },
             text = {
-                val items = b.toc.ifEmpty { b.chapters.mapIndexed { i, c -> EpubBook.TocItem(c.title ?: "Chapter ${i + 1}", i, null, 0) } }
+                val items = b.toc.ifEmpty { b.chapters.mapIndexed { i, c -> EpubBook.TocItem(c.title ?: context.getString(R.string.viewer_chapter_number, i + 1), i, null, 0) } }
                 LazyColumn {
                     itemsIndexed(items) { _, t ->
                         Text(
@@ -237,7 +241,7 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = tap { contents = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = tap { contents = false }) { Text(stringResource(R.string.common_close)) } },
         )
     }
 }

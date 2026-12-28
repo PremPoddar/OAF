@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
 import com.prempoddar.oaf.data.viewerModeAt
@@ -61,8 +63,8 @@ fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Uni
         LaunchedEffect(source) { AppGraph.prefs.update { st -> st.copy(recents = st.recents.filter { it.uri != source.uri.toString() }) } }
         ViewerScaffold(title = source.name, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
             com.prempoddar.oaf.ui.design.EmptyState(
-                androidx.compose.material.icons.Icons.Rounded.Lock, "OAF can't open this file any more",
-                if (failed is SecurityException) "The app it came from no longer lets OAF read it. Open it again from that app." else (failed.message ?: "The file may have been moved or deleted."),
+                androidx.compose.material.icons.Icons.Rounded.Lock, stringResource(R.string.viewer_cant_open_any_more),
+                if (failed is SecurityException) stringResource(R.string.viewer_permission_expired) else (failed.message ?: stringResource(R.string.viewer_moved_or_deleted)),
                 Modifier.fillMaxSize(),
             )
         }
@@ -79,7 +81,7 @@ fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Uni
     var other by remember(s) { mutableStateOf(false) }
     val alternative = com.prempoddar.oaf.engine.WebEngine.pageFor(s.kind)
     val switch = alternative?.let { (_, label) ->
-        com.prempoddar.oaf.ui.EngineSwitch(if (other) "OAF's own viewer" else label) { other = !other }
+        com.prempoddar.oaf.ui.EngineSwitch(if (other) stringResource(R.string.viewer_own_viewer) else label) { other = !other }
     }
     val scope = rememberCoroutineScope()
     androidx.compose.runtime.CompositionLocalProvider(

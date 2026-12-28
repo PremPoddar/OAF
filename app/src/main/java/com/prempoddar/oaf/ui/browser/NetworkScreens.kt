@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+import androidx.compose.ui.platform.LocalConfiguration
 
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -114,26 +118,26 @@ fun NetworkScreen(onBack: () -> Unit, onOpenServer: (Server) -> Unit) {
     var editing by remember { mutableStateOf<Server?>(null) }
     var adding by remember { mutableStateOf(false) }
     ExpressiveScaffold(
-        "Network", onBack = onBack,
-        floatingActionButton = { FloatingActionButton(onClick = tap { adding = true }) { Icon(Icons.Rounded.Add, "Add a server") } },
+        stringResource(R.string.browser_network_title), onBack = onBack,
+        floatingActionButton = { FloatingActionButton(onClick = tap { adding = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.browser_add_server)) } },
     ) { pad ->
         LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 96.dp)) {
             if (servers.isEmpty()) item {
                 EmptyState(
-                    Icons.Rounded.Lan, "No servers yet",
-                    "Add a NAS, a computer sharing a folder, or a web drive. OAF can open, download, upload and tidy files on it, over Windows sharing (SMB), SFTP, FTP or WebDAV.",
+                    Icons.Rounded.Lan, stringResource(R.string.browser_no_servers),
+                    stringResource(R.string.browser_no_servers_body),
                     Modifier.padding(top = 32.dp),
-                ) { TextButton(onClick = tap { adding = true }) { Text("Add a server") } }
+                ) { TextButton(onClick = tap { adding = true }) { Text(stringResource(R.string.browser_add_server)) } }
             } else item {
-                SettingsGroup("Servers") {
+                SettingsGroup(stringResource(R.string.browser_servers_label)) {
                     servers.sortedBy { it.name.lowercase() }.forEach { s ->
                         SettingsRow(s.name, s.address, if (s.type == Server.Type.SMB) Icons.Rounded.Storage else Icons.Rounded.Dns, onClick = { onOpenServer(s) }) {
-                            IconButton(onClick = tap { editing = s }) { Icon(Icons.Rounded.MoreVert, "Change ${s.name}") }
+                            IconButton(onClick = tap { editing = s }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.browser_change_server, s.name)) }
                         }
                     }
                 }
                 Text(
-                    "Passwords are kept encrypted with a key that stays on this phone.",
+                    stringResource(R.string.browser_passwords_encrypted_note),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 )
@@ -160,54 +164,60 @@ internal fun ServerDialog(existing: Server?, onDismiss: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     val defaultPort = if (type == Server.Type.WEBDAV) (if (secure) 443 else 80) else type.port
     ToolSheet(onDismiss) {
-        SheetHeader(Icons.Rounded.Lan, if (existing == null) "Add a server" else "Change ${existing.name}", "A NAS, a computer sharing folders, or a web drive")
-        SheetLabel("Kind")
+        SheetHeader(Icons.Rounded.Lan, if (existing == null) stringResource(R.string.browser_add_server) else stringResource(R.string.browser_change_server, existing.name), stringResource(R.string.browser_server_dialog_subtitle))
+        SheetLabel(stringResource(R.string.browser_kind_label))
+        val windowsSharing = stringResource(R.string.browser_windows_sharing)
+        val smbDesc = stringResource(R.string.browser_smb_desc)
+        val sftpDesc = stringResource(R.string.browser_sftp_desc)
+        val ftpDesc = stringResource(R.string.browser_ftp_desc)
+        val webdavDesc = stringResource(R.string.browser_webdav_desc)
         OptionGrid(Server.Type.entries.toList(), type, onPick = { type = it; port = "" }) { t ->
             when (t) {
-                Server.Type.SMB -> Triple(Icons.Rounded.Computer, "Windows sharing", "SMB · most NAS and PCs")
-                Server.Type.SFTP -> Triple(Icons.Rounded.Terminal, "SFTP", "Linux, Mac and servers over SSH")
-                Server.Type.FTP -> Triple(Icons.Rounded.Dns, "FTP", "Routers and older NAS")
-                Server.Type.WEBDAV -> Triple(Icons.Rounded.Cloud, "WebDAV", "Nextcloud and web drives")
+                Server.Type.SMB -> Triple(Icons.Rounded.Computer, windowsSharing, smbDesc)
+                Server.Type.SFTP -> Triple(Icons.Rounded.Terminal, "SFTP", sftpDesc)
+                Server.Type.FTP -> Triple(Icons.Rounded.Dns, "FTP", ftpDesc)
+                Server.Type.WEBDAV -> Triple(Icons.Rounded.Cloud, "WebDAV", webdavDesc)
             }
         }
-        SheetLabel("Where")
+        SheetLabel(stringResource(R.string.browser_where_label))
         CardGroup {
             CardSection {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillTextField(host, { host = it.trim() }, "Address", Modifier.weight(2.2f), supporting = "192.168.1.20 or nas.local", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                    PillTextField(port, { port = it.filter(Char::isDigit).take(5) }, "Port", Modifier.weight(1f), clearable = false, supporting = "$defaultPort", isError = port.isNotEmpty() && portNumber !in 1..65535, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    PillTextField(host, { host = it.trim() }, stringResource(R.string.browser_address_label), Modifier.weight(2.2f), supporting = stringResource(R.string.browser_address_hint), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    PillTextField(port, { port = it.filter(Char::isDigit).take(5) }, stringResource(R.string.browser_port_label), Modifier.weight(1f), clearable = false, supporting = "$defaultPort", isError = port.isNotEmpty() && portNumber !in 1..65535, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 PillTextField(
-                    path, { path = it }, if (type == Server.Type.SMB) "Shared folder" else "Start in folder (optional)",
-                    supporting = if (type == Server.Type.SMB) "The share's name, like Media or /Media/Films" else "Like /home/me",
+                    path, { path = it }, if (type == Server.Type.SMB) stringResource(R.string.browser_shared_folder) else stringResource(R.string.browser_start_in_folder),
+                    supporting = if (type == Server.Type.SMB) stringResource(R.string.browser_share_name_hint) else stringResource(R.string.browser_start_folder_hint),
                     isError = type == Server.Type.SMB && path.isNotEmpty() && RemotePath.normal(path) == "/",
                 )
             }
             if (type == Server.Type.FTP || type == Server.Type.WEBDAV) ToggleCard(
-                Icons.Rounded.Lock, if (type == Server.Type.FTP) "Encrypted (FTPS)" else "Encrypted (HTTPS)",
-                "Keeps your password and files private on the way", secure,
+                Icons.Rounded.Lock, if (type == Server.Type.FTP) stringResource(R.string.browser_encrypted_ftps) else stringResource(R.string.browser_encrypted_https),
+                stringResource(R.string.browser_encrypted_desc), secure,
             ) { secure = it; port = "" }
         }
-        SheetLabel("Sign in")
+        SheetLabel(stringResource(R.string.browser_sign_in_label))
         CardGroup {
             CardSection {
-                PillTextField(user, { user = it.trim() }, "User name", supporting = if (type == Server.Type.SFTP) null else "Leave empty for guest or anonymous access", leading = Icons.Rounded.Person)
+                PillTextField(user, { user = it.trim() }, stringResource(R.string.browser_user_name), supporting = if (type == Server.Type.SFTP) null else stringResource(R.string.browser_guest_hint), leading = Icons.Rounded.Person)
                 PillTextField(
-                    password, { password = it }, "Password", clearable = false, leading = Icons.Rounded.Key,
-                    supporting = if (existing?.secret?.isNotEmpty() == true) "Leave empty to keep the saved one" else "Kept encrypted on this phone",
+                    password, { password = it }, stringResource(R.string.browser_password_label), clearable = false, leading = Icons.Rounded.Key,
+                    supporting = if (existing?.secret?.isNotEmpty() == true) stringResource(R.string.browser_keep_saved_password) else stringResource(R.string.browser_password_encrypted_hint),
                     visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailing = { IconButton(onClick = tap { showPassword = !showPassword }) { Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) "Hide password" else "Show password") } },
+                    trailing = { IconButton(onClick = tap { showPassword = !showPassword }) { Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) stringResource(R.string.browser_hide_password) else stringResource(R.string.browser_show_password)) } },
                 )
             }
         }
-        SheetLabel("Name")
-        PillTextField(name, { name = it }, "Shown in OAF", supporting = "Optional; the address is used otherwise")
+        SheetLabel(stringResource(R.string.common_name))
+        PillTextField(name, { name = it }, stringResource(R.string.browser_shown_in_oaf), supporting = stringResource(R.string.browser_name_optional_hint))
         if (existing != null) TextButton(onClick = tap { confirmRemove = true }) {
             Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error)
-            Text("  Remove this server", color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.browser_remove_this_server), color = MaterialTheme.colorScheme.error)
         }
-        SheetActions(if (existing == null) "Add server" else "Save", Icons.Rounded.Check, ok, onCancel = onDismiss) {
+        SheetActions(if (existing == null) stringResource(R.string.browser_add_server_action) else stringResource(R.string.common_save), Icons.Rounded.Check, ok, onCancel = onDismiss) {
             val s = Server(
                 id = existing?.id ?: UUID.randomUUID().toString(), type = type,
                 name = name.trim().ifEmpty { host.trim() }, host = host.trim(), port = portNumber ?: defaultPort,
@@ -220,10 +230,10 @@ internal fun ServerDialog(existing: Server?, onDismiss: () -> Unit) {
     }
     if (confirmRemove && existing != null) AlertDialog(
         onDismissRequest = { confirmRemove = false },
-        title = { Text("Remove ${existing.name}?") },
-        text = { Text("Only OAF's shortcut and saved password go; nothing on the server changes.") },
-        confirmButton = { TextButton(onClick = tap { AppGraph.servers.remove(existing.id); confirmRemove = false; onDismiss() }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+        title = { Text(stringResource(R.string.browser_remove_server_title, existing.name)) },
+        text = { Text(stringResource(R.string.browser_remove_server_body)) },
+        confirmButton = { TextButton(onClick = tap { AppGraph.servers.remove(existing.id); confirmRemove = false; onDismiss() }) { Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -255,21 +265,21 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
             withContext(Dispatchers.IO) { block(f) }
         } catch (t: Throwable) {
             Haptics.reject()
-            Toast.makeText(context, Remotes.explain(t), Toast.LENGTH_LONG).show(); null
+            Toast.makeText(context, Remotes.explain(context, t), Toast.LENGTH_LONG).show(); null
         } finally { busy = null }
     }
 
     LaunchedEffect(server) {
         error = null
         fs = runCatching { withContext(Dispatchers.IO) { Remotes.connect(server, AppGraph.servers.password(server), AppGraph.servers.knownHosts) } }
-            .onFailure { error = Remotes.explain(it) }.getOrNull()
+            .onFailure { error = Remotes.explain(context, it) }.getOrNull()
     }
     DisposableEffect(Unit) { onDispose { fs?.let { f -> Thread { runCatching { f.close() } }.start() } } }
     LaunchedEffect(fs, path, tick) {
         val f = fs ?: return@LaunchedEffect
         entries = null
         runCatching { withContext(Dispatchers.IO) { Remotes.sorted(f.list(path)) } }
-            .onSuccess { entries = it; error = null }.onFailure { error = Remotes.explain(it) }
+            .onSuccess { entries = it; error = null }.onFailure { error = Remotes.explain(context, it) }
     }
     BackHandler(path != start) { path = RemotePath.parent(path) }
 
@@ -278,7 +288,7 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
         scope.launch {
             uris.forEachIndexed { i, uri ->
                 val src = DocSource.fromUri(context, uri)
-                io("Uploading ${src.name}${if (uris.size > 1) " (${i + 1} of ${uris.size})" else ""}") { f ->
+                io(if (uris.size > 1) context.getString(R.string.browser_uploading_count, src.name, i + 1, uris.size) else context.getString(R.string.browser_uploading_name, src.name)) { f ->
                     context.contentResolver.openInputStream(uri)!!.use { f.write(RemotePath.join(path, src.name), it, src.size) }
                 }
             }
@@ -291,14 +301,14 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
         val dir = if (keep) File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "OAF Network").apply { mkdirs() }
         else File(context.cacheDir, "network/${server.id.take(8)}${RemotePath.parent(e.path).hashCode().toUInt()}").apply { mkdirs() }
         val target = if (keep) com.prempoddar.oaf.files.FileOps.freeName(dir, e.name) else File(dir, e.name)
-        val ok = io("${if (keep) "Downloading" else "Opening"} ${e.name}") { f ->
+        val ok = io(context.getString(if (keep) R.string.browser_downloading_name else R.string.browser_opening_name, e.name)) { f ->
             if (!keep && target.exists() && target.length() == e.size && target.lastModified() >= e.modified) return@io true
             f.read(e.path).use { input -> target.outputStream().use { input.copyTo(it) } }
             if (e.modified > 0) target.setLastModified(e.modified)
             true
         }
         if (ok == true) {
-            if (keep) { Haptics.confirm(); Toast.makeText(context, "Saved to Downloads/OAF Network", Toast.LENGTH_SHORT).show() }
+            if (keep) { Haptics.confirm(); Toast.makeText(context, R.string.browser_saved_oaf_network, Toast.LENGTH_SHORT).show() }
             else onOpen(DocSource.fromFile(target))
         }
     }
@@ -306,7 +316,7 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = tap { if (path != start) path = RemotePath.parent(path) else onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = tap { if (path != start) path = RemotePath.parent(path) else onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) } },
                 title = {
                     Column {
                         Text(if (path == "/") server.name else RemotePath.name(path), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -314,28 +324,28 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                     }
                 },
                 actions = {
-                    IconButton(onClick = tap { newFolder = true }, enabled = fs != null) { Icon(Icons.Rounded.CreateNewFolder, "New folder") }
-                    IconButton(onClick = tap { tick++ }, enabled = fs != null) { Icon(Icons.Rounded.Refresh, "Refresh") }
+                    IconButton(onClick = tap { newFolder = true }, enabled = fs != null) { Icon(Icons.Rounded.CreateNewFolder, stringResource(R.string.browser_new_folder)) }
+                    IconButton(onClick = tap { tick++ }, enabled = fs != null) { Icon(Icons.Rounded.Refresh, stringResource(R.string.common_refresh)) }
                 },
             )
         },
-        floatingActionButton = { if (fs != null) FloatingActionButton(onClick = tap { upload.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.CloudUpload, "Upload files here") } },
+        floatingActionButton = { if (fs != null) FloatingActionButton(onClick = tap { upload.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.CloudUpload, stringResource(R.string.browser_upload_here)) } },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             // One read for the branch and the list: a reload can clear it between two reads.
             val list = entries
             when {
-                error != null && list == null -> EmptyState(Icons.Rounded.Lan, "Couldn't open ${server.name}", error, Modifier.padding(top = 48.dp)) {
+                error != null && list == null -> EmptyState(Icons.Rounded.Lan, stringResource(R.string.browser_couldnt_open_server, server.name), error, Modifier.padding(top = 48.dp)) {
                     TextButton(onClick = tap {
                         error = null
                         if (fs == null) scope.launch {
                             fs = runCatching { withContext(Dispatchers.IO) { Remotes.connect(server, AppGraph.servers.password(server), AppGraph.servers.knownHosts) } }
-                                .onFailure { error = Remotes.explain(it) }.getOrNull()
+                                .onFailure { error = Remotes.explain(context, it) }.getOrNull()
                         } else tick++
-                    }) { Text("Try again") }
+                    }) { Text(stringResource(R.string.browser_try_again)) }
                 }
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                list.isEmpty() -> EmptyState(Icons.Rounded.CreateNewFolder, "This folder is empty", "Add files with the upload button.", Modifier.padding(top = 48.dp))
+                list.isEmpty() -> EmptyState(Icons.Rounded.CreateNewFolder, stringResource(R.string.browser_empty_folder), stringResource(R.string.browser_add_files_upload), Modifier.padding(top = 48.dp))
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(list, key = { it.path }) { e ->
                         val kind = if (e.dir) null else runCatching { Detector.detect(e.name, null, ByteArray(0)).kind }.getOrNull()
@@ -350,15 +360,15 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                                 KindMark(kind)
                                 Column(Modifier.weight(1f)) {
                                     MiddleText(e.name, MaterialTheme.typography.titleMedium)
-                                    val date = if (e.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.modified)) else null
-                                    Text(listOfNotNull(if (e.dir) "Folder" else humanSize(e.size), date).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val date = if (e.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(e.modified)) else null
+                                    Text(listOfNotNull(if (e.dir) stringResource(R.string.browser_folder_label) else humanSize(e.size), date).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                IconButton(onClick = tap { menuFor = e }) { Icon(Icons.Rounded.MoreVert, "More for ${e.name}") }
+                                IconButton(onClick = tap { menuFor = e }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.browser_more_for, e.name)) }
                             }
                             DropdownMenu(menuFor == e, onDismissRequest = { menuFor = null }) {
-                                if (!e.dir) DropdownMenuItem(text = { Text("Download to phone") }, onClick = tap { menuFor = null; fetch(e, keep = true) })
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menuFor = null; renaming = e })
-                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = tap { menuFor = null; deleting = e })
+                                if (!e.dir) DropdownMenuItem(text = { Text(stringResource(R.string.browser_download_to_phone)) }, onClick = tap { menuFor = null; fetch(e, keep = true) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.common_rename)) }, onClick = tap { menuFor = null; renaming = e })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }, onClick = tap { menuFor = null; deleting = e })
                             }
                         }
                     }
@@ -378,44 +388,44 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
         var name by remember(e) { mutableStateOf(e.name) }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename") },
-            text = { PillTextField(name, { name = it }, "Name") },
+            title = { Text(stringResource(R.string.common_rename)) },
+            text = { PillTextField(name, { name = it }, stringResource(R.string.common_name)) },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank() && name != e.name && '/' !in name, onClick = tap {
                     renaming = null
-                    scope.launch { if (io("Renaming") { it.rename(e.path, RemotePath.join(RemotePath.parent(e.path), name.trim())) } != null) tick++ }
-                }) { Text("Rename") }
+                    scope.launch { if (io(context.getString(R.string.browser_renaming_job)) { it.rename(e.path, RemotePath.join(RemotePath.parent(e.path), name.trim())) } != null) tick++ }
+                }) { Text(stringResource(R.string.common_rename)) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     deleting?.let { e ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete “${e.name}”?") },
-            text = { Text(if (e.dir) "The folder and everything in it are deleted from the server. There's no bin there." else "It's deleted from the server. There's no bin there.") },
+            title = { Text(stringResource(R.string.browser_delete_name_title, e.name)) },
+            text = { Text(if (e.dir) stringResource(R.string.browser_delete_remote_folder_body) else stringResource(R.string.browser_delete_remote_file_body)) },
             confirmButton = {
                 TextButton(onClick = tap {
                     deleting = null
-                    scope.launch { if (io("Deleting ${e.name}") { it.delete(e) } != null) { Haptics.confirm(); tick++ } }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    scope.launch { if (io(context.getString(R.string.browser_deleting_name, e.name)) { it.delete(e) } != null) { Haptics.confirm(); tick++ } }
+                }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (newFolder) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { newFolder = false },
-            title = { Text("New folder") },
-            text = { PillTextField(name, { name = it }, "Name") },
+            title = { Text(stringResource(R.string.browser_new_folder)) },
+            text = { PillTextField(name, { name = it }, stringResource(R.string.common_name)) },
             confirmButton = {
                 TextButton(enabled = name.isNotBlank() && '/' !in name, onClick = tap {
                     newFolder = false
-                    scope.launch { if (io("Making the folder") { it.mkdir(RemotePath.join(path, name.trim())) } != null) tick++ }
-                }) { Text("Make") }
+                    scope.launch { if (io(context.getString(R.string.browser_making_folder)) { it.mkdir(RemotePath.join(path, name.trim())) } != null) tick++ }
+                }) { Text(stringResource(R.string.browser_make_action)) }
             },
-            dismissButton = { TextButton(onClick = { newFolder = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { newFolder = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

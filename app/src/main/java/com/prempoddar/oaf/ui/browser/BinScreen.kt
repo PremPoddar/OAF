@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 
 import androidx.compose.material.icons.rounded.FolderOpen
 import com.prempoddar.oaf.ui.design.MiddleText
@@ -59,6 +62,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
+    val context = LocalContext.current
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -71,30 +75,30 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     Box(Modifier.fillMaxSize().background(paper.page)) {
         Column(Modifier.fillMaxSize().padding(top = top)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                Text("Bin", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (items.isNotEmpty()) TextButton(onClick = tap { confirmEmpty = true }) { Text("Empty bin") }
+                IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
+                Text(stringResource(R.string.browser_bin_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (items.isNotEmpty()) TextButton(onClick = tap { confirmEmpty = true }) { Text(stringResource(R.string.browser_empty_bin)) }
             }
-            Text("Deleted files stay here for 30 days.", style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(horizontal = 20.dp))
+            Text(stringResource(R.string.browser_bin_retention), style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(horizontal = 20.dp))
             LazyColumn {
-                if (items.isEmpty()) item { Text("The bin is empty.", color = paper.muted, modifier = Modifier.padding(24.dp)) }
+                if (items.isEmpty()) item { Text(stringResource(R.string.browser_bin_empty), color = paper.muted, modifier = Modifier.padding(24.dp)) }
                 items(items, key = { it.id }) { item ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             MiddleText(item.name, MaterialTheme.typography.titleMedium)
-                            Text("${humanSize(item.size)} · from ${item.originalPath.substringBeforeLast('/').substringAfterLast('/')}", style = MaterialTheme.typography.bodySmall, color = paper.muted)
+                            Text(stringResource(R.string.browser_bin_item_from, humanSize(item.size), item.originalPath.substringBeforeLast('/').substringAfterLast('/')), style = MaterialTheme.typography.bodySmall, color = paper.muted)
                         }
                         TextButton(onClick = tap {
                             scope.launch {
                                 val target = withContext(Dispatchers.IO) { AppGraph.bin.restore(item) }
                                 tick++
                                 val folder = target.parentFile?.name.orEmpty()
-                                val message = if (target.name == item.name) "Restored to $folder" else "Restored as ${target.name} to $folder"
-                                val result = snackbar.showSnackbar(message, actionLabel = "Show in folder")
+                                val message = if (target.name == item.name) context.getString(R.string.browser_restored_to, folder) else context.getString(R.string.browser_restored_as, target.name, folder)
+                                val result = snackbar.showSnackbar(message, actionLabel = context.getString(R.string.browser_show_in_folder))
                                 if (result == SnackbarResult.ActionPerformed) onShow(target)
                             }
-                        }) { Text("Restore") }
-                        TextButton(onClick = tap { confirmDelete = item }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.browser_restore)) }
+                        TextButton(onClick = tap { confirmDelete = item }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -114,7 +118,7 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
                 scope.launch {
                     withContext(Dispatchers.IO) { AppGraph.bin.purge(item) }
                     tick++
-                    snackbar.showSnackbar("Deleted ${item.name}")
+                    snackbar.showSnackbar(context.getString(R.string.browser_deleted_name, item.name))
                 }
             },
         )
@@ -122,10 +126,10 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     if (confirmEmpty) {
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
-            title = { Text("Empty the bin?") },
-            text = { Text("${items.size} item${if (items.size == 1) "" else "s"} will be deleted for good.") },
-            confirmButton = { TextButton(onClick = tap { confirmEmpty = false; io { AppGraph.bin.empty() } }) { Text("Empty", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = tap { confirmEmpty = false }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.browser_empty_bin_title)) },
+            text = { Text(pluralStringResource(R.plurals.browser_empty_bin_message, items.size, items.size)) },
+            confirmButton = { TextButton(onClick = tap { confirmEmpty = false; io { AppGraph.bin.empty() } }) { Text(stringResource(R.string.browser_empty_action), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = tap { confirmEmpty = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }
@@ -138,19 +142,19 @@ fun StorageScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(Modifier.fillMaxSize().background(paper.page).verticalScroll(rememberScrollState()).padding(top = top)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text("Storage", style = MaterialTheme.typography.headlineSmall)
+            IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
+            Text(stringResource(R.string.browser_storage_title), style = MaterialTheme.typography.headlineSmall)
         }
         val u = usage ?: run { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)); return@Column }
         val used = u.total - u.free
         Column(Modifier.padding(20.dp)) {
-            Text("${humanSize(used)} used of ${humanSize(u.total)}", style = MaterialTheme.typography.headlineSmall)
-            Text("${humanSize(u.free)} free", style = MaterialTheme.typography.bodyMedium, color = paper.muted)
+            Text(stringResource(R.string.browser_used_of, humanSize(used), humanSize(u.total)), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.browser_free_size, humanSize(u.free)), style = MaterialTheme.typography.bodyMedium, color = paper.muted)
             val other = (used - u.images - u.video - u.audio - u.documents).coerceAtLeast(0)
             val parts = listOf(
-                Triple("Photos & images", u.images, Color(0xFF7446A6)), Triple("Videos", u.video, Color(0xFFA63A66)),
-                Triple("Music & audio", u.audio, Color(0xFF2E7D4F)), Triple("Documents", u.documents, Color(0xFF2F5D8C)),
-                Triple("Apps & other", other, Color(0xFF8A847A)),
+                Triple(stringResource(R.string.browser_storage_photos), u.images, Color(0xFF7446A6)), Triple(stringResource(R.string.browser_category_videos), u.video, Color(0xFFA63A66)),
+                Triple(stringResource(R.string.browser_music_audio), u.audio, Color(0xFF2E7D4F)), Triple(stringResource(R.string.browser_category_documents), u.documents, Color(0xFF2F5D8C)),
+                Triple(stringResource(R.string.browser_apps_and_other), other, Color(0xFF8A847A)),
             )
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp).clip(MaterialTheme.shapes.small)) {
                 parts.forEach { (_, size, color) ->
@@ -195,19 +199,19 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
         gone = gone + f.path
     }
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Free up space", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.browser_free_up_space), style = MaterialTheme.typography.titleLarge)
         if (!Storage.hasAllFilesAccess()) {
-            Text("OAF needs access to all files to look for things to clear.", color = paper.muted, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.browser_cleanup_needs_access), color = paper.muted, style = MaterialTheme.typography.bodyMedium)
             return@Column
         }
         val r = report
         if (r == null) {
-            Text("Looks for big files, copies of the same file, old app installers and empty folders.", color = paper.muted, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.browser_cleanup_intro), color = paper.muted, style = MaterialTheme.typography.bodyMedium)
             if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
-            else Button(onClick = tap { look() }, Modifier.padding(top = 12.dp)) { Text("Look for things to clear") }
+            else Button(onClick = tap { look() }, Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.browser_look_for_clear)) }
             return@Column
         }
-        if (r.isEmpty) { Text("Nothing to suggest. Your storage is tidy.", color = paper.muted); return@Column }
+        if (r.isEmpty) { Text(stringResource(R.string.browser_cleanup_nothing), color = paper.muted); return@Column }
 
         @Composable fun Heading(title: String, note: String) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
@@ -220,45 +224,45 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
                     MiddleText(f.name, MaterialTheme.typography.bodyLarge)
                     Text(detail, style = MaterialTheme.typography.bodySmall, color = paper.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = tap { onShow(f) }) { Icon(Icons.Rounded.FolderOpen, "Show ${f.name} in its folder", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                TextButton(onClick = tap { toBin(f) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                IconButton(onClick = tap { onShow(f) }) { Icon(Icons.Rounded.FolderOpen, stringResource(R.string.browser_show_name_in_folder, f.name), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                TextButton(onClick = tap { toBin(f) }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
             }
         }
         fun where(f: File) = f.parentFile?.name ?: ""
 
         if (r.large.isNotEmpty()) {
-            Heading("Big files", "Files over ${humanSize(CleanUp.LARGE_BYTES)}, biggest first.")
-            r.large.forEach { FileLine(it, "${humanSize(it.length())} · in ${where(it)}") }
+            Heading(stringResource(R.string.browser_big_files), stringResource(R.string.browser_big_files_note, humanSize(CleanUp.LARGE_BYTES)))
+            r.large.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(it.length()), where(it))) }
         }
         val dupes = r.duplicates.map { d -> d.copy(files = d.files.filter { it.path !in gone }) }.filter { it.files.size > 1 }
         if (dupes.isNotEmpty()) {
-            Heading("Copies of the same file", "${humanSize(dupes.sumOf { it.spare })} could be freed. The oldest copy of each is kept.")
+            Heading(stringResource(R.string.browser_copies_heading), stringResource(R.string.browser_copies_note, humanSize(dupes.sumOf { it.spare })))
             dupes.take(30).forEach { d ->
-                Text("${d.files.size} copies of ${d.files[0].name} · ${humanSize(d.size)} each", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                Text("Keeping the one in ${where(d.files[0])}", style = MaterialTheme.typography.bodySmall, color = paper.muted)
-                d.files.drop(1).forEach { FileLine(it, "Copy in ${it.parent}") }
+                Text(pluralStringResource(R.plurals.browser_copies_of, d.files.size, d.files.size, d.files[0].name, humanSize(d.size)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.browser_keeping_copy_in, where(d.files[0])), style = MaterialTheme.typography.bodySmall, color = paper.muted)
+                d.files.drop(1).forEach { FileLine(it, stringResource(R.string.browser_copy_in_path, it.parent.orEmpty())) }
             }
         }
         if (r.installers.isNotEmpty()) {
-            Heading("Old app installers", "Installer files more than 30 days old. Apps already installed don't need them.")
-            r.installers.forEach { FileLine(it, "${humanSize(it.length())} · in ${where(it)}") }
+            Heading(stringResource(R.string.browser_old_installers), stringResource(R.string.browser_old_installers_note))
+            r.installers.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(it.length()), where(it))) }
         }
         val empties = r.emptyFolders.filter { it.path !in gone }
         if (empties.isNotEmpty()) {
-            Heading("Empty folders", "${empties.size} folder${if (empties.size == 1) "" else "s"} with nothing in them.")
+            Heading(stringResource(R.string.browser_empty_folders), pluralStringResource(R.plurals.browser_empty_folders_note, empties.size, empties.size))
             empties.take(10).forEach { Text(it.path.removePrefix(android.os.Environment.getExternalStorageDirectory().path), style = MaterialTheme.typography.bodySmall, color = paper.muted) }
-            if (empties.size > 10) Text("and ${empties.size - 10} more", style = MaterialTheme.typography.bodySmall, color = paper.muted)
+            if (empties.size > 10) Text(pluralStringResource(R.plurals.browser_and_more_count, empties.size - 10, empties.size - 10), style = MaterialTheme.typography.bodySmall, color = paper.muted)
             TextButton(onClick = tap {
                 checked = empties.map { it.path }.toSet()
                 pickEmpty = true
-            }) { Text("Remove empty folders") }
+            }) { Text(stringResource(R.string.browser_remove_empty_folders)) }
             if (pickEmpty) {
                 val choices = empties
                 val rootPath = android.os.Environment.getExternalStorageDirectory().path
                 AlertDialog(
                     onDismissRequest = { pickEmpty = false },
                     title = {
-                        Text(if (checked.isEmpty()) "Remove empty folders?" else "Remove ${checked.size} empty folder${if (checked.size == 1) "" else "s"}?")
+                        Text(if (checked.isEmpty()) stringResource(R.string.browser_remove_empty_folders_title) else pluralStringResource(R.plurals.browser_remove_empty_folders_count, checked.size, checked.size))
                     },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -287,12 +291,12 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
                                     gone = gone + removed
                                 }
                             },
-                        ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        ) { Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error) }
                     },
-                    dismissButton = { TextButton(onClick = tap { pickEmpty = false }) { Text("Cancel") } },
+                    dismissButton = { TextButton(onClick = tap { pickEmpty = false }) { Text(stringResource(R.string.common_cancel)) } },
                 )
             }
         }
-        TextButton(onClick = tap { look() }, Modifier.padding(top = 8.dp)) { Text("Look again") }
+        TextButton(onClick = tap { look() }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.browser_look_again)) }
     }
 }

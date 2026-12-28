@@ -1,4 +1,6 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.rounded.Close
@@ -43,7 +45,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
@@ -142,10 +144,10 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Files", style = MaterialTheme.typography.displaySmall)
-                        Text("Open any file", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.browser_files_title), style = MaterialTheme.typography.displaySmall)
+                        Text(stringResource(R.string.browser_open_any_file), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    FilledTonalIconButton(onClick = tap { onGo(HomeTarget.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
+                    FilledTonalIconButton(onClick = tap { onGo(HomeTarget.Settings) }) { Icon(Icons.Rounded.Settings, stringResource(R.string.common_settings)) }
                 }
             }
             if (share.running) item {
@@ -158,10 +160,10 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.WifiTethering, null, tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text("Sharing is on", style = MaterialTheme.typography.titleMedium)
-                            Text("Files on this phone are open over FTP. Tap to see addresses or stop.", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.browser_sharing_on), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.browser_sharing_on_subtitle), style = MaterialTheme.typography.bodySmall)
                         }
-                        Icon(Icons.Rounded.ChevronRight, null)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
                     }
                 }
             }
@@ -175,7 +177,7 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                     Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(14.dp))
-                        Text(if (access) "Search files on this phone" else "Open a file", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        Text(if (access) stringResource(R.string.browser_search_files_phone) else stringResource(R.string.browser_open_a_file), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -197,12 +199,12 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                 }
             } else {
                 items(roots, key = { "root" + it.dir.path }) { r -> StorageCard(r, primary = r == roots.first()) { onGo(HomeTarget.Folder(r.dir)) } }
-                item { Label("Categories") }
+                item { Label(stringResource(R.string.browser_categories_label)) }
                 item { Categories(onGo) }
             }
 
             if (settings.recents.isNotEmpty()) {
-                item { Label("Recent") }
+                item { Label(stringResource(R.string.browser_recent_label)) }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(settings.recents.take(20), key = { it.uri }) { r ->
@@ -219,11 +221,11 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                                 }
                                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                     if (file?.parentFile != null && access) DropdownMenuItem(
-                                        text = { Text("Show in folder") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                        text = { Text(stringResource(R.string.browser_show_in_folder)) }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
                                         onClick = tap { menu = false; onGo(HomeTarget.Folder(file.parentFile!!, focus = file.name)) },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Remove from Recents") }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                                        text = { Text(stringResource(R.string.browser_remove_from_recents)) }, leadingIcon = { Icon(Icons.Rounded.Close, null) },
                                         onClick = tap { menu = false; scope.launch { AppGraph.prefs.update { st -> st.copy(recents = st.recents.filter { it.uri != r.uri }) } } },
                                     )
                                 }
@@ -236,15 +238,15 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                         Modifier.fillMaxWidth().clickable { onGo(HomeTarget.Recents) }.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("See all recent files", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.browser_see_all_recent), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
 
             if (access && settings.favourites.isNotEmpty()) {
                 item {
-                    SettingsGroup("Favourites") {
+                    SettingsGroup(stringResource(R.string.browser_favourites_label)) {
                         settings.favourites.forEach { path ->
                             SettingsRow(File(path).name.ifEmpty { path }, File(path).parent, Icons.Rounded.Star, onClick = { onGo(HomeTarget.Folder(File(path))) }) { Chevron() }
                         }
@@ -252,21 +254,21 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                 }
             }
             if (access) item {
-                SettingsGroup("Collections") {
+                SettingsGroup(stringResource(R.string.browser_collections_label)) {
                     Storage.quickFolders().forEach { q ->
-                        SettingsRow(q.label, null, if (q.label == "Download") Icons.Rounded.Download else Icons.Rounded.Folder, onClick = { onGo(HomeTarget.Folder(q.dir)) }) { Chevron() }
+                        SettingsRow(q.labelRes?.let { stringResource(it) } ?: q.label, null, if (q.label == "Download") Icons.Rounded.Download else Icons.Rounded.Folder, onClick = { onGo(HomeTarget.Folder(q.dir)) }) { Chevron() }
                     }
                 }
             }
             item {
-                SettingsGroup("Tools") {
-                    SettingsRow("PDF tools", "Scan, compress, lock, combine, split and more", Icons.Rounded.PictureAsPdf, onClick = { onGo(HomeTarget.PdfTools) }) { Chevron() }
-                    SettingsRow("Batch pictures", "Resize, convert or join many at once", Icons.Rounded.Collections, onClick = { onGo(HomeTarget.Batch) }) { Chevron() }
-                    SettingsRow("Network", "Files on a NAS, a computer or a web drive", Icons.Rounded.Lan, onClick = { onGo(HomeTarget.Network) }) { Chevron() }
-                    SettingsRow("Share over Wi-Fi", "Open this phone's files from a computer (FTP)", Icons.Rounded.WifiTethering, onClick = { onGo(HomeTarget.Share) }) { Chevron() }
-                    SettingsRow("Apps", "Share installed apps as APK files", Icons.Rounded.Apps, onClick = { onGo(HomeTarget.Apps) }) { Chevron() }
-                    if (access) SettingsRow("Storage", "What's using space", Icons.Rounded.PieChart, onClick = { onGo(HomeTarget.Storage) }) { Chevron() }
-                    SettingsRow("Bin", "Deleted files stay for 30 days", Icons.Rounded.DeleteOutline, onClick = { onGo(HomeTarget.Bin) }) { Chevron() }
+                SettingsGroup(stringResource(R.string.browser_tools_label)) {
+                    SettingsRow(stringResource(R.string.browser_pdf_tools), stringResource(R.string.browser_pdf_tools_subtitle), Icons.Rounded.PictureAsPdf, onClick = { onGo(HomeTarget.PdfTools) }) { Chevron() }
+                    SettingsRow(stringResource(R.string.browser_batch_pictures), stringResource(R.string.browser_batch_pictures_subtitle), Icons.Rounded.Collections, onClick = { onGo(HomeTarget.Batch) }) { Chevron() }
+                    SettingsRow(stringResource(R.string.browser_network_title), stringResource(R.string.browser_network_subtitle), Icons.Rounded.Lan, onClick = { onGo(HomeTarget.Network) }) { Chevron() }
+                    SettingsRow(stringResource(R.string.browser_share_wifi), stringResource(R.string.browser_share_wifi_subtitle), Icons.Rounded.WifiTethering, onClick = { onGo(HomeTarget.Share) }) { Chevron() }
+                    SettingsRow(stringResource(R.string.browser_apps_title), stringResource(R.string.browser_apps_subtitle), Icons.Rounded.Apps, onClick = { onGo(HomeTarget.Apps) }) { Chevron() }
+                    if (access) SettingsRow(stringResource(R.string.browser_storage_title), stringResource(R.string.browser_storage_subtitle), Icons.Rounded.PieChart, onClick = { onGo(HomeTarget.Storage) }) { Chevron() }
+                    SettingsRow(stringResource(R.string.browser_bin_title), stringResource(R.string.browser_bin_subtitle), Icons.Rounded.DeleteOutline, onClick = { onGo(HomeTarget.Bin) }) { Chevron() }
                 }
             }
         }
@@ -274,7 +276,7 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
 }
 
 @Composable
-private fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Chevron() = Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun Label(text: String) = Text(
@@ -296,8 +298,8 @@ private fun StorageCard(root: Root, primary: Boolean, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (primary) Icons.Rounded.Smartphone else Icons.Rounded.SdStorage, null)
                 Spacer(Modifier.width(12.dp))
-                Text(root.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                Icon(Icons.Rounded.ChevronRight, null)
+                Text(root.labelRes?.let { stringResource(it) } ?: root.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
             }
             if (total > 0) {
                 LinearProgressIndicator(
@@ -307,7 +309,7 @@ private fun StorageCard(root: Root, primary: Boolean, onClick: () -> Unit) {
                     trackColor = (if (primary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.12f),
                     drawStopIndicator = {},
                 )
-                Text("${humanSize(total - free)} used · ${humanSize(free)} free", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+                Text(stringResource(R.string.browser_storage_used_free, humanSize(total - free), humanSize(free)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
             }
         }
     }
@@ -316,14 +318,14 @@ private fun StorageCard(root: Root, primary: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Categories(onGo: (HomeTarget) -> Unit) {
     val paper = LocalPaper.current
-    val items: List<Triple<String, ImageVector, Pair<Color, HomeTarget>>> = listOf(
-        Triple("Images", categoryIcon(Category.IMAGES), familyColor(FileKind.IMAGE, paper.dark) to HomeTarget.Of(Category.IMAGES)),
-        Triple("Videos", categoryIcon(Category.VIDEOS), familyColor(FileKind.VIDEO, paper.dark) to HomeTarget.Of(Category.VIDEOS)),
-        Triple("Audio", categoryIcon(Category.AUDIO), (if (paper.dark) Color(0xFF8CCBC3) else Color(0xFF1F7A70)) to HomeTarget.Of(Category.AUDIO)),
-        Triple("Documents", categoryIcon(Category.DOCUMENTS), familyColor(FileKind.PDF, paper.dark) to HomeTarget.Of(Category.DOCUMENTS)),
-        Triple("Archives", categoryIcon(Category.ARCHIVES), familyColor(FileKind.ZIP, paper.dark) to HomeTarget.Of(Category.ARCHIVES)),
-        Triple("APKs", categoryIcon(Category.APKS), familyColor(FileKind.XLSX, paper.dark) to HomeTarget.Of(Category.APKS)),
-        Triple("Download", Icons.Rounded.FolderOpen, MaterialTheme.colorScheme.primary to (Storage.quickFolders().firstOrNull { it.label == "Download" }?.let { HomeTarget.Folder(it.dir) } ?: HomeTarget.Folder(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))),
+    val items: List<Triple<Int, ImageVector, Pair<Color, HomeTarget>>> = listOf(
+        Triple(Category.IMAGES.labelRes, categoryIcon(Category.IMAGES), familyColor(FileKind.IMAGE, paper.dark) to HomeTarget.Of(Category.IMAGES)),
+        Triple(Category.VIDEOS.labelRes, categoryIcon(Category.VIDEOS), familyColor(FileKind.VIDEO, paper.dark) to HomeTarget.Of(Category.VIDEOS)),
+        Triple(Category.AUDIO.labelRes, categoryIcon(Category.AUDIO), (if (paper.dark) Color(0xFF8CCBC3) else Color(0xFF1F7A70)) to HomeTarget.Of(Category.AUDIO)),
+        Triple(Category.DOCUMENTS.labelRes, categoryIcon(Category.DOCUMENTS), familyColor(FileKind.PDF, paper.dark) to HomeTarget.Of(Category.DOCUMENTS)),
+        Triple(Category.ARCHIVES.labelRes, categoryIcon(Category.ARCHIVES), familyColor(FileKind.ZIP, paper.dark) to HomeTarget.Of(Category.ARCHIVES)),
+        Triple(Category.APKS.labelRes, categoryIcon(Category.APKS), familyColor(FileKind.XLSX, paper.dark) to HomeTarget.Of(Category.APKS)),
+        Triple(R.string.browser_quick_download, Icons.Rounded.FolderOpen, MaterialTheme.colorScheme.primary to (Storage.quickFolders().firstOrNull { it.label == "Download" }?.let { HomeTarget.Folder(it.dir) } ?: HomeTarget.Folder(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)))),
     )
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.chunked(4).forEach { row ->
@@ -337,7 +339,7 @@ private fun Categories(onGo: (HomeTarget) -> Unit) {
                         Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.large).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                             Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
                         }
-                        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
@@ -350,13 +352,13 @@ private fun NoAccess(onAllow: () -> Unit, onPick: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
-            Text("See every file on your phone", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.browser_no_access_title), style = MaterialTheme.typography.headlineSmall)
             Text(
-                "To browse folders, OAF needs Android's “All files access”. It only reads what you open and never sends anything anywhere. You can also just pick a file.",
+                stringResource(R.string.browser_no_access_body),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            BigButton("Allow access to files", onAllow, Modifier.fillMaxWidth())
-            OutlinedBigButton("Pick a file instead", onPick, Modifier.fillMaxWidth())
+            BigButton(stringResource(R.string.browser_allow_access), onAllow, Modifier.fillMaxWidth())
+            OutlinedBigButton(stringResource(R.string.browser_pick_file_instead), onPick, Modifier.fillMaxWidth())
         }
     }
 }

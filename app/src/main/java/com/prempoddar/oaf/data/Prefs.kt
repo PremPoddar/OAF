@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.data
 
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.ui.design.Appearance
 import androidx.datastore.preferences.core.intPreferencesKey
 import android.content.Context
@@ -20,10 +22,13 @@ import kotlinx.serialization.json.Json
 enum class SortBy { NAME, DATE, SIZE, TYPE }
 
 /** The kinds of file whose previews can be turned off one by one. */
-enum class ThumbType(val label: String) {
-    PICTURES("Pictures"), VIDEOS("Videos"), SONGS("Song covers"), APPS("App icons"),
-    PDF("PDFs"), DOCUMENTS("Word documents"), SHEETS("Spreadsheets"), SLIDES("Presentations"),
-    BOOKS("E-book covers"), TEXT("Text and code"), FONTS("Fonts"),
+enum class ThumbType(val label: String, @StringRes val labelRes: Int) {
+    PICTURES("Pictures", R.string.core_thumb_pictures), VIDEOS("Videos", R.string.core_thumb_videos),
+    SONGS("Song covers", R.string.core_thumb_songs), APPS("App icons", R.string.core_thumb_apps),
+    PDF("PDFs", R.string.core_thumb_pdfs), DOCUMENTS("Word documents", R.string.core_thumb_documents),
+    SHEETS("Spreadsheets", R.string.core_thumb_sheets), SLIDES("Presentations", R.string.core_thumb_slides),
+    BOOKS("E-book covers", R.string.core_thumb_books), TEXT("Text and code", R.string.core_thumb_text),
+    FONTS("Fonts", R.string.core_thumb_fonts),
 }
 
 @Serializable
@@ -69,6 +74,8 @@ data class OafSettings(
     val viewerModes: Map<String, Appearance.Mode> = emptyMap(),
     /** Searches typed in the browser, newest first. */
     val recentSearches: List<String> = emptyList(),
+    /** OAF's own language; mirrored in AppLocale, which is what wraps contexts. */
+    val language: AppLanguage = AppLanguage.SYSTEM,
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -103,6 +110,7 @@ class Prefs(private val context: Context) {
         val viewerModes = stringPreferencesKey("file_viewer_modes")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val recentSearches = stringPreferencesKey("recent_searches")
+        val language = stringPreferencesKey("language")
     }
 
     val settings: Flow<OafSettings> = context.dataStore.data.map { it.toSettings() }
@@ -133,6 +141,7 @@ class Prefs(private val context: Context) {
             p[K.viewerModes] = json.encodeToString(stringMap, n.viewerModes.mapValues { it.value.name })
             p[K.keepScreenOn] = n.keepScreenOn
             p[K.recentSearches] = json.encodeToString(strings, n.recentSearches)
+            p[K.language] = n.language.name
         }
     }
 
@@ -175,6 +184,7 @@ class Prefs(private val context: Context) {
                 ?.mapNotNull { (uri, name) -> Appearance.Mode.entries.firstOrNull { it.name == name }?.let { uri to it } }?.toMap() ?: d.viewerModes,
             keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
             recentSearches = this[K.recentSearches]?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.recentSearches,
+            language = this[K.language]?.let { n -> AppLanguage.entries.firstOrNull { it.name == n } } ?: d.language,
         )
     }
 

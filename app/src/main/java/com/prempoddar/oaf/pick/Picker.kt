@@ -30,7 +30,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 import com.prempoddar.oaf.AppGraph
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.AppLocale
 import com.prempoddar.oaf.OafNav
 import com.prempoddar.oaf.data.OafSettings
 import com.prempoddar.oaf.io.DocSource
@@ -61,7 +64,7 @@ class PickRequest(
         want.equals(mime, true) || (want.endsWith("/*") && mime.startsWith(want.removeSuffix("*"), true))
     })
 
-    /** What's wanted, in words: "a picture", "videos", "a file". */
+    /** What's wanted, in words: "a picture", "videos", "a file" (English; see [what] for the app's language). */
     val what: String get() {
         val families = mimes.map { it.substringBefore('/') }.toSet()
         val noun = when {
@@ -74,6 +77,21 @@ class PickRequest(
             else -> "file"
         }
         return if (multiple) "${noun}s" else if (noun.first() in "aeiouAEIOU") "an $noun" else "a $noun"
+    }
+
+    /** [what] in the app's language. */
+    fun what(context: Context): String {
+        val families = mimes.map { it.substringBefore('/') }.toSet()
+        val res = when {
+            anything -> if (multiple) R.string.sys_picker_what_files else R.string.sys_picker_what_file
+            families == setOf("image") -> if (multiple) R.string.sys_picker_what_pictures else R.string.sys_picker_what_picture
+            families == setOf("video") -> if (multiple) R.string.sys_picker_what_videos else R.string.sys_picker_what_video
+            families == setOf("audio") -> if (multiple) R.string.sys_picker_what_sounds else R.string.sys_picker_what_sound
+            families.all { it == "image" || it == "video" } -> if (multiple) R.string.sys_picker_what_photos_videos else R.string.sys_picker_what_photo_video
+            mimes.all { it == "application/pdf" } -> if (multiple) R.string.sys_picker_what_pdfs else R.string.sys_picker_what_pdf
+            else -> if (multiple) R.string.sys_picker_what_files else R.string.sys_picker_what_file
+        }
+        return context.getString(res)
     }
 
     /** Where to begin: the photos for a photo, the videos for a video, else the home screen. */
@@ -90,10 +108,14 @@ class PickRequest(
 
     /** A file the user tapped: sent back if it's a kind the app takes. */
     fun offer(context: Context, source: DocSource) {
-        val file = source.file ?: run { Toast.makeText(context, "Choose a file stored on this phone", Toast.LENGTH_SHORT).show(); return }
+        val file = source.file ?: run { Toast.makeText(context, context.getString(R.string.sys_picker_choose_on_phone), Toast.LENGTH_SHORT).show(); return }
         if (!accepts(file)) {
             Haptics.reject()
-            Toast.makeText(context, "${caller ?: "This app"} wants $what", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.sys_picker_app_wants, caller ?: context.getString(R.string.sys_picker_this_app), what(context)),
+                Toast.LENGTH_SHORT,
+            ).show()
             return
         }
         send(listOf(file))
@@ -116,6 +138,10 @@ val LocalPicker = staticCompositionLocalOf<PickRequest?> { null }
  * tap on a file sends that file back, shared for reading only.
  */
 class PickActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -155,6 +181,7 @@ class PickActivity : ComponentActivity() {
 /** Along the bottom while picking: what's wanted and for which app, and a way out. */
 @androidx.compose.runtime.Composable
 fun PickBanner(p: PickRequest, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val s = androidx.compose.material3.MaterialTheme.colorScheme
     androidx.compose.material3.Surface(
         color = s.primaryContainer, contentColor = s.onPrimaryContainer, shape = androidx.compose.material3.MaterialTheme.shapes.extraLarge,
@@ -163,13 +190,14 @@ fun PickBanner(p: PickRequest, modifier: androidx.compose.ui.Modifier = androidx
         Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.TouchApp, null)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text("Choose ${p.what}", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.sys_picker_choose, p.what(context)), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    (p.caller?.let { "For $it" } ?: "For the app that asked") + if (p.multiple) " · long-press to choose several" else "",
+                    (p.caller?.let { stringResource(R.string.sys_picker_for_app, it) } ?: stringResource(R.string.sys_picker_for_asking_app)) +
+                        if (p.multiple) stringResource(R.string.sys_picker_long_press_suffix) else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            TextButton(onClick = { Haptics.tap(); p.cancel() }) { Text("Cancel") }
+            TextButton(onClick = { Haptics.tap(); p.cancel() }) { Text(stringResource(R.string.common_cancel)) }
         }
     }
 }

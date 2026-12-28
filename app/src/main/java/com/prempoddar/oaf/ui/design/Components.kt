@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import com.prempoddar.oaf.R
 import androidx.compose.ui.unit.dp
 
 /**
@@ -86,7 +88,7 @@ fun ExpressiveScaffold(
         topBar = {
             LargeTopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { if (onBack != null) IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                navigationIcon = { if (onBack != null) IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) } },
                 actions = actions,
                 scrollBehavior = behavior,
                 colors = TopAppBarDefaults.largeTopAppBarColors(
@@ -175,7 +177,7 @@ fun QuickToggle(title: String, icon: ImageVector, checked: Boolean, modifier: Mo
             Icon(icon, null, Modifier.size(22.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                Text(if (checked) "On" else "Off", style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.75f))
+                Text(stringResource(if (checked) R.string.design_on else R.string.design_off), style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.75f))
             }
         }
     }
@@ -289,7 +291,7 @@ fun PillTextField(
         isError = isError, singleLine = singleLine, minLines = minLines,
         leadingIcon = leading?.let { { Icon(it, null) } },
         trailingIcon = trailing ?: if (clearable && value.isNotEmpty() && enabled) {
-            { IconButton(onClick = { onValueChange("") }) { Icon(Icons.Rounded.Cancel, "Clear") } }
+            { IconButton(onClick = { onValueChange("") }) { Icon(Icons.Rounded.Cancel, stringResource(R.string.design_clear)) } }
         } else null,
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, visualTransformation = visualTransformation,
         shape = RoundedCornerShape(20.dp),

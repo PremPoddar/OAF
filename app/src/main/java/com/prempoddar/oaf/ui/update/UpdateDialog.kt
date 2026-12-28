@@ -22,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.prempoddar.oaf.files.Installer
@@ -41,6 +43,8 @@ fun UpdateDialog(update: Updater.Update, onDismiss: () -> Unit) {
     var error by remember(update) { mutableStateOf<String?>(null) }
     var allowed by remember { mutableStateOf(Installer.allowed(context)) }
     LifecycleResumeEffect(Unit) { allowed = Installer.allowed(context); onPauseOrDispose { } }
+    val downloadFailedMsg = stringResource(R.string.core_update_download_failed)
+    val startFailedMsg = stringResource(R.string.core_update_start_failed)
 
     LaunchedEffect(download) {
         val d = download ?: return@LaunchedEffect
@@ -59,7 +63,7 @@ fun UpdateDialog(update: Updater.Update, onDismiss: () -> Unit) {
                     return@LaunchedEffect
                 }
                 DownloadManager.STATUS_FAILED -> {
-                    error = "The download didn't finish. Try again."
+                    error = downloadFailedMsg
                     download = null
                     return@LaunchedEffect
                 }
@@ -75,28 +79,26 @@ fun UpdateDialog(update: Updater.Update, onDismiss: () -> Unit) {
             download = null
             onDismiss()
         },
-        title = { Text("OAF ${update.versionName} is available") },
+        title = { Text(stringResource(R.string.core_update_available, update.versionName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (download != null) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        buildString {
-                            append("${(progress * 100).roundToInt()}%")
-                            if (update.size > 0) append(" of ${humanSize(update.size)}")
-                        },
+                        if (update.size > 0) stringResource(R.string.core_update_progress_of, (progress * 100).roundToInt(), humanSize(update.size))
+                        else stringResource(R.string.core_update_progress_percent, (progress * 100).roundToInt()),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
                     Text(
-                        "You have ${Updater.installedName(context)}." +
-                            if (update.size > 0) " This update is ${humanSize(update.size)}." else "",
+                        if (update.size > 0) stringResource(R.string.core_update_you_have_size, Updater.installedName(context), humanSize(update.size))
+                        else stringResource(R.string.core_update_you_have, Updater.installedName(context)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!allowed) {
                         Text(
-                            "Allow OAF to install apps, then tap Update.",
+                            stringResource(R.string.core_update_allow_install),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -105,12 +107,12 @@ fun UpdateDialog(update: Updater.Update, onDismiss: () -> Unit) {
                 TextButton(
                     onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.NOTES))) } },
                     contentPadding = PaddingValues(0.dp),
-                ) { Text("What's new") }
+                ) { Text(stringResource(R.string.core_update_whats_new)) }
             }
         },
         confirmButton = {
             if (download != null) {
-                TextButton(onClick = { Updater.cancel(context, download!!); download = null }) { Text("Cancel") }
+                TextButton(onClick = { Updater.cancel(context, download!!); download = null }) { Text(stringResource(R.string.common_cancel)) }
             } else {
                 Button(onClick = {
                     if (!Installer.allowed(context)) {
@@ -119,12 +121,12 @@ fun UpdateDialog(update: Updater.Update, onDismiss: () -> Unit) {
                     }
                     runCatching { Updater.download(context, update) }
                         .onSuccess { download = it; error = null }
-                        .onFailure { error = "Couldn't start the download." }
-                }) { Text("Update") }
+                        .onFailure { error = startFailedMsg }
+                }) { Text(stringResource(R.string.core_update_action)) }
             }
         },
         dismissButton = {
-            if (download == null) TextButton(onClick = onDismiss) { Text("Later") }
+            if (download == null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.core_update_later)) }
         },
     )
 }

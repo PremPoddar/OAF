@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -82,14 +84,14 @@ fun AboutScreen(
     extra: (@Composable () -> Unit)? = null,
     /** Short titled notes shown in their own group, such as how the app treats your data. */
     notes: List<Pair<String, String>> = emptyList(),
-    notesTitle: String = "Privacy",
+    notesTitle: String? = null,
 ) {
     val context = LocalContext.current
     val version = runCatching {
         @Suppress("DEPRECATION") context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull() ?: "—"
     fun open(url: String) = runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-    ExpressiveScaffold("About", onBack = onBack) { pad ->
+    ExpressiveScaffold(stringResource(R.string.settings_about), onBack = onBack) { pad ->
         LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 32.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -98,7 +100,7 @@ fun AboutScreen(
                     Text(appName, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(tagline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
                     Spacer(Modifier.height(10.dp))
-                    AssistChip(onClick = {}, label = { Text("Version $version") })
+                    AssistChip(onClick = {}, label = { Text(stringResource(R.string.settings_version, version)) })
                 }
             }
             item {
@@ -106,10 +108,10 @@ fun AboutScreen(
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(androidx.compose.material.icons.Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(32.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text("Built with love by", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(stringResource(R.string.design_built_with_love), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(Developer.NAME, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         Text(
-                            "Made to be fast, private and a pleasure to use. Thank you for using it.",
+                            stringResource(R.string.design_about_thanks),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 6.dp),
                         )
@@ -117,25 +119,25 @@ fun AboutScreen(
                 }
             }
             item {
-                SettingsGroup("Links") {
+                SettingsGroup(stringResource(R.string.design_links)) {
                     val repo = "${Developer.GITHUB}/$appName"
-                    SettingsRow("Source code", repo.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Code, onClick = { open(repo) })
-                    SettingsRow("Report a problem", "Tell us what went wrong on GitHub", androidx.compose.material.icons.Icons.Rounded.BugReport, onClick = { open("$repo/issues") })
-                    SettingsRow("More apps by ${Developer.NAME}", Developer.GITHUB.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Apps, onClick = { open(Developer.GITHUB) })
-                    SettingsRow("Website", Developer.WEBSITE.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(Developer.WEBSITE) })
+                    SettingsRow(stringResource(R.string.design_source_code), repo.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Code, onClick = { open(repo) })
+                    SettingsRow(stringResource(R.string.design_report_problem), stringResource(R.string.design_report_problem_summary), androidx.compose.material.icons.Icons.Rounded.BugReport, onClick = { open("$repo/issues") })
+                    SettingsRow(stringResource(R.string.design_more_apps, Developer.NAME), Developer.GITHUB.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Apps, onClick = { open(Developer.GITHUB) })
+                    SettingsRow(stringResource(R.string.design_website), Developer.WEBSITE.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(Developer.WEBSITE) })
                     val appSite = "https://prempoddar.is-a.dev/$appName/"
-                    SettingsRow("App website", appSite.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(appSite) })
-                    SettingsRow("Contact me", Developer.EMAIL, androidx.compose.material.icons.Icons.Rounded.Email, onClick = { open("mailto:${Developer.EMAIL}") })
+                    SettingsRow(stringResource(R.string.design_app_website), appSite.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(appSite) })
+                    SettingsRow(stringResource(R.string.design_contact_me), Developer.EMAIL, androidx.compose.material.icons.Icons.Rounded.Email, onClick = { open("mailto:${Developer.EMAIL}") })
                 }
             }
             if (notes.isNotEmpty()) item {
-                SettingsGroup(notesTitle) {
+                SettingsGroup(notesTitle ?: stringResource(R.string.design_privacy)) {
                     notes.forEach { (title, body) -> SettingsRow(title, body, androidx.compose.material.icons.Icons.Rounded.Shield) }
                 }
             }
             if (extra != null) item { extra() }
             item {
-                SettingsGroup("Built with") {
+                SettingsGroup(stringResource(R.string.design_built_with)) {
                     credits.forEach { SettingsRow(it.name, it.licence) }
                 }
             }

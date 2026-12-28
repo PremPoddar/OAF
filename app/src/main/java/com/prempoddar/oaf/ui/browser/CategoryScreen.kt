@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 
 import com.prempoddar.oaf.data.gridAt
 import com.prempoddar.oaf.data.gridFor
@@ -71,9 +74,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Category(val label: String, val grid: Boolean) {
-    IMAGES("Images", true), VIDEOS("Videos", true), AUDIO("Audio", false),
-    DOCUMENTS("Documents", false), ARCHIVES("Archives", false), APKS("APKs", false),
+enum class Category(val label: String, @androidx.annotation.StringRes val labelRes: Int, val grid: Boolean) {
+    IMAGES("Images", R.string.browser_category_images, true), VIDEOS("Videos", R.string.browser_category_videos, true), AUDIO("Audio", R.string.browser_category_audio, false),
+    DOCUMENTS("Documents", R.string.browser_category_documents, false), ARCHIVES("Archives", R.string.browser_category_archives, false), APKS("APKs", R.string.browser_category_apks, false),
 }
 
 private val documentMimes = listOf(
@@ -123,11 +126,12 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.common_undo)
     fun tell(message: String, undo: (() -> Unit)? = null) {
         scope.launch {
             val result = snackbar.showSnackbar(
                 message,
-                actionLabel = if (undo != null) "Undo" else null,
+                actionLabel = if (undo != null) undoLabel else null,
                 duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
@@ -165,24 +169,24 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, "Clear selection") }
-                    Text("${selected.size} selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = tap { list?.forEach { if (it.file !in selected) selected.add(it.file) } }) { Icon(Icons.Rounded.SelectAll, "Select all") }
+                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_clear_selection)) }
+                    Text(pluralStringResource(R.plurals.browser_selected_count, selected.size, selected.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = tap { list?.forEach { if (it.file !in selected) selected.add(it.file) } }) { Icon(Icons.Rounded.SelectAll, stringResource(R.string.browser_select_all)) }
                 } else {
-                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                     Column(Modifier.weight(1f)) {
-                        Text(category.label, style = MaterialTheme.typography.titleLarge)
-                        list?.let { l -> Text("${l.size} file${if (l.size == 1) "" else "s"} · ${humanSize(l.sumOf { it.size })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(stringResource(category.labelRes), style = MaterialTheme.typography.titleLarge)
+                        list?.let { l -> Text(pluralStringResource(R.plurals.browser_file_count_size, l.size, l.size, humanSize(l.sumOf { it.size })), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    IconButton(onClick = tap { reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") }
-                    IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, "Search") }
-                    IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort and view") }
+                    IconButton(onClick = tap { reload++ }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.common_refresh)) }
+                    IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, stringResource(R.string.common_search)) }
+                    IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.browser_sort_and_view)) }
                 }
             }
-            if (query != null && !selecting) PillTextField(query!!, { query = it }, "Search ${category.label.lowercase()}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
+            if (query != null && !selecting) PillTextField(query!!, { query = it }, stringResource(R.string.browser_search_category, stringResource(category.labelRes).lowercase(java.util.Locale.ROOT)), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
             when {
                 list == null -> Box(Modifier.weight(1f))
-                list.isEmpty() -> EmptyState(categoryIcon(category), "No ${category.label.lowercase()} found", null, Modifier.weight(1f).fillMaxWidth())
+                list.isEmpty() -> EmptyState(categoryIcon(category), stringResource(R.string.browser_no_category_found, stringResource(category.labelRes).lowercase(java.util.Locale.ROOT)), null, Modifier.weight(1f).fillMaxWidth())
                 else -> LazyVerticalGrid(
                     columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
                     modifier = Modifier.weight(1f),
@@ -214,8 +218,8 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
         onGrid = { v -> scope.launch { AppGraph.prefs.update { it.gridAt(place, v) } } },
         onDismiss = { sheet = false },
     )
-    renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; selected.clear(); AppGraph.clipboard.run("Renaming", toast(context)) { FileOps.rename(f, name) } } }
-    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; selected.clear(); AppGraph.clipboard.run("Renaming", toast(context)) { FileOps.batchRename(files, p, n) } } }
+    renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; selected.clear(); AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) } } }
+    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; selected.clear(); AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, p, n) } } }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }
 }
 

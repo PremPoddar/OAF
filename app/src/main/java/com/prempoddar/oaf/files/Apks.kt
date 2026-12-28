@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Environment
 import androidx.core.graphics.drawable.toBitmap
+import com.prempoddar.oaf.R
 import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -99,6 +100,23 @@ object Apks {
     /** A file name people will recognise: "Signal 7.12.apk". */
     fun fileName(app: InstalledApp, form: Form = Form.UNIVERSAL): String =
         "${cleanName(app)} ${app.version}".trim() + if (app.split && form == Form.BUNDLE) ".apks" else ".apk"
+
+    /** [partLabel] in the app's language. */
+    fun partLabel(context: Context, app: InstalledApp, apk: File): String {
+        if (apk == app.apks.first()) return context.getString(R.string.sys_apk_part_main)
+        val name = apk.nameWithoutExtension.removePrefix("split_")
+        val config = name.substringAfter("config.", "")
+        return when {
+            config.isEmpty() -> context.getString(R.string.sys_apk_part_feature, name.replace('_', ' '))
+            config in setOf("arm64_v8a", "armeabi_v7a", "x86", "x86_64", "armeabi") -> context.getString(R.string.sys_apk_part_processor, config.replace('_', '-'))
+            config.endsWith("dpi") -> context.getString(R.string.sys_apk_part_screen, config)
+            else -> context.getString(
+                R.string.sys_apk_part_language,
+                java.util.Locale.forLanguageTag(config.replace('_', '-'))
+                    .getDisplayName(context.resources.configuration.locales[0]).ifEmpty { config },
+            )
+        }
+    }
 
     /** What one part of a split app is for, in words: "Processor: arm64-v8a", "Language: English". */
     fun partLabel(app: InstalledApp, apk: File): String {

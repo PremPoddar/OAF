@@ -1,5 +1,10 @@
 package com.prempoddar.oaf.ui.pdf
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,15 +74,16 @@ import kotlin.math.pow
 import kotlin.math.roundToLong
 
 /** The name of the tool, as the Tools group shows it. */
-val PdfTool.title: String
+@get:StringRes
+val PdfTool.titleRes: Int
     get() = when (this) {
-        PdfTool.Compress -> "Compress"
-        PdfTool.Protect -> "Set password"
-        PdfTool.Unprotect -> "Remove password"
-        PdfTool.Combine -> "Combine"
-        PdfTool.Split -> "Split"
-        PdfTool.Watermark -> "Watermark"
-        PdfTool.Flatten -> "Flatten"
+        PdfTool.Compress -> R.string.pdf_tool_compress
+        PdfTool.Protect -> R.string.pdf_tool_set_password
+        PdfTool.Unprotect -> R.string.pdf_tool_remove_password
+        PdfTool.Combine -> R.string.pdf_tool_combine
+        PdfTool.Split -> R.string.pdf_tool_split
+        PdfTool.Watermark -> R.string.pdf_tool_watermark
+        PdfTool.Flatten -> R.string.pdf_tool_flatten
     }
 
 /**
@@ -175,7 +181,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 is PdfToolResult.PasswordNeeded -> {
                     if (tool == PdfTool.Combine && r.owner && ownerAsked[r.index] == true) {
                         // the permissions password didn't lift the restriction either
-                        result = PdfToolResult.Failed("${files[r.index].name} could not be added.")
+                        result = PdfToolResult.Failed(context.getString(R.string.pdf_combine_couldnt_add, files[r.index].name))
                     } else {
                         // a wrong answer to the permissions question keeps asking for it
                         ownerAsked[r.index] = r.owner || ownerAsked[r.index] == true
@@ -191,8 +197,8 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
         ask = null
         if (password == null) {
             result = PdfToolResult.Failed(
-                if (tool == PdfTool.Combine) "${files.getOrNull(a.index)?.name ?: "The file"} could not be added."
-                else "The password was not accepted.",
+                if (tool == PdfTool.Combine) context.getString(R.string.pdf_combine_couldnt_add, files.getOrNull(a.index)?.name ?: context.getString(R.string.pdf_file_fallback_cap))
+                else context.getString(R.string.pdf_password_not_accepted),
             )
             return
         }
@@ -211,10 +217,10 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     val sizeOk = !custom || target == null || PdfCompression.validTarget(target, current)
     val problem = when {
         custom && files.isNotEmpty() && current != Long.MAX_VALUE && !canTarget ->
-            "This PDF is already as small as it gets."
+            stringResource(R.string.pdf_already_smallest)
         custom && target != null && !sizeOk ->
-            "Choose a size between ${humanSize(floor)} and ${humanSize(current - 1)}."
-        else -> PdfToolRunner.validate(tool, options(), current)
+            stringResource(R.string.pdf_choose_size_between, humanSize(floor), humanSize(current - 1))
+        else -> PdfToolRunner.validate(context, tool, options(), current)
     }
     val enough = if (tool == PdfTool.Combine) files.size >= 2 else files.isNotEmpty()
     val ready = enough && sizeOk && problem == null &&
@@ -223,7 +229,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
 
     if (picking) {
         OafPicker(
-            title = if (tool == PdfTool.Combine) "Add PDFs" else "Choose a PDF",
+            title = if (tool == PdfTool.Combine) stringResource(R.string.pdf_add_pdfs) else stringResource(R.string.pdf_choose_pdf),
             multiple = tool == PdfTool.Combine,
             pdfOnly = true,
             onCancel = { picking = false },
@@ -236,11 +242,11 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     }
 
     ExpressiveScaffold(
-        tool.title, onBack = onBack,
+        stringResource(tool.titleRes), onBack = onBack,
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 BigButton(
-                    tool.title, onClick = { launch(options()) }, modifier = Modifier
+                    stringResource(tool.titleRes), onClick = { launch(options()) }, modifier = Modifier
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     enabled = ready && !busy,
@@ -257,34 +263,34 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
         ) {
             item {
                 if (tool == PdfTool.Combine) {
-                    SettingsGroup("Files") {
+                    SettingsGroup(stringResource(R.string.pdf_files_group)) {
                         files.forEachIndexed { index, picked ->
                             SettingsRow(
                                 picked.name, picked.size.takeIf { it > 0 }?.let { humanSize(it) },
                                 Icons.Rounded.Description,
                             ) {
                                 IconButton(onClick = tap { files.removeAt(index); passwords.removeAt(index) }) {
-                                    Icon(Icons.Rounded.Close, "Remove ${picked.name}")
+                                    Icon(Icons.Rounded.Close, stringResource(R.string.pdf_remove_file, picked.name))
                                 }
                             }
                         }
                         SettingsRow(
-                            if (files.isEmpty()) "Add files" else "Add more files", "Up to 12 PDFs", Icons.Rounded.Add,
+                            if (files.isEmpty()) stringResource(R.string.pdf_picker_add_files) else stringResource(R.string.pdf_add_more_files), stringResource(R.string.pdf_up_to_12_pdfs), Icons.Rounded.Add,
                             enabled = files.size < 12,
                             onClick = { picking = true },
                         ) { }
                     }
                 } else {
-                    SettingsGroup("File") {
+                    SettingsGroup(stringResource(R.string.pdf_file_group)) {
                         if (files.isEmpty()) {
-                            SettingsRow("Choose a PDF", null, Icons.Rounded.Add, onClick = { picking = true }) { }
+                            SettingsRow(stringResource(R.string.pdf_choose_pdf), null, Icons.Rounded.Add, onClick = { picking = true }) { }
                         } else {
                             SettingsRow(
                                 files[0].name, files[0].size.takeIf { it > 0 }?.let { humanSize(it) },
                                 Icons.Rounded.Description,
                             ) {
                                 IconButton(onClick = tap { files.clear(); passwords.clear() }) {
-                                    Icon(Icons.Rounded.Close, "Remove ${files[0].name}")
+                                    Icon(Icons.Rounded.Close, stringResource(R.string.pdf_remove_file, files[0].name))
                                 }
                             }
                         }
@@ -294,15 +300,15 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
             if (tool == PdfTool.Compress) item {
                 val sourceSize = current.takeIf { it != Long.MAX_VALUE }
                 val chosenSummary = when {
-                    sourceSize == null -> "Pick a PDF first"
-                    target != null -> "Target ${humanSize(target)}"
-                    else -> "Pick an exact target"
+                    sourceSize == null -> stringResource(R.string.pdf_pick_first)
+                    target != null -> stringResource(R.string.pdf_target_summary, humanSize(target))
+                    else -> stringResource(R.string.pdf_pick_exact_target)
                 }
-                SettingsGroup("Compression") {
-                    CompressionLevel(0, "High", "Smallest file, softer images", level, { level = it; custom = false }, sizes[0], measuring, sourceSize)
-                    CompressionLevel(1, "Medium", "Balanced size and quality", level, { level = it; custom = false }, sizes[1], measuring, sourceSize)
-                    CompressionLevel(2, "Low", "Keeps the most detail", level, { level = it; custom = false }, sizes[2], measuring, sourceSize)
-                    CompressionLevel(3, "Chosen size", chosenSummary, level, { level = it; custom = it == 3 })
+                SettingsGroup(stringResource(R.string.pdf_compression_group)) {
+                    CompressionLevel(0, stringResource(R.string.pdf_level_high), stringResource(R.string.pdf_level_high_summary), level, { level = it; custom = false }, sizes[0], measuring, sourceSize)
+                    CompressionLevel(1, stringResource(R.string.pdf_level_medium), stringResource(R.string.pdf_level_medium_summary), level, { level = it; custom = false }, sizes[1], measuring, sourceSize)
+                    CompressionLevel(2, stringResource(R.string.pdf_level_low), stringResource(R.string.pdf_level_low_summary), level, { level = it; custom = false }, sizes[2], measuring, sourceSize)
+                    CompressionLevel(3, stringResource(R.string.pdf_level_chosen), chosenSummary, level, { level = it; custom = it == 3 })
                 }
             }
             if (tool == PdfTool.Compress && custom) item {
@@ -317,16 +323,16 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 )
             }
             if (tool == PdfTool.Protect) item {
-                SettingsGroup("Password") {
+                SettingsGroup(stringResource(R.string.pdf_password)) {
                     PillTextField(
-                        newPassword, { newPassword = it }, "New password",
+                        newPassword, { newPassword = it }, stringResource(R.string.pdf_new_password),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         visualTransformation = PasswordVisualTransformation(),
-                        supporting = "At least 6 printable characters",
+                        supporting = stringResource(R.string.pdf_password_hint),
                         isError = newPassword.isNotEmpty() && newPassword.length < 6,
                     )
                     PillTextField(
-                        confirmPassword, { confirmPassword = it }, "Repeat it",
+                        confirmPassword, { confirmPassword = it }, stringResource(R.string.pdf_repeat_password),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         isError = confirmPassword.isNotEmpty() && confirmPassword != newPassword,
@@ -334,18 +340,18 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
                 }
             }
             if (tool == PdfTool.Unprotect) item {
-                SettingsGroup("Password") {
+                SettingsGroup(stringResource(R.string.pdf_password)) {
                     PillTextField(
-                        openPassword, { openPassword = it }, "Password (if the file needs one)",
+                        openPassword, { openPassword = it }, stringResource(R.string.pdf_password_if_needed),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         visualTransformation = PasswordVisualTransformation(),
                     )
                 }
             }
             if (tool == PdfTool.Watermark) item {
-                SettingsGroup("Text") {
+                SettingsGroup(stringResource(R.string.pdf_text_group)) {
                     PillTextField(
-                        watermarkText, { watermarkText = it }, "Watermark",
+                        watermarkText, { watermarkText = it }, stringResource(R.string.pdf_tool_watermark),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
@@ -355,7 +361,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
             }
             item {
                 Text(
-                    "Saved to ${shownPath(PdfToolRunner.outputDir(context))}",
+                    stringResource(R.string.pdf_saved_to, shownPath(context, PdfToolRunner.outputDir(context))),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                 )
@@ -366,7 +372,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     if (busy) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Working…") },
+            title = { Text(stringResource(R.string.pdf_working)) },
             text = { CircularProgressIndicator(Modifier.size(36.dp)) },
             confirmButton = {},
         )
@@ -374,30 +380,30 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
 
     ask?.let { a ->
         var typed by remember(a) { mutableStateOf("") }
-        val name = files.getOrNull(a.index)?.name ?: "the file"
+        val name = files.getOrNull(a.index)?.name ?: stringResource(R.string.pdf_file_fallback)
         val owner = ownerAsked[a.index] == true
         AlertDialog(
             onDismissRequest = { answer(null) },
-            title = { Text(if (owner) "Permissions password needed" else "Password needed") },
+            title = { Text(if (owner) stringResource(R.string.pdf_permissions_password_needed) else stringResource(R.string.pdf_password_needed)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         when {
-                            !owner -> "$name is protected. Enter its password to go on."
-                            tool == PdfTool.Combine -> "$name does not let its pages be copied. Enter its permissions password to go on."
-                            else -> "$name needs its permissions password. Enter it to go on."
+                            !owner -> stringResource(R.string.pdf_protected_prompt, name)
+                            tool == PdfTool.Combine -> stringResource(R.string.pdf_no_copy_prompt, name)
+                            else -> stringResource(R.string.pdf_permissions_prompt, name)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     PillTextField(
-                        typed, { typed = it }, "Password", visualTransformation = PasswordVisualTransformation(),
+                        typed, { typed = it }, stringResource(R.string.pdf_password), visualTransformation = PasswordVisualTransformation(),
                         isError = a.wrong,
-                        supporting = if (a.wrong) "Wrong password. Try again." else null,
+                        supporting = if (a.wrong) stringResource(R.string.pdf_wrong_password) else null,
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = tap { answer(typed) }) { Text("Continue") } },
-            dismissButton = { TextButton(onClick = tap { answer(null) }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = tap { answer(typed) }) { Text(stringResource(R.string.pdf_continue)) } },
+            dismissButton = { TextButton(onClick = tap { answer(null) }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 
@@ -405,31 +411,31 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
         when (r) {
             is PdfToolResult.Saved -> AlertDialog(
                 onDismissRequest = { result = null },
-                title = { Text(if (r.files.size == 1) "Saved" else "Saved ${r.files.size} files") },
+                title = { Text(if (r.files.size == 1) stringResource(R.string.pdf_saved) else pluralStringResource(R.plurals.pdf_saved_count, r.files.size, r.files.size)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         r.files.forEach { f ->
                             Text("${f.name} · ${humanSize(f.length())}", style = MaterialTheme.typography.bodyMedium)
                         }
                         if (tool == PdfTool.Compress && current != Long.MAX_VALUE) {
-                            Text("Was ${humanSize(current)}", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.pdf_was_size, humanSize(current)), style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("In ${shownPath(PdfToolRunner.outputDir(context))}", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.pdf_in_folder, shownPath(context, PdfToolRunner.outputDir(context))), style = MaterialTheme.typography.bodySmall)
                     }
                 },
                 confirmButton = {
                     Row {
-                        if (r.files.size == 1) TextButton(onClick = tap { openWith(context, r.files.first()) }) { Text("Open") }
-                        TextButton(onClick = tap { shareAll(context, r.files) }) { Text("Share") }
-                        TextButton(onClick = tap { result = null }) { Text("Done") }
+                        if (r.files.size == 1) TextButton(onClick = tap { openWith(context, r.files.first()) }) { Text(stringResource(R.string.common_open)) }
+                        TextButton(onClick = tap { shareAll(context, r.files) }) { Text(stringResource(R.string.common_share)) }
+                        TextButton(onClick = tap { result = null }) { Text(stringResource(R.string.common_done)) }
                     }
                 },
             )
             is PdfToolResult.Failed -> AlertDialog(
                 onDismissRequest = { result = null },
-                title = { Text("Couldn't do that") },
+                title = { Text(stringResource(R.string.pdf_couldnt_do)) },
                 text = { Text(r.message) },
-                confirmButton = { TextButton(onClick = tap { result = null }) { Text("OK") } },
+                confirmButton = { TextButton(onClick = tap { result = null }) { Text(stringResource(R.string.common_ok)) } },
             )
             is PdfToolResult.PasswordNeeded -> {}
         }
@@ -449,9 +455,9 @@ private fun CompressionLevel(
 ) {
     val s = MaterialTheme.colorScheme
     val detail = when {
-        size != null && sourceSize != null && size >= sourceSize -> "$summary · No smaller"
+        size != null && sourceSize != null && size >= sourceSize -> stringResource(R.string.pdf_detail_no_smaller, summary)
         size != null -> "$summary · ${humanSize(size)}"
-        measuring && sourceSize != null -> "$summary · Measuring..."
+        measuring && sourceSize != null -> stringResource(R.string.pdf_detail_measuring, summary)
         else -> summary
     }
     SettingsRow(
@@ -476,34 +482,34 @@ private fun TargetSizeCard(
     val s = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = s.surfaceContainer) {
         Column(Modifier.padding(20.dp)) {
-            Text("Target size", style = MaterialTheme.typography.titleSmall, color = s.onSurfaceVariant)
+            Text(stringResource(R.string.pdf_target_size), style = MaterialTheme.typography.titleSmall, color = s.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             when {
                 original == null -> {
-                    Text("Pick a PDF first", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_pick_first), style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    Text("Then slide to the size you want.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_slide_to_size), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
                 measuring -> {
-                    Text("Measuring...", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_measuring), style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    Text("Finding the smallest size this PDF can make.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_finding_smallest), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
                 !possible || target == null -> {
-                    Text("No smaller size", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_no_smaller_size), style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    Text("This PDF is already as small as it gets.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_already_smallest), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
                 else -> {
                     Text(humanSize(target), style = MaterialTheme.typography.headlineMedium, color = s.primary)
                     Spacer(Modifier.height(8.dp))
                     Slider(value = fraction, onValueChange = sliding { onFraction(it) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Smallest ${humanSize(floor)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
-                        Text("Original ${humanSize(original)}", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                        Text(stringResource(R.string.pdf_smallest_size, humanSize(floor)), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                        Text(stringResource(R.string.pdf_original_size, humanSize(original)), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("It gets as close as the PDF allows.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.pdf_as_close_as_possible), style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
             }
         }

@@ -8,6 +8,8 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.AppLocale
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -90,9 +92,15 @@ object Installer {
                     val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, "Installed", Toast.LENGTH_SHORT).show()
+                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, AppLocale.wrap(context).getString(R.string.sys_installed), Toast.LENGTH_SHORT).show()
                 PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-                else -> Toast.makeText(context, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { "Couldn't install: $it" } ?: "Couldn't install this app", Toast.LENGTH_LONG).show()
+                else -> {
+                    val localized = AppLocale.wrap(context)
+                    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                        ?.let { localized.getString(R.string.sys_install_failed_detail, it) }
+                        ?: localized.getString(R.string.sys_install_failed)
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

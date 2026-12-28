@@ -1,5 +1,10 @@
 package com.prempoddar.oaf.ui.pdf
 
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Search
@@ -90,7 +94,7 @@ fun OafPicker(
         bottomBar = {
             if (multiple) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 BigButton(
-                    if (picked.isEmpty()) "Add files" else "Add ${picked.size} file${if (picked.size == 1) "" else "s"}",
+                    if (picked.isEmpty()) stringResource(R.string.pdf_picker_add_files) else pluralStringResource(R.plurals.pdf_picker_add_count, picked.size, picked.size),
                     onClick = { onDone(picked.toList()) },
                     modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
                     enabled = picked.isNotEmpty(),
@@ -106,13 +110,13 @@ fun OafPicker(
         ) {
             item {
                 PillTextField(
-                    query, { query = it }, "Search ${if (pdfOnly) "PDFs" else "files"} in ${dir.name}",
+                    query, { query = it }, stringResource(if (pdfOnly) R.string.pdf_picker_search_pdfs_in else R.string.pdf_picker_search_files_in, dir.name),
                     Modifier.padding(horizontal = 16.dp), leading = Icons.Rounded.Search,
                 )
             }
             if (canGoUp && query.isBlank()) item {
                 SettingsGroup {
-                    SettingsRow("Up", null, Icons.Rounded.ArrowUpward, onClick = { dir = dir.parentFile ?: root }) { Chevron() }
+                    SettingsRow(stringResource(R.string.pdf_picker_up), null, Icons.Rounded.ArrowUpward, onClick = { dir = dir.parentFile ?: root }) { Chevron() }
                 }
             }
             val list = files
@@ -123,13 +127,13 @@ fun OafPicker(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         CircularProgressIndicator(Modifier.padding(end = 14.dp), strokeWidth = 2.dp)
-                        Text(if (searching) "Searching…" else "Looking in ${dir.name}…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (searching) stringResource(R.string.pdf_picker_searching) else stringResource(R.string.pdf_picker_looking_in, dir.name), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 list.isEmpty() -> item {
                     EmptyState(
-                        if (query.isBlank()) Icons.Rounded.Folder else Icons.Rounded.Search, if (query.isBlank()) "Nothing here" else "Nothing matches “$query”",
-                        if (canGoUp) "Look in another folder." else "Allow access to files to browse the phone.",
+                        if (query.isBlank()) Icons.Rounded.Folder else Icons.Rounded.Search, if (query.isBlank()) stringResource(R.string.pdf_picker_nothing_here) else stringResource(R.string.pdf_picker_no_matches, query),
+                        if (canGoUp) stringResource(R.string.pdf_picker_look_elsewhere) else stringResource(R.string.pdf_picker_allow_access),
                         Modifier.fillMaxWidth(),
                     )
                 }
@@ -145,7 +149,7 @@ fun OafPicker(
                                     onClick = { if (multiple) { if (chosen) picked.remove(f) else picked.add(f) } else onDone(listOf(f)) },
                                 ) {
                                     if (multiple) Icon(
-                                        if (chosen) Icons.Rounded.Check else Icons.Rounded.ChevronRight, if (chosen) "Chosen" else null,
+                                        if (chosen) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.KeyboardArrowRight, if (chosen) stringResource(R.string.pdf_picker_chosen) else null,
                                         tint = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -159,4 +163,4 @@ fun OafPicker(
 }
 
 @Composable
-private fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Chevron() = Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

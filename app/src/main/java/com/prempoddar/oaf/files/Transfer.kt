@@ -27,7 +27,7 @@ class Transfer(
         clip.files.forEach { src ->
             val c = src.canonicalFile
             if (c.isDirectory && (dest == c || dest.path.startsWith(c.path + File.separator))) {
-                throw FileOps.Conflict("“${src.name}” can't go inside itself")
+                throw FileOps.Conflict("“${src.name}” can't go inside itself", com.prempoddar.oaf.R.string.sys_cant_go_inside_itself, listOf(src.name))
             }
         }
         val total = clip.files.sumOf { FileOps.size(it) }

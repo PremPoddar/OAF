@@ -86,6 +86,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -223,10 +225,10 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     parts += "location"
                 }
                 metadataMessage = when {
-                    parts.isEmpty() -> "No date, time or location was found in that file. Nothing changed."
-                    parts.size == 2 -> "Copied date, time and location."
-                    parts[0] == "location" -> "Copied location. No date or time was found."
-                    else -> "Copied date and time. No location was found."
+                    parts.isEmpty() -> context.getString(R.string.editor_no_details_found)
+                    parts.size == 2 -> context.getString(R.string.editor_copied_date_time_location)
+                    parts[0] == "location" -> context.getString(R.string.editor_copied_location_only)
+                    else -> context.getString(R.string.editor_copied_date_time_only)
                 }
                 if (parts.isEmpty()) Haptics.reject() else Haptics.confirm()
                 copying = false
@@ -237,8 +239,8 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     val locationInput = parseLocationInput(latText, lonText)
     val locationError = when (locationInput) {
         LocationInput.Invalid ->
-            if (latText.isNotBlank() && lonText.isNotBlank()) "Latitude must be between -90 and 90 and longitude between -180 and 180."
-            else "Enter both latitude and longitude, or leave both empty."
+            if (latText.isNotBlank() && lonText.isNotBlank()) stringResource(R.string.editor_lat_lon_range)
+            else stringResource(R.string.editor_enter_both_lat_lon)
         else -> null
     }
     val metadataValid = locationError == null
@@ -248,19 +250,24 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         longitude = (locationInput as? LocationInput.Valid)?.longitude,
         caption = caption.trim().takeIf { it.isNotEmpty() },
     )
-    val info = remember(source, loaded) {
+    val infoName = stringResource(R.string.common_name)
+    val infoDimensions = stringResource(R.string.editor_dimensions)
+    val infoFormat = stringResource(R.string.editor_format)
+    val infoSize = stringResource(R.string.common_size)
+    val infoUnknown = stringResource(R.string.editor_unknown)
+    val info = remember(source, loaded, infoName, infoDimensions, infoFormat, infoSize, infoUnknown) {
         buildList {
-            add("Name" to source.name)
-            loaded?.let { add("Dimensions" to "${it.width} × ${it.height}") }
+            add(infoName to source.name)
+            loaded?.let { add(infoDimensions to "${it.width} × ${it.height}") }
             val ext = source.name.substringAfterLast('.', "").lowercase()
             val format = when (ext) {
                 "jpg", "jpeg" -> "JPEG"
                 "png" -> "PNG"
                 "webp" -> "WebP"
-                else -> source.mime?.substringAfter('/')?.uppercase() ?: ext.uppercase().ifEmpty { "Unknown" }
+                else -> source.mime?.substringAfter('/')?.uppercase() ?: ext.uppercase().ifEmpty { infoUnknown }
             }
-            add("Format" to format)
-            if (source.size > 0) add("Size" to humanSize(source.size))
+            add(infoFormat to format)
+            if (source.size > 0) add(infoSize to humanSize(source.size))
         }
     }
 
@@ -276,7 +283,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         busy = true
         scope.launch {
             runCatching { op(b) }.onSuccess { next -> push(b, next); Haptics.confirm() }
-                .onFailure { Haptics.reject(); Toast.makeText(context, "$label: ${Smart.explain(it)}", Toast.LENGTH_LONG).show() }
+                .onFailure { Haptics.reject(); Toast.makeText(context, context.getString(R.string.editor_smart_failed, label, Smart.explain(it)), Toast.LENGTH_LONG).show() }
             busy = false
         }
     }
@@ -458,7 +465,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         when (tool) {
             EditorTool.CROP -> {
                 EditorChoiceRow(
-                    listOf(0f to "Free", 1f to "Square", 4f / 3 to "4:3", 3f / 4 to "3:4", 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 5 to "4:5"),
+                    listOf(0f to stringResource(R.string.editor_free), 1f to stringResource(R.string.editor_square), 4f / 3 to "4:3", 3f / 4 to "3:4", 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 5 to "4:5"),
                     aspect,
                     onSelect = { a ->
                         aspect = a
@@ -466,39 +473,39 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     },
                 )
                 EditorActionRow {
-                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateLeft, "Turn left") { apply { ImageOps.rotate(it, -90f) } }
-                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateRight, "Turn right") { apply { ImageOps.rotate(it, 90f) } }
-                    EditorIconButton(Icons.Rounded.Flip, "Flip sideways") { apply { ImageOps.flip(it, true) } }
-                    EditorIconButton(Icons.Rounded.Flip, "Flip upside down", iconModifier = Modifier.rotate(90f)) { apply { ImageOps.flip(it, false) } }
+                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateLeft, stringResource(R.string.editor_turn_left)) { apply { ImageOps.rotate(it, -90f) } }
+                    EditorIconButton(Icons.AutoMirrored.Rounded.RotateRight, stringResource(R.string.editor_turn_right)) { apply { ImageOps.rotate(it, 90f) } }
+                    EditorIconButton(Icons.Rounded.Flip, stringResource(R.string.editor_flip_sideways)) { apply { ImageOps.flip(it, true) } }
+                    EditorIconButton(Icons.Rounded.Flip, stringResource(R.string.editor_flip_upside_down), iconModifier = Modifier.rotate(90f)) { apply { ImageOps.flip(it, false) } }
                     Spacer(Modifier.weight(1f))
                     EditorButton(
-                        "Crop",
+                        stringResource(R.string.editor_crop),
                         enabled = b != null && crop != null && crop != Rect(0f, 0f, b.width.toFloat(), b.height.toFloat()) && !busy,
                         onClick = { crop?.let { r -> apply { ImageOps.crop(it, r) } } },
                     )
                 }
             }
             EditorTool.ADJUST -> {
-                EditorChoiceRow(listOf(0 to "Light", 1 to "Colour", 2 to "Tint"), adjustGroup, onSelect = { adjustGroup = it })
+                EditorChoiceRow(listOf(0 to stringResource(R.string.editor_light), 1 to stringResource(R.string.editor_colour), 2 to stringResource(R.string.editor_tint)), adjustGroup, onSelect = { adjustGroup = it })
                 when (adjustGroup) {
                     0 -> {
                         val bright = (look.brightness * 100).roundToInt()
                         val contrast = (look.contrast * 100).roundToInt()
-                        EditorSlider("Brightness", look.brightness, -0.5f..0.5f, if (bright > 0) "+$bright" else "$bright") { look = look.copy(brightness = it) }
-                        EditorSlider("Contrast", look.contrast, 0.5f..1.8f, "$contrast%") { look = look.copy(contrast = it) }
+                        EditorSlider(stringResource(R.string.editor_brightness), look.brightness, -0.5f..0.5f, if (bright > 0) "+$bright" else "$bright") { look = look.copy(brightness = it) }
+                        EditorSlider(stringResource(R.string.editor_contrast), look.contrast, 0.5f..1.8f, "$contrast%") { look = look.copy(contrast = it) }
                     }
                     1 -> {
                         val saturation = (look.saturation * 100).roundToInt()
                         val warmth = (look.warmth * 100).roundToInt()
-                        EditorSlider("Saturation", look.saturation, 0f..2f, "$saturation%") { look = look.copy(saturation = it) }
-                        EditorSlider("Warmth", look.warmth, -1f..1f, if (warmth > 0) "+$warmth" else "$warmth") { look = look.copy(warmth = it) }
+                        EditorSlider(stringResource(R.string.editor_saturation), look.saturation, 0f..2f, "$saturation%") { look = look.copy(saturation = it) }
+                        EditorSlider(stringResource(R.string.editor_warmth), look.warmth, -1f..1f, if (warmth > 0) "+$warmth" else "$warmth") { look = look.copy(warmth = it) }
                     }
-                    else -> EditorSlider("Hue", look.hue, -180f..180f, "${look.hue.roundToInt()}°") { look = look.copy(hue = it) }
+                    else -> EditorSlider(stringResource(R.string.editor_hue), look.hue, -180f..180f, "${look.hue.roundToInt()}°") { look = look.copy(hue = it) }
                 }
                 EditorActionRow {
-                    EditorButton("Reset", enabled = look.changed, tonal = true, onClick = { look = Look() })
+                    EditorButton(stringResource(R.string.common_reset), enabled = look.changed, tonal = true, onClick = { look = Look() })
                     EditorButton(
-                        "Apply", enabled = look.changed && !busy, modifier = Modifier.weight(1f),
+                        stringResource(R.string.common_apply), enabled = look.changed && !busy, modifier = Modifier.weight(1f),
                         onClick = { val l = look; apply { l.apply(it) }; look = Look() },
                     )
                 }
@@ -513,42 +520,42 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                                 .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).padding(5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            thumb?.let { Image(it, p.label, Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(p.matrix().array))) }
-                            Text(p.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp), maxLines = 1)
+                            thumb?.let { Image(it, stringResource(p.labelRes), Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix(p.matrix().array))) }
+                            Text(stringResource(p.labelRes), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp), maxLines = 1)
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = tap { apply { ImageEffects.sharpen(it, 0.8f) } }, label = { Text("Sharpen") }, leadingIcon = { Icon(Icons.Rounded.Deblur, null) })
-                    AssistChip(onClick = tap { apply { ImageEffects.vignette(it, 0.55f) } }, label = { Text("Vignette") }, leadingIcon = { Icon(Icons.Rounded.Vignette, null) })
-                    AssistChip(onClick = tap { apply { ImageEffects.grain(it, 0.35f) } }, label = { Text("Film grain") }, leadingIcon = { Icon(Icons.Rounded.Grain, null) })
-                    AssistChip(onClick = tap { apply { ImageOps.blur(it, android.graphics.Rect(0, 0, it.width, it.height), minOf(it.width, it.height) / 60f) } }, label = { Text("Soften") }, leadingIcon = { Icon(Icons.Rounded.BlurOn, null) })
+                    AssistChip(onClick = tap { apply { ImageEffects.sharpen(it, 0.8f) } }, label = { Text(stringResource(R.string.editor_sharpen)) }, leadingIcon = { Icon(Icons.Rounded.Deblur, null) })
+                    AssistChip(onClick = tap { apply { ImageEffects.vignette(it, 0.55f) } }, label = { Text(stringResource(R.string.editor_vignette)) }, leadingIcon = { Icon(Icons.Rounded.Vignette, null) })
+                    AssistChip(onClick = tap { apply { ImageEffects.grain(it, 0.35f) } }, label = { Text(stringResource(R.string.editor_film_grain)) }, leadingIcon = { Icon(Icons.Rounded.Grain, null) })
+                    AssistChip(onClick = tap { apply { ImageOps.blur(it, android.graphics.Rect(0, 0, it.width, it.height), minOf(it.width, it.height) / 60f) } }, label = { Text(stringResource(R.string.editor_soften)) }, leadingIcon = { Icon(Icons.Rounded.BlurOn, null) })
                 }
                 EditorActionRow {
-                    EditorButton("Reset", enabled = look.changed, tonal = true, onClick = { look = Look() })
+                    EditorButton(stringResource(R.string.common_reset), enabled = look.changed, tonal = true, onClick = { look = Look() })
                     EditorButton(
-                        "Apply", enabled = look.changed && !busy, modifier = Modifier.weight(1f),
+                        stringResource(R.string.common_apply), enabled = look.changed && !busy, modifier = Modifier.weight(1f),
                         onClick = { val l = look; apply { l.apply(it) }; look = Look() },
                     )
                 }
             }
             EditorTool.DRAW -> {
-                EditorChoiceRow(ImageEffects.Pen.entries.map { it to it.label }, pen, onSelect = { pen = it })
+                EditorChoiceRow(ImageEffects.Pen.entries.map { it to stringResource(it.labelRes) }, pen, onSelect = { pen = it })
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    INKS.forEach { c -> Swatch(Color(c), ink == c, "Colour", size = 34.dp) { ink = c } }
+                    INKS.forEach { c -> Swatch(Color(c), ink == c, stringResource(R.string.editor_colour), size = 34.dp) { ink = c } }
                 }
-                EditorSlider(if (pen == ImageEffects.Pen.TEXT) "Text size" else "Thickness", penDp, 2f..24f, "${penDp.roundToInt()}") { penDp = it }
-                EditorHint(if (pen == ImageEffects.Pen.TEXT) "Tap where the text should start." else "Draw on the picture. Each mark can be undone.")
+                EditorSlider(if (pen == ImageEffects.Pen.TEXT) stringResource(R.string.editor_text_size) else stringResource(R.string.editor_thickness), penDp, 2f..24f, "${penDp.roundToInt()}") { penDp = it }
+                EditorHint(if (pen == ImageEffects.Pen.TEXT) stringResource(R.string.editor_tap_text_start) else stringResource(R.string.editor_draw_hint))
             }
             EditorTool.BLUR -> {
-                EditorChoiceRow(listOf(ImageOps.Hide.BLUR to "Blur", ImageOps.Hide.PIXELATE to "Pixelate", ImageOps.Hide.BLACK to "Black out"), hideHow, onSelect = { hideHow = it })
-                EditorChoiceRow(listOf(Shape.BRUSH to "Brush", Shape.BOX to "Box"), shape, onSelect = { shape = it })
-                if (hideHow != ImageOps.Hide.BLACK) EditorSlider("Strength", strength, 0f..1f, "${(strength * 100).roundToInt()}%") { strength = it }
-                if (shape == Shape.BRUSH) EditorSlider("Brush size", brushDp, 12f..96f, "${brushDp.roundToInt()} dp") { brushDp = it }
-                EditorHint(if (shape == Shape.BRUSH) "Paint over faces, numbers or anything private." else "Drag a box over what to hide.")
+                EditorChoiceRow(listOf(ImageOps.Hide.BLUR to stringResource(R.string.editor_blur), ImageOps.Hide.PIXELATE to stringResource(R.string.editor_pixelate), ImageOps.Hide.BLACK to stringResource(R.string.editor_black_out)), hideHow, onSelect = { hideHow = it })
+                EditorChoiceRow(listOf(Shape.BRUSH to stringResource(R.string.editor_brush), Shape.BOX to stringResource(R.string.editor_box)), shape, onSelect = { shape = it })
+                if (hideHow != ImageOps.Hide.BLACK) EditorSlider(stringResource(R.string.editor_strength), strength, 0f..1f, "${(strength * 100).roundToInt()}%") { strength = it }
+                if (shape == Shape.BRUSH) EditorSlider(stringResource(R.string.editor_brush_size), brushDp, 12f..96f, "${brushDp.roundToInt()} dp") { brushDp = it }
+                EditorHint(if (shape == Shape.BRUSH) stringResource(R.string.editor_paint_over_hint) else stringResource(R.string.editor_drag_box_hint))
             }
             EditorTool.SHAPE -> {
-                EditorHint("Cut the middle of the picture to a shape. Outside it becomes see-through, so save as PNG or WebP.")
+                EditorHint(stringResource(R.string.editor_shape_hint))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ImageEffects.Mask.entries.forEach { m ->
                         Column(
@@ -557,7 +564,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                         ) {
                             val tint = MaterialTheme.colorScheme.primary
                             Canvas(Modifier.size(42.dp)) { drawIntoCanvas { c -> c.nativeCanvas.drawPath(ImageEffects.maskPath(m, size.minDimension), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = tint.toArgb() }) } }
-                            Text(m.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
+                            Text(stringResource(m.labelRes), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
                         }
                     }
                 }
@@ -565,12 +572,12 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
             EditorTool.FRAME -> {
                 var ratio by remember { mutableFloatStateOf(1f) }
                 var fill by remember { mutableStateOf<Int?>(null) }
-                EditorHint("Fit the whole picture into a shape for posting, with space around it.")
-                EditorChoiceRow(listOf(1f to "Square", 4f / 5 to "4:5", 9f / 16 to "Story 9:16", 16f / 9 to "16:9", 3f / 2 to "3:2"), ratio, onSelect = { ratio = it })
-                EditorChoiceRow(listOf<Pair<Int?, String>>(null to "Blurred", android.graphics.Color.WHITE to "White", android.graphics.Color.BLACK to "Black"), fill, onSelect = { fill = it })
+                EditorHint(stringResource(R.string.editor_frame_hint))
+                EditorChoiceRow(listOf(1f to stringResource(R.string.editor_square), 4f / 5 to "4:5", 9f / 16 to stringResource(R.string.editor_story_ratio), 16f / 9 to "16:9", 3f / 2 to "3:2"), ratio, onSelect = { ratio = it })
+                EditorChoiceRow(listOf<Pair<Int?, String>>(null to stringResource(R.string.editor_blurred), android.graphics.Color.WHITE to stringResource(R.string.editor_white), android.graphics.Color.BLACK to stringResource(R.string.editor_black)), fill, onSelect = { fill = it })
                 EditorActionRow {
                     EditorButton(
-                        "Add frame", enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        stringResource(R.string.editor_add_frame), enabled = !busy, modifier = Modifier.fillMaxWidth(),
                         onClick = { val r = ratio; val f = fill; apply { ImageEffects.frame(it, r, f) } },
                     )
                 }
@@ -582,13 +589,13 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     w = (b.width * pct / 100).toString(); h = (b.height * pct / 100).toString()
                 })
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillTextField(w, { v -> w = v.filter(Char::isDigit).take(5); w.toIntOrNull()?.let { h = EditGeometry.scaledTo(b.width, b.height, width = it).second.toString() } }, "Width", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    PillTextField(h, { v -> h = v.filter(Char::isDigit).take(5); h.toIntOrNull()?.let { w = EditGeometry.scaledTo(b.width, b.height, height = it).first.toString() } }, "Height", Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    PillTextField(w, { v -> w = v.filter(Char::isDigit).take(5); w.toIntOrNull()?.let { h = EditGeometry.scaledTo(b.width, b.height, width = it).second.toString() } }, stringResource(R.string.editor_width), Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    PillTextField(h, { v -> h = v.filter(Char::isDigit).take(5); h.toIntOrNull()?.let { w = EditGeometry.scaledTo(b.width, b.height, height = it).first.toString() } }, stringResource(R.string.editor_height), Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 val nw = w.toIntOrNull(); val nh = h.toIntOrNull()
                 EditorActionRow {
                     EditorButton(
-                        "Resize to $w × $h",
+                        stringResource(R.string.editor_resize_to, w, h),
                         enabled = nw != null && nh != null && nw in 1..20000 && nh in 1..20000 && (nw != b.width || nh != b.height) && !busy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { apply { ImageOps.resize(it, nw!!, nh!!) } },
@@ -599,31 +606,32 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                 EditorActionRow {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            taken?.let(::formatTaken) ?: "Date and time not set",
+                            taken?.let(::formatTaken) ?: stringResource(R.string.editor_date_time_not_set),
                             style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             when {
                                 editedMetadata.hasLocation -> "${formatCoordinate(editedMetadata.latitude!!, true)}, ${formatCoordinate(editedMetadata.longitude!!, false)}"
-                                locationError != null -> "Check the location fields"
-                                else -> "Location not set"
+                                locationError != null -> stringResource(R.string.editor_check_location)
+                                else -> stringResource(R.string.editor_location_not_set)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (locationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    EditorButton("Edit details", tonal = true, onClick = { metadataOpen = true })
+                    EditorButton(stringResource(R.string.editor_edit_details), tonal = true, onClick = { metadataOpen = true })
                 }
                 EditorHint(
-                    if (metadataTouched) "Changes are written when you save a copy."
-                    else "Add a date, time, location or caption, or copy them from another file.",
+                    if (metadataTouched) stringResource(R.string.editor_metadata_changes_hint)
+                    else stringResource(R.string.editor_metadata_add_hint),
                 )
             }
             EditorTool.MORE -> {
+                val removeBackgroundLabel = stringResource(R.string.editor_remove_background)
                 val tiles = listOf(
-                    Triple(Icons.Rounded.AutoFixHigh, "Remove background") { smart("Remove background") { Smart.removeBackground(it) } },
-                    Triple(Icons.Rounded.TextFields, "Copy text") {
+                    Triple(Icons.Rounded.AutoFixHigh, removeBackgroundLabel) { smart(removeBackgroundLabel) { Smart.removeBackground(it) } },
+                    Triple(Icons.Rounded.TextFields, stringResource(R.string.editor_copy_text)) {
                         val pic = bitmap
                         if (pic != null) {
                             busy = true
@@ -634,7 +642,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                             }
                         }
                     },
-                    Triple(Icons.AutoMirrored.Rounded.BrandingWatermark, "Watermark") { watermarking = true },
+                    Triple(Icons.AutoMirrored.Rounded.BrandingWatermark, stringResource(R.string.editor_watermark)) { watermarking = true },
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     tiles.forEach { (icon, label, go) ->
@@ -646,7 +654,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                         }
                     }
                 }
-                EditorHint("Removing the background and reading text use Google's on-phone tools from Play services; the picture stays on your phone. Save as PNG or WebP to keep a removed background see-through.")
+                EditorHint(stringResource(R.string.editor_more_hint))
             }
         }
     }
@@ -696,15 +704,15 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         var text by remember(at) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { textAt = null },
-            title = { Text("Add text") },
-            text = { PillTextField(text, { text = it }, "Text", singleLine = false, minLines = 2) },
+            title = { Text(stringResource(R.string.editor_add_text)) },
+            text = { PillTextField(text, { text = it }, stringResource(R.string.editor_text), singleLine = false, minLines = 2) },
             confirmButton = {
                 TextButton(enabled = text.isNotBlank(), onClick = tap {
                     val b = bitmap; textAt = null
                     if (b != null) { val size = penDp / 400f * maxOf(b.width, b.height) * 0.6f; val mark = ImageEffects.Mark(ImageEffects.Pen.TEXT, listOf(at), ink, size, text); apply { ImageEffects.draw(it, listOf(mark)) } }
-                }) { Text("Add") }
+                }) { Text(stringResource(R.string.common_add)) }
             },
-            dismissButton = { TextButton(onClick = { textAt = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { textAt = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     if (watermarking) {
@@ -712,30 +720,30 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         var opacity by remember { mutableFloatStateOf(0.35f) }
         AlertDialog(
             onDismissRequest = { watermarking = false },
-            title = { Text("Watermark") },
+            title = { Text(stringResource(R.string.editor_watermark)) },
             text = {
                 Column {
-                    PillTextField(text, { text = it }, "Text, like © Your Name")
-                    Text("See-through ${(opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+                    PillTextField(text, { text = it }, stringResource(R.string.editor_watermark_text_hint))
+                    Text(stringResource(R.string.editor_see_through, (opacity * 100).toInt()), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
                     Slider(opacity, sliding(0.1f..0.9f) { opacity = it }, valueRange = 0.1f..0.9f)
                 }
             },
-            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = tap { val t = text; val o = opacity; watermarking = false; apply { ImageEffects.watermark(it, t, o) } }) { Text("Add") } },
-            dismissButton = { TextButton(onClick = { watermarking = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = tap { val t = text; val o = opacity; watermarking = false; apply { ImageEffects.watermark(it, t, o) } }) { Text(stringResource(R.string.common_add)) } },
+            dismissButton = { TextButton(onClick = { watermarking = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     readText?.let { found ->
         AlertDialog(
             onDismissRequest = { readText = null },
-            title = { Text(if (found.isBlank()) "No text found" else "Text in the picture") },
+            title = { Text(if (found.isBlank()) stringResource(R.string.editor_no_text_found) else stringResource(R.string.editor_text_in_picture)) },
             text = { if (found.isNotBlank()) SelectionContainer { Text(found, modifier = Modifier.verticalScroll(rememberScrollState())) } },
             confirmButton = {
                 if (found.isNotBlank()) TextButton(onClick = tap {
-                    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Text", found))
+                    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.editor_text), found))
                     Haptics.confirm(); readText = null
-                }) { Text("Copy") } else TextButton(onClick = { readText = null }) { Text("OK") }
+                }) { Text(stringResource(R.string.common_copy)) } else TextButton(onClick = { readText = null }) { Text(stringResource(R.string.common_ok)) }
             },
-            dismissButton = { if (found.isNotBlank()) TextButton(onClick = { readText = null }) { Text("Close") } },
+            dismissButton = { if (found.isNotBlank()) TextButton(onClick = { readText = null }) { Text(stringResource(R.string.common_close)) } },
         )
     }
 
@@ -775,14 +783,14 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Discard changes?") },
-            text = { Text("Your edits to ${source.name} haven't been saved.") },
+            title = { Text(stringResource(R.string.editor_discard_changes_title)) },
+            text = { Text(stringResource(R.string.editor_discard_changes_message, source.name)) },
             confirmButton = {
                 TextButton(onClick = tap { confirmLeave = false; onClose() }) {
-                    Text("Discard changes", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.editor_discard_changes), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep editing") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.editor_keep_editing)) } },
         )
     }
 }

@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 
 import android.Manifest
 import android.content.ClipData
@@ -92,7 +95,7 @@ fun ShareScreen(onBack: () -> Unit) {
     fun change(f: (FtpSettings) -> FtpSettings) = FtpShare.save(context, f(s))
     val access = Storage.hasAllFilesAccess()
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) FtpShare.start(context) else FtpShare.update { it.copy(error = FtpShare.NOTIFICATION_REQUIRED) }
+        if (granted) FtpShare.start(context) else FtpShare.update { it.copy(error = context.getString(FtpShare.NOTIFICATION_REQUIRED_RES)) }
     }
     fun start() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -103,7 +106,7 @@ fun ShareScreen(onBack: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     var port by remember(s.port) { mutableStateOf(s.port.toString()) }
 
-    ExpressiveScaffold("Share over Wi-Fi", onBack = onBack) { pad ->
+    ExpressiveScaffold(stringResource(R.string.browser_share_wifi), onBack = onBack) { pad ->
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 32.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -111,51 +114,54 @@ fun ShareScreen(onBack: () -> Unit) {
             item { StatusCard(state, s, onStart = ::start, onStop = { FtpShare.stop(context) }, enabled = access) }
             if (!access) item {
                 Text(
-                    "Allow OAF to see all files first (on the home screen), so there's something to share.",
+                    stringResource(R.string.browser_allow_files_first),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp),
                 )
             }
             item {
                 if (busy) Text(
-                    "Stop sharing to change these.", style = MaterialTheme.typography.bodyMedium,
+                    stringResource(R.string.browser_stop_to_change), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 12.dp),
                 )
-                SheetLabel("What to share")
+                SheetLabel(stringResource(R.string.browser_what_to_share))
                 val roots = remember { Storage.roots(context) }
-                val places = remember(roots) { listOf("" to "Whole phone") + Storage.quickFolders().map { it.dir.path to it.label } + roots.drop(1).map { it.dir.path to it.label } }
+                val wholePhone = stringResource(R.string.browser_whole_phone)
+                val places = remember(roots, wholePhone) { listOf(Triple("", wholePhone, wholePhone)) + Storage.quickFolders().map { Triple(it.dir.path, it.labelRes?.let { r -> context.getString(r) } ?: it.label, it.label) } + roots.drop(1).map { Triple(it.dir.path, it.labelRes?.let { r -> context.getString(r) } ?: it.label, it.label) } }
+                val everythingInStorage = stringResource(R.string.browser_everything_in_storage)
+                val justThisFolder = stringResource(R.string.browser_just_this_folder)
                 OptionGrid(places.map { it.first }, s.folder, enabled = { !busy }, onPick = { f -> change { it.copy(folder = f) } }) { f ->
-                    val label = places.first { it.first == f }.second
+                    val place = places.first { it.first == f }
                     Triple(
                         when { f.isEmpty() -> Icons.Rounded.Smartphone; roots.drop(1).any { it.dir.path == f } -> Icons.Rounded.SdStorage; else -> Icons.Rounded.Folder },
-                        label, if (f.isEmpty()) "Everything in storage" else File(f).name.takeUnless { label.startsWith(it, ignoreCase = true) } ?: "Just this folder",
+                        place.second, if (f.isEmpty()) everythingInStorage else File(f).name.takeUnless { place.third.startsWith(it, ignoreCase = true) } ?: justThisFolder,
                     )
                 }
             }
             item {
-                SheetLabel("What others can do")
-                SegmentedBar(listOf(false to "Open and change", true to "Only open"), s.readOnly, enabled = !busy) { ro -> change { it.copy(readOnly = ro) } }
+                SheetLabel(stringResource(R.string.browser_what_others_can_do))
+                SegmentedBar(listOf(false to stringResource(R.string.browser_open_and_change), true to stringResource(R.string.browser_only_open)), s.readOnly, enabled = !busy) { ro -> change { it.copy(readOnly = ro) } }
             }
             item {
-                SheetLabel("Who can sign in")
-                SegmentedBar(listOf(false to "With a password", true to "Anyone here"), s.anonymous, enabled = !busy) { a -> change { it.copy(anonymous = a) } }
+                SheetLabel(stringResource(R.string.browser_who_can_sign_in))
+                SegmentedBar(listOf(false to stringResource(R.string.browser_with_password), true to stringResource(R.string.browser_anyone_here)), s.anonymous, enabled = !busy) { a -> change { it.copy(anonymous = a) } }
                 AnimatedVisibility(!s.anonymous) {
                     Column(Modifier.padding(top = 10.dp)) {
                         CardGroup {
                             CardSection {
                                 PillTextField(
-                                    s.user, { u -> change { it.copy(user = u.filter { c -> !c.isWhitespace() }.take(32)) } }, "User name",
+                                    s.user, { u -> change { it.copy(user = u.filter { c -> !c.isWhitespace() }.take(32)) } }, stringResource(R.string.browser_user_name),
                                     enabled = !busy, clearable = false, isError = s.user.isBlank(),
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("Password", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.browser_password_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(if (showPassword) password else "•".repeat(password.length), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
                                     }
                                     IconButton(onClick = tap { showPassword = !showPassword }) {
-                                        Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) "Hide password" else "Show password")
+                                        Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) stringResource(R.string.browser_hide_password) else stringResource(R.string.browser_show_password))
                                     }
                                     IconButton(enabled = !busy, onClick = tap { change { it.copy(secret = com.prempoddar.oaf.files.remote.Secrets.encrypt(FtpShare.newPassword())) }; showPassword = true }) {
-                                        Icon(Icons.Rounded.Refresh, "New password")
+                                        Icon(Icons.Rounded.Refresh, stringResource(R.string.browser_new_password))
                                     }
                                 }
                             }
@@ -163,14 +169,14 @@ fun ShareScreen(onBack: () -> Unit) {
                     }
                 }
                 if (s.anonymous) Text(
-                    "Anyone on this network can open${if (s.readOnly) "" else " and change"} the shared files without a password.",
+                    if (s.readOnly) stringResource(R.string.browser_anyone_can_open) else stringResource(R.string.browser_anyone_can_open_change),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 8.dp, top = 8.dp),
                 )
             }
             item {
-                SheetLabel("More")
+                SheetLabel(stringResource(R.string.common_more))
                 CardGroup {
-                    ToggleCard(Icons.Rounded.Bedtime, "Keep sharing with the screen off", "Holds Wi-Fi awake so long copies don't stall", s.keepAwake, enabled = !busy) { k -> change { it.copy(keepAwake = k) } }
+                    ToggleCard(Icons.Rounded.Bedtime, stringResource(R.string.browser_keep_sharing_screen_off), stringResource(R.string.browser_keep_awake_desc), s.keepAwake, enabled = !busy) { k -> change { it.copy(keepAwake = k) } }
                     CardSection {
                         val n = port.toIntOrNull()
                         PillTextField(
@@ -178,16 +184,16 @@ fun ShareScreen(onBack: () -> Unit) {
                                 port = p.filter(Char::isDigit).take(5)
                                 port.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { v -> change { it.copy(port = v) } }
                             },
-                            "Port", enabled = !busy, clearable = false, isError = n == null || n !in 1024..65535,
-                            supporting = "${FtpServer.DEFAULT_PORT} unless something else uses it; 1024 to 65535",
+                            stringResource(R.string.browser_port_label), enabled = !busy, clearable = false, isError = n == null || n !in 1024..65535,
+                            supporting = stringResource(R.string.browser_port_supporting, FtpServer.DEFAULT_PORT),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                     }
                 }
             }
-            item { HowToConnect(state.addresses.firstOrNull()?.url ?: "ftp://<this phone's address>:${s.port}") }
+            item { HowToConnect(state.addresses.firstOrNull()?.url ?: stringResource(R.string.browser_ftp_address_placeholder, s.port)) }
             if (state.log.isNotEmpty()) item {
-                SheetLabel("Activity")
+                SheetLabel(stringResource(R.string.browser_activity_label))
                 CardGroup {
                     CardSection {
                         state.log.take(12).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -196,7 +202,7 @@ fun ShareScreen(onBack: () -> Unit) {
             }
             item {
                 Text(
-                    "FTP isn't encrypted: anyone watching the network could see the files and the password. Share on networks you trust, such as your home Wi-Fi or this phone's hotspot.",
+                    stringResource(R.string.browser_ftp_not_encrypted),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp, 16.dp),
                 )
             }
@@ -215,14 +221,14 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                 IconTile(Icons.Rounded.WifiTethering, container = if (on) scheme.primary else scheme.surfaceContainerHighest, tint = if (on) scheme.onPrimary else scheme.onSurfaceVariant, size = 52.dp)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
-                        when { on -> "Sharing is on"; state.starting -> "Starting…"; else -> "Sharing is off" },
+                        when { on -> stringResource(R.string.browser_sharing_on); state.starting -> stringResource(R.string.browser_starting); else -> stringResource(R.string.browser_sharing_off) },
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
                         when {
-                            on && state.clients > 0 -> "${state.clients} connected"
-                            on -> if (s.readOnly) "Others can open files" else "Others can open and change files"
-                            else -> "Open this phone's files from a computer on the same Wi-Fi"
+                            on && state.clients > 0 -> pluralStringResource(R.plurals.browser_connected_count, state.clients, state.clients)
+                            on -> if (s.readOnly) stringResource(R.string.browser_others_can_open) else stringResource(R.string.browser_others_can_open_change)
+                            else -> stringResource(R.string.browser_open_phone_files_wifi)
                         },
                         style = MaterialTheme.typography.bodyMedium, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                     )
@@ -230,15 +236,15 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                 if (on) Box(Modifier.size(12.dp).background(scheme.primary, CircleShape))
             }
             if (on) {
-                if (state.addresses.isEmpty()) Text("Connect this phone to Wi-Fi, or turn on its hotspot, to get an address.", style = MaterialTheme.typography.bodyMedium)
+                if (state.addresses.isEmpty()) Text(stringResource(R.string.browser_connect_wifi_address), style = MaterialTheme.typography.bodyMedium)
                 state.addresses.forEach { a ->
                     Surface(shape = RoundedCornerShape(18.dp), color = scheme.surface.copy(alpha = 0.7f)) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(a.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                                Text(if (a.labelRes != 0) stringResource(a.labelRes) else a.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                                 Text(a.url, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                             }
-                            IconButton(onClick = tap { copy(context, a.url) }) { Icon(Icons.Rounded.ContentCopy, "Copy ${a.label} address") }
+                            IconButton(onClick = tap { copy(context, a.url) }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.browser_copy_address, if (a.labelRes != 0) stringResource(a.labelRes) else a.label)) }
                         }
                     }
                 }
@@ -246,33 +252,34 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                     val qr = remember(address.url) { qrBitmap(address.url) }
                     if (qr != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                            Image(qr, contentDescription = "QR code for ${address.url}", modifier = Modifier.padding(10.dp).size(180.dp))
+                            Image(qr, contentDescription = stringResource(R.string.browser_qr_code_for, address.url), modifier = Modifier.padding(10.dp).size(180.dp))
                         }
-                        Text("Scan with a phone or FTP app to connect", style = MaterialTheme.typography.bodySmall, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        Text(stringResource(R.string.browser_scan_to_connect), style = MaterialTheme.typography.bodySmall, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (s.anonymous) Icons.Rounded.LockOpen else Icons.Rounded.Lock, null, Modifier.size(18.dp))
                     Text(
-                        if (s.anonymous) "  No password needed" else "  Sign in as ${s.user} with the password below",
+                        if (s.anonymous) stringResource(R.string.browser_no_password_needed) else stringResource(R.string.browser_sign_in_as, s.user),
                         style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }
             state.error?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
-            if (on) OutlinedBigButton("Stop sharing", onStop, icon = Icons.Rounded.Stop)
-            else BigButton(if (state.starting) "Starting…" else "Start sharing", onStart, icon = Icons.Rounded.WifiTethering, enabled = enabled && !state.starting && (s.anonymous || s.user.isNotBlank()))
+            if (on) OutlinedBigButton(stringResource(R.string.browser_stop_sharing), onStop, icon = Icons.Rounded.Stop)
+            else BigButton(if (state.starting) stringResource(R.string.browser_starting) else stringResource(R.string.browser_start_sharing), onStart, icon = Icons.Rounded.WifiTethering, enabled = enabled && !state.starting && (s.anonymous || s.user.isNotBlank()))
         }
     }
 }
 
 @Composable
 private fun HowToConnect(address: String) {
-    SheetLabel("How to connect")
+    SheetLabel(stringResource(R.string.browser_how_to_connect))
     CardGroup {
-        Step(Icons.Rounded.Computer, "Windows", "Open File Explorer and type $address in the address bar.")
-        Step(Icons.Rounded.Computer, "Mac", "In Finder choose Go → Connect to Server and enter $address. Finder can only read over FTP; use an app like Cyberduck to copy files to the phone.")
-        Step(Icons.Rounded.Edit, "Anything else", "Any FTP app (FileZilla, a file manager on another phone or a TV) with the address, user name and password.")
+        Step(Icons.Rounded.Computer, stringResource(R.string.browser_windows_label), stringResource(R.string.browser_windows_step, address))
+        Step(Icons.Rounded.Computer, stringResource(R.string.browser_mac_label), stringResource(R.string.browser_mac_step, address))
+        Step(Icons.Rounded.Edit, stringResource(R.string.browser_anything_else), stringResource(R.string.browser_anything_else_step))
     }
 }
 
@@ -291,7 +298,7 @@ private fun Step(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
 }
 
 private fun copy(context: android.content.Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Address", text))
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(context.getString(R.string.browser_address_label), text))
 }
 
 private fun qrBitmap(text: String, size: Int = 512): ImageBitmap? = runCatching {

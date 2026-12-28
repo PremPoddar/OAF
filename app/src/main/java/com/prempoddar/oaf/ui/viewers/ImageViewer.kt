@@ -1,5 +1,8 @@
 package com.prempoddar.oaf.ui.viewers
 
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import com.prempoddar.oaf.ui.design.tap
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -123,6 +126,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
     val paper = LocalPaper.current
     var rotation by remember { mutableFloatStateOf(0f) }
     val screenPx = with(androidx.compose.ui.platform.LocalConfiguration.current) { (maxOf(screenWidthDp, screenHeightDp) * context.resources.displayMetrics.density).toInt() }
+    val decodeFailed = stringResource(R.string.media_image_decode_failed)
     val loaded by produceState<Loaded?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -144,7 +148,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                     // show. A sharper copy is decoded only if the picture is zoomed into.
                     Loaded.Still(Pictures.decode(context, source, screenPx))
                 }
-            }.getOrElse { Loaded.Failed(it.message ?: "This image couldn't be decoded") }
+            }.getOrElse { Loaded.Failed(it.message ?: decodeFailed) }
         }
     }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -179,7 +183,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                     context.contentResolver.openOutputStream(uri, "wt")!!.use { out.compress(format, 92, it) }
                 }.isSuccess
             }
-            Toast.makeText(context, if (ok) "Saved" else "Couldn't convert this picture", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (ok) context.getString(R.string.media_saved) else context.getString(R.string.media_convert_failed), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -187,23 +191,23 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
         title = source.name, subtitle = (loaded as? Loaded.Still)?.bitmap?.let { "${it.width} × ${it.height}" },
         chrome = chrome, themeToggle = false, onBack = onBack,
         actions = {
-            if (source.kind != FileKind.SVG) IconButton(onClick = tap(onEdit)) { Icon(Icons.Rounded.Edit, "Edit") }
-            IconButton(onClick = tap { rotation = (rotation + 90f) % 360f }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, "Rotate") }
-            IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, "Share") }
+            if (source.kind != FileKind.SVG) IconButton(onClick = tap(onEdit)) { Icon(Icons.Rounded.Edit, stringResource(R.string.common_edit)) }
+            IconButton(onClick = tap { rotation = (rotation + 90f) % 360f }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, stringResource(R.string.media_rotate)) }
+            IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, stringResource(R.string.common_share)) }
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     listOf("PNG" to "image/png", "JPEG" to "image/jpeg", "WebP" to "image/webp").forEach { (label, mime) ->
-                        DropdownMenuItem(text = { Text("Save as $label…") }, onClick = tap { menu = false; pendingMime = mime; convert.launch(source.name.substringBeforeLast('.') + "." + label.lowercase().replace("jpeg", "jpg")) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.media_save_as, label)) }, onClick = tap { menu = false; pendingMime = mime; convert.launch(source.name.substringBeforeLast('.') + "." + label.lowercase().replace("jpeg", "jpg")) })
                     }
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.media_print_or_pdf)) }, onClick = tap {
                         menu = false
                         scope.launch {
                             val bytes = withContext(Dispatchers.IO) { runCatching { source.open(context).use { it.readBytes() } }.getOrNull() }
                             if (bytes != null) Printing.printHtml(context, source.name, PrintHtml.image(source.name, bytes, source.mime ?: "image/*"))
                         }
                     })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.media_open_with)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },

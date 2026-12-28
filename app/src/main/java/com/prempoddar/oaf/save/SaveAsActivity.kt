@@ -1,5 +1,6 @@
 package com.prempoddar.oaf.save
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.AppLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -18,6 +21,10 @@ import kotlinx.coroutines.withContext
  * to a place the user picks. One file gets a save dialog with its name; several go into a folder.
  */
 class SaveAsActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     private var incoming: List<Uri> = emptyList()
 
     private val saveOne = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { target ->
@@ -39,7 +46,7 @@ class SaveAsActivity : ComponentActivity() {
         if (savedInstanceState != null) return
         incoming = urisOf(intent)
         when {
-            incoming.isEmpty() -> { Toast.makeText(this, "There's nothing to save", Toast.LENGTH_SHORT).show(); finish() }
+            incoming.isEmpty() -> { Toast.makeText(this, R.string.sys_save_nothing, Toast.LENGTH_SHORT).show(); finish() }
             incoming.size == 1 -> saveOne.launch(nameOf(incoming.first()))
             else -> saveMany.launch(null)
         }
@@ -65,10 +72,10 @@ class SaveAsActivity : ComponentActivity() {
                 }
             }
             val msg = when {
-                saved == pairs.size && saved == 1 -> "Saved"
-                saved == pairs.size -> "Saved $saved files"
-                saved == 0 -> "Couldn't save"
-                else -> "Saved $saved of ${pairs.size} files"
+                saved == pairs.size && saved == 1 -> getString(R.string.sys_saved)
+                saved == pairs.size -> resources.getQuantityString(R.plurals.sys_saved_files, saved, saved)
+                saved == 0 -> getString(R.string.sys_couldnt_save)
+                else -> getString(R.string.sys_saved_some, saved, pairs.size)
             }
             Toast.makeText(this@SaveAsActivity, msg, Toast.LENGTH_SHORT).show()
             finish()

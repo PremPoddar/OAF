@@ -1,5 +1,7 @@
 package com.prempoddar.oaf
 
+import android.content.Context
+import com.prempoddar.oaf.data.AppLocale
 import io.github.artcraftandroid.pdfcraft.PdfcraftApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +10,10 @@ import kotlinx.coroutines.launch
 
 /** OAF's application: PdfCraft's engine is loaded once per process and shared with the viewer. */
 class OafApp : PdfcraftApplication() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
         AppGraph.init(this)

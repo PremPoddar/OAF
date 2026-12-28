@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.CodeStyle
 import com.prempoddar.oaf.ui.LocalPaper
@@ -44,18 +46,18 @@ fun HexViewer(source: DocSource, onBack: () -> Unit, note: String? = null) {
     val rows = ((file?.length() ?: 0) + 15) / 16
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     ViewerScaffold(
-        title = source.name, subtitle = "${source.kind.label} · ${humanSize(file?.length() ?: source.size.coerceAtLeast(0))}",
+        title = source.name, subtitle = stringResource(R.string.viewer_subtitle_pair, stringResource(source.kind.labelRes), humanSize(file?.length() ?: source.size.coerceAtLeast(0))),
         chrome = rememberChrome(), autoHide = false, onBack = onBack,
-        actions = { IconButton(onClick = tap { openElsewhere(context, source) }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open with") } },
+        actions = { IconButton(onClick = tap { openElsewhere(context, source) }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.viewer_open_with)) } },
     ) {
         val f = file
         val raf = androidx.compose.runtime.remember(f) { f?.let { RandomAccessFile(it, "r") } }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 72.dp, bottom = 32.dp, start = 12.dp, end = 12.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-                    Text(note ?: "OAF doesn't have a viewer for this kind of file.", style = MaterialTheme.typography.titleMedium)
-                    Text("Below are its raw bytes. Another app might open it properly.", style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(vertical = 6.dp))
-                    Button(onClick = tap { openElsewhere(context, source) }) { Text("Open with another app") }
+                    Text(note ?: stringResource(R.string.viewer_no_viewer_for_kind), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.viewer_raw_bytes_note), style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(vertical = 6.dp))
+                    Button(onClick = tap { openElsewhere(context, source) }) { Text(stringResource(R.string.viewer_open_with_another_app)) }
                 }
             }
             items(rows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { i ->

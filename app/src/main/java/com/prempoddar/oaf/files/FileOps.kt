@@ -8,7 +8,11 @@ import java.util.zip.ZipOutputStream
 
 /** File-manager operations on plain files. Nothing here is Android-specific. */
 object FileOps {
-    class Conflict(message: String) : IOException(message)
+    /**
+     * A user-facing refusal. [message] is English; [messageRes] (a string resource, 0 for none)
+     * with [messageArgs] lets the display site show it in the app's language.
+     */
+    class Conflict(message: String, val messageRes: Int = 0, val messageArgs: List<Any> = emptyList()) : IOException(message)
 
     /** "name.txt", "name (2).txt", "name (3).txt" … the first that doesn't exist in [dir]. */
     fun freeName(dir: File, name: String): File {
@@ -25,7 +29,7 @@ object FileOps {
     fun copy(src: File, intoDir: File, onProgress: (Long) -> Unit = {}): File {
         val target = freeName(intoDir, src.name)
         if (src.isDirectory && intoDir.canonicalPath.startsWith(src.canonicalPath + File.separator) || intoDir.canonicalFile == src.canonicalFile) {
-            throw Conflict("A folder can't be copied into itself")
+            throw Conflict("A folder can't be copied into itself", com.prempoddar.oaf.R.string.sys_folder_copy_into_itself)
         }
         var done = 0L
         src.walkTopDown().forEach { f ->
@@ -55,7 +59,7 @@ object FileOps {
         val clean = newName.trim()
         require(clean.isNotEmpty() && !clean.contains('/') && clean != "." && clean != "..") { "That name can't be used" }
         val target = File(f.parentFile, clean)
-        if (target.exists() && !target.equals(f)) throw Conflict("“$clean” already exists here")
+        if (target.exists() && !target.equals(f)) throw Conflict("“$clean” already exists here", com.prempoddar.oaf.R.string.sys_name_already_exists, listOf(clean))
         if (!f.renameTo(target)) throw IOException("Couldn't rename")
         return target
     }
@@ -112,14 +116,14 @@ object FileOps {
 
     fun newFolder(dir: File, name: String): File {
         val f = File(dir, checkName(name))
-        if (f.exists()) throw Conflict("“${f.name}” already exists here")
+        if (f.exists()) throw Conflict("“${f.name}” already exists here", com.prempoddar.oaf.R.string.sys_name_already_exists, listOf(f.name))
         if (!f.mkdirs()) throw IOException("Couldn't create the folder")
         return f
     }
 
     fun newFile(dir: File, name: String): File {
         val f = File(dir, checkName(name))
-        if (f.exists()) throw Conflict("“${f.name}” already exists here")
+        if (f.exists()) throw Conflict("“${f.name}” already exists here", com.prempoddar.oaf.R.string.sys_name_already_exists, listOf(f.name))
         if (!f.createNewFile()) throw IOException("Couldn't create the file")
         return f
     }
@@ -138,7 +142,7 @@ object FileOps {
     fun batchRename(files: List<File>, pattern: String, start: Int): List<File> {
         val names = batchNames(files, pattern, start)
         names.forEach { checkName(it) }
-        if (names.toSet().size != names.size) throw Conflict("Add # to the pattern so every name is different")
+        if (names.toSet().size != names.size) throw Conflict("Add # to the pattern so every name is different", com.prempoddar.oaf.R.string.sys_batch_rename_pattern)
         // Two passes so names can be swapped or shifted among the same files.
         val temp = files.map { f -> File(f.parentFile, ".oaf-rename-" + System.nanoTime() + "-" + f.name).also { if (!f.renameTo(it)) throw IOException("Couldn't rename “${f.name}”") } }
         return temp.mapIndexed { i, t ->

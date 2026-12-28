@@ -1,6 +1,9 @@
 package com.prempoddar.oaf.ui.viewers
 
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.automirrored.rounded.Notes
@@ -66,8 +69,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.FormatAlignRight
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentDecrease
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -205,7 +208,7 @@ private fun loadDoc(context: Context, source: DocSource): LoadedDoc {
         FileKind.DOC -> Converters.doc(file)
         FileKind.ODT -> Converters.odt(file)
         FileKind.RTF -> Converters.rtf(file)
-        else -> error("OAF can't read ${source.kind.label} documents yet")
+        else -> error(context.getString(R.string.viewer_cant_read_kind_documents, context.getString(source.kind.labelRes)))
     }
     return LoadedDoc(Docx.blank(), body, false)
 }
@@ -221,12 +224,12 @@ fun DocScreen(source: DocSource, onBack: () -> Unit) {
     val state by produceState<DocState?>(null, source) {
         value = withContext(Dispatchers.IO) {
             val position = runCatching { AppGraph.prefs.position(source.uri.toString()) }.getOrDefault(0)
-            runCatching { DocState.Ready(loadDoc(context, source), position) }.getOrElse { DocState.Failed(it.message ?: "Couldn't read this document") }
+            runCatching { DocState.Ready(loadDoc(context, source), position) }.getOrElse { DocState.Failed(it.message ?: context.getString(R.string.viewer_couldnt_read_document)) }
         }
     }
     when (val s = state) {
         is DocState.Ready -> DocBodyScreen(source, s.loaded, s.position, onBack)
-        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        else -> ViewerScaffold(title = source.name, subtitle = stringResource(source.kind.labelRes), chrome = rememberChrome(), autoHide = false, onBack = onBack) {
             if (s is DocState.Failed) ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
@@ -436,7 +439,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
             }
             saving = false
             result.onSuccess { saved -> if (saved != null) act { saved(saved) } else { editor.saved(editor.body); tick = editor.version } }
-            Toast.makeText(context, if (result.isSuccess) "Saved as Word document" else "Couldn't save", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (result.isSuccess) R.string.viewer_saved_as_word else R.string.viewer_couldnt_save, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -455,7 +458,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                 }
             }
             saving = false
-            result.onSuccess { saved -> act { saved(saved) }; Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show(); then() }
+            result.onSuccess { saved -> act { saved(saved) }; Toast.makeText(context, R.string.viewer_saved, Toast.LENGTH_SHORT).show(); then() }
                 .onFailure { saveAs.launch(source.name) }
         }
     }
@@ -475,59 +478,59 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
 
     ViewerScaffold(
         title = (if (dirty) "• " else "") + source.name,
-        subtitle = source.kind.label + " · " + "%,d words".format(words) + if (!loaded.native) " · saves as .docx" else "",
+        subtitle = if (!loaded.native) stringResource(R.string.viewer_doc_subtitle_saves_docx, stringResource(source.kind.labelRes), pluralStringResource(R.plurals.viewer_words, words, "%,d".format(words))) else stringResource(R.string.viewer_subtitle_pair, stringResource(source.kind.labelRes), pluralStringResource(R.plurals.viewer_words, words, "%,d".format(words))),
         chrome = chrome, autoHide = !editing && !finding,
         onBack = { if (dirty) confirmLeave = true else onBack() },
         actions = {
             if (editing) {
-                IconButton(enabled = editor.canUndo, onClick = tap { act { undo() } }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
-                IconButton(enabled = editor.canRedo, onClick = tap { act { redo() } }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
+                IconButton(enabled = editor.canUndo, onClick = tap { act { undo() } }) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.common_undo)) }
+                IconButton(enabled = editor.canRedo, onClick = tap { act { redo() } }) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.viewer_redo)) }
             } else {
-                IconButton(onClick = tap { editing = true; finding = false; chrome.show() }) { Icon(Icons.Rounded.Edit, "Edit") }
+                IconButton(onClick = tap { editing = true; finding = false; chrome.show() }) { Icon(Icons.Rounded.Edit, stringResource(R.string.common_edit)) }
             }
             IconButton(enabled = dirty && !saving, onClick = tap { save() }) {
-                if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Save, "Save")
+                if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Save, stringResource(R.string.common_save))
             }
-            if (editing) IconButton(onClick = tap { editing = false; focus.clearFocus() }) { Icon(Icons.Rounded.Check, "Done editing") }
+            if (editing) IconButton(onClick = tap { editing = false; focus.clearFocus() }) { Icon(Icons.Rounded.Check, stringResource(R.string.viewer_done_editing)) }
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (!editing) DropdownMenuItem(text = { Text("Find…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true; chrome.show() })
+                    if (!editing) DropdownMenuItem(text = { Text(stringResource(R.string.viewer_find_ellipsis)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true; chrome.show() })
                     if (editing) {
-                        DropdownMenuItem(text = { Text("Replace…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; replacing = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_replace_ellipsis)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; replacing = true })
                         val here = focused
-                        DropdownMenuItem(text = { Text("Insert table…") }, enabled = here != null, onClick = tap { menu = false; newTable = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_insert_table_ellipsis)) }, enabled = here != null, onClick = tap { menu = false; newTable = true })
                         if (here != null && editor.tableOf(here) != null) {
-                            DropdownMenuItem(text = { Text("Add row above") }, onClick = tap { menu = false; editor.addRow(here, below = false)?.let { caretTarget = it to 0 }; tick = editor.version })
-                            DropdownMenuItem(text = { Text("Add row below") }, onClick = tap { menu = false; editor.addRow(here, below = true)?.let { caretTarget = it to 0 }; tick = editor.version })
-                            DropdownMenuItem(text = { Text("Delete row") }, onClick = tap { menu = false; focused = null; act { deleteRow(here) } })
-                            DropdownMenuItem(text = { Text("Delete table") }, onClick = tap { menu = false; focused = null; act { deleteTable(here) } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.viewer_add_row_above)) }, onClick = tap { menu = false; editor.addRow(here, below = false)?.let { caretTarget = it to 0 }; tick = editor.version })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.viewer_add_row_below)) }, onClick = tap { menu = false; editor.addRow(here, below = true)?.let { caretTarget = it to 0 }; tick = editor.version })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.viewer_delete_row)) }, onClick = tap { menu = false; focused = null; act { deleteRow(here) } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.viewer_delete_table)) }, onClick = tap { menu = false; focused = null; act { deleteTable(here) } })
                         }
                         HorizontalDivider()
                     }
-                    DropdownMenuItem(text = { Text("Contents") }, onClick = tap { menu = false; contents = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_contents)) }, onClick = tap { menu = false; contents = true })
                     DropdownMenuItem(
-                        text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
+                        text = { Text(if (speaker.speaking) stringResource(R.string.viewer_stop_reading) else stringResource(R.string.viewer_read_aloud)) },
                         leadingIcon = { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null) },
                         onClick = tap { menu = false; readAloud() },
                     )
                     DropdownMenuItem(
-                        text = { Text(if (pageView) "Reading view" else "Page view") },
+                        text = { Text(if (pageView) stringResource(R.string.viewer_reading_view) else stringResource(R.string.viewer_page_view)) },
                         leadingIcon = { Icon(if (pageView) Icons.AutoMirrored.Rounded.Notes else Icons.Rounded.Description, null) },
                         onClick = tap { menu = false; pageView = !pageView; zoom = 1f },
                     )
                     if (pageView) {
-                        DropdownMenuItem(text = { Text("Zoom in") }, onClick = tap { menu = false; zoom = (zoom * 1.25f).coerceAtMost(4f) })
-                        DropdownMenuItem(text = { Text("Fit width") }, enabled = zoom != 1f, onClick = tap { menu = false; zoom = 1f })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_zoom_in)) }, onClick = tap { menu = false; zoom = (zoom * 1.25f).coerceAtMost(4f) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_fit_width)) }, enabled = zoom != 1f, onClick = tap { menu = false; zoom = 1f })
                     } else {
-                        DropdownMenuItem(text = { Text("Larger text") }, onClick = tap { menu = false; scale = (scale + 0.12f).coerceAtMost(2f) })
-                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = tap { menu = false; scale = (scale - 0.12f).coerceAtLeast(0.6f) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_larger_text)) }, onClick = tap { menu = false; scale = (scale + 0.12f).coerceAtMost(2f) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_smaller_text)) }, onClick = tap { menu = false; scale = (scale - 0.12f).coerceAtLeast(0.6f) })
                     }
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text(if (loaded.native) "Save a copy…" else "Save as Word document…") }, onClick = tap { menu = false; saveAs.launch("$baseName.docx") })
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.document(source.name, editor.body, doc.styles, doc.numbering) { doc.bytes(it) }) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(if (loaded.native) stringResource(R.string.viewer_save_a_copy_ellipsis) else stringResource(R.string.viewer_save_as_word_ellipsis)) }, onClick = tap { menu = false; saveAs.launch("$baseName.docx") })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_print_or_save_pdf)) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.document(source.name, editor.body, doc.styles, doc.numbering) { doc.bytes(it) }) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_open_with_ellipsis)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -593,9 +596,9 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
         val headings = body.paragraphs.mapNotNull { p -> doc.styles.headingLevel(p.props.styleId)?.let { lvl -> Triple(p, lvl, p.text.replace(Para.OBJ.toString(), "").trim()) } }.filter { it.third.isNotEmpty() }
         AlertDialog(
             onDismissRequest = { contents = false },
-            title = { Text("Contents") },
+            title = { Text(stringResource(R.string.viewer_contents)) },
             text = {
-                if (headings.isEmpty()) Text("This document has no headings.", color = paper.muted)
+                if (headings.isEmpty()) Text(stringResource(R.string.viewer_no_headings), color = paper.muted)
                 else LazyColumn {
                     itemsIndexed(headings) { _, (p, lvl, text) ->
                         Text(
@@ -608,7 +611,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = tap { contents = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = tap { contents = false }) { Text(stringResource(R.string.common_close)) } },
         )
     }
 
@@ -619,12 +622,12 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
         val c = cols.toIntOrNull()?.takeIf { it in 1..20 }
         AlertDialog(
             onDismissRequest = { newTable = false },
-            title = { Text("Insert table") },
+            title = { Text(stringResource(R.string.viewer_insert_table)) },
             text = {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(rows, { rows = it.filter(Char::isDigit).take(3) }, label = { Text("Rows") }, singleLine = true, isError = r == null,
+                    OutlinedTextField(rows, { rows = it.filter(Char::isDigit).take(3) }, label = { Text(stringResource(R.string.viewer_rows)) }, singleLine = true, isError = r == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(cols, { cols = it.filter(Char::isDigit).take(2) }, label = { Text("Columns") }, singleLine = true, isError = c == null,
+                    OutlinedTextField(cols, { cols = it.filter(Char::isDigit).take(2) }, label = { Text(stringResource(R.string.viewer_columns)) }, singleLine = true, isError = c == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
             },
@@ -632,9 +635,9 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                 TextButton(enabled = r != null && c != null, onClick = tap {
                     newTable = false
                     focused?.let { id -> editor.insertTable(id, r!!, c!!)?.let { caretTarget = it to 0 }; tick = editor.version }
-                }) { Text("Insert") }
+                }) { Text(stringResource(R.string.viewer_insert)) }
             },
-            dismissButton = { TextButton(onClick = tap { newTable = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = tap { newTable = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 
@@ -647,15 +650,15 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
         }
         AlertDialog(
             onDismissRequest = { replacing = false },
-            title = { Text("Replace") },
+            title = { Text(stringResource(R.string.common_replace)) },
             text = {
                 Column {
-                    OutlinedTextField(find, { find = it }, label = { Text("Find") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(with, { with = it }, label = { Text("Replace with") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    OutlinedTextField(find, { find = it }, label = { Text(stringResource(R.string.viewer_find)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(with, { with = it }, label = { Text(stringResource(R.string.viewer_replace_with)) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { matchCase = !matchCase }.padding(top = 8.dp)) {
                         Checkbox(matchCase, { matchCase = it })
-                        Text("Match case", modifier = Modifier.weight(1f))
-                        Text(if (find.isEmpty()) "" else "$count found", color = paper.muted, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.viewer_match_case), modifier = Modifier.weight(1f))
+                        Text(if (find.isEmpty()) "" else pluralStringResource(R.plurals.viewer_found_count, count, count), color = paper.muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -664,20 +667,20 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                     replacing = false
                     var n = 0
                     act { n = replaceAll(find, with, matchCase) }
-                    Toast.makeText(context, "Replaced $n", Toast.LENGTH_SHORT).show()
-                }) { Text("Replace all") }
+                    Toast.makeText(context, context.getString(R.string.viewer_replaced_n, n), Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.viewer_replace_all)) }
             },
-            dismissButton = { TextButton(onClick = tap { replacing = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = tap { replacing = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Save changes?") },
-            text = { Text(if (loaded.native) "You've edited ${source.name}." else "${source.kind.label} files are saved as a new Word document.") },
-            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(then = onBack) }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text("Discard") } },
+            title = { Text(stringResource(R.string.viewer_save_changes_title)) },
+            text = { Text(if (loaded.native) stringResource(R.string.viewer_edited_file, source.name) else stringResource(R.string.viewer_kind_files_saved_word, stringResource(source.kind.labelRes))) },
+            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(then = onBack) }) { Text(stringResource(R.string.common_save)) } },
+            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text(stringResource(R.string.viewer_discard)) } },
         )
     }
 }
@@ -691,12 +694,12 @@ private fun FindStrip(query: String, count: Int, hit: Int, top: Dp, onQuery: (St
                 query, onQuery, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = paper.ink), cursorBrush = SolidColor(paper.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onNext() }),
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp),
-                decorationBox = { inner -> if (query.isEmpty()) Text("Find in document", color = paper.faint); inner() },
+                decorationBox = { inner -> if (query.isEmpty()) Text(stringResource(R.string.viewer_find_in_document), color = paper.faint); inner() },
             )
-            Text(if (count == 0) "0" else "${hit + 1}/$count", style = MaterialTheme.typography.labelMedium, color = paper.muted)
-            IconButton(onClick = tap(onPrevious)) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous") }
-            IconButton(onClick = tap(onNext)) { Icon(Icons.Rounded.KeyboardArrowDown, "Next") }
-            IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, "Close") }
+            Text(if (count == 0) "0" else stringResource(R.string.viewer_match_counter, hit + 1, count), style = MaterialTheme.typography.labelMedium, color = paper.muted)
+            IconButton(onClick = tap(onPrevious)) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.common_previous)) }
+            IconButton(onClick = tap(onNext)) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.common_next)) }
+            IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, stringResource(R.string.common_close)) }
         }
     }
 }
@@ -874,7 +877,7 @@ private fun FormatToolbar(
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 4.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
-                Btn(Icons.Rounded.Title, "Paragraph style", on = para?.props?.styleId != null) { open = "style" }
+                Btn(Icons.Rounded.Title, stringResource(R.string.viewer_paragraph_style), on = para?.props?.styleId != null) { open = "style" }
                 DropdownMenu(open == "style", onDismissRequest = { open = null }) {
                     styles.choices().forEach { (id, name) ->
                         val lvl = styles.headingLevel(id)
@@ -886,40 +889,40 @@ private fun FormatToolbar(
                 }
             }
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
-            Btn(Icons.Rounded.FormatBold, "Bold", effective.bold == true) { val v = effective.bold != true; onRun { it.copy(bold = v) } }
-            Btn(Icons.Rounded.FormatItalic, "Italic", effective.italic == true) { val v = effective.italic != true; onRun { it.copy(italic = v) } }
-            Btn(Icons.Rounded.FormatUnderlined, "Underline", effective.underline == true) { val v = effective.underline != true; onRun { it.copy(underline = v) } }
-            Btn(Icons.Rounded.FormatStrikethrough, "Strikethrough", effective.strike == true) { val v = effective.strike != true; onRun { it.copy(strike = v) } }
+            Btn(Icons.Rounded.FormatBold, stringResource(R.string.viewer_bold), effective.bold == true) { val v = effective.bold != true; onRun { it.copy(bold = v) } }
+            Btn(Icons.Rounded.FormatItalic, stringResource(R.string.viewer_italic), effective.italic == true) { val v = effective.italic != true; onRun { it.copy(italic = v) } }
+            Btn(Icons.Rounded.FormatUnderlined, stringResource(R.string.viewer_underline), effective.underline == true) { val v = effective.underline != true; onRun { it.copy(underline = v) } }
+            Btn(Icons.Rounded.FormatStrikethrough, stringResource(R.string.viewer_strikethrough), effective.strike == true) { val v = effective.strike != true; onRun { it.copy(strike = v) } }
             Box {
-                Btn(Icons.Rounded.FormatColorText, "Colour and highlight", effective.color != null || effective.highlight != null) { open = "colour" }
+                Btn(Icons.Rounded.FormatColorText, stringResource(R.string.viewer_colour_and_highlight), effective.color != null || effective.highlight != null) { open = "colour" }
                 DropdownMenu(open == "colour", onDismissRequest = { open = null }) {
-                    Text("Text colour", style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text(stringResource(R.string.viewer_text_colour), style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     DocSwatches(listOf(0xC00000, 0xE36C09, 0x7F6000, 0x00B050, 0x2F5D8C, 0x7030A0, 0x7F7F7F)) { c -> open = null; onRun { it.copy(color = c) } }
-                    Text("Highlight", style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text(stringResource(R.string.viewer_highlight), style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     val marks = listOf("yellow" to 0xFFFF00, "green" to 0x00FF00, "cyan" to 0x00FFFF, "magenta" to 0xFF00FF, "lightGray" to 0xC0C0C0)
                     DocSwatches(marks.map { it.second }) { c -> open = null; onRun { s -> s.copy(highlight = marks.firstOrNull { it.second == c }?.first) } }
                 }
             }
             Box {
-                TextButton(enabled = enabled, onClick = tap { open = "size" }) { Text("${(effective.size ?: styles.baseSize).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }}pt", color = paper.ink) }
+                TextButton(enabled = enabled, onClick = tap { open = "size" }) { Text(stringResource(R.string.viewer_font_size, (effective.size ?: styles.baseSize).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }), color = paper.ink) }
                 DropdownMenu(open == "size", onDismissRequest = { open = null }) {
                     listOf(8f, 9f, 10f, 11f, 12f, 14f, 16f, 18f, 20f, 24f, 28f, 36f).forEach { pt ->
-                        DropdownMenuItem(text = { Text("${pt.toInt()} pt") }, onClick = tap { open = null; onRun { it.copy(size = pt) } })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.viewer_font_size_menu, pt.toInt())) }, onClick = tap { open = null; onRun { it.copy(size = pt) } })
                     }
                 }
             }
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
             val align = para?.let { styles.align(it) }
-            val alignIcon = when (align) { "center" -> Icons.Rounded.FormatAlignCenter; "right", "end" -> Icons.AutoMirrored.Rounded.FormatAlignRight; "both" -> Icons.Rounded.FormatAlignJustify; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }
-            Btn(alignIcon, "Alignment", align != null && align != "left") {
+            val alignIcon = when (align) { "center" -> Icons.Rounded.FormatAlignCenter; "right", "end" -> Icons.Rounded.FormatAlignRight; "both" -> Icons.Rounded.FormatAlignJustify; else -> Icons.Rounded.FormatAlignLeft }
+            Btn(alignIcon, stringResource(R.string.viewer_alignment), align != null && align != "left") {
                 val next = when (align) { null, "left", "start" -> "center"; "center" -> "right"; "right", "end" -> "both"; else -> "left" }
                 onParagraph { it.copy(align = next) }
             }
             val listId = para?.let { styles.numbering(it)?.first }
-            Btn(Icons.AutoMirrored.Rounded.FormatListBulleted, "Bulleted list", listId != null && numbering.isBullet(listId)) { onList(true) }
-            Btn(Icons.Rounded.FormatListNumbered, "Numbered list", listId != null && !numbering.isBullet(listId)) { onList(false) }
-            Btn(Icons.AutoMirrored.Rounded.FormatIndentDecrease, "Decrease indent") { onIndent(-1) }
-            Btn(Icons.AutoMirrored.Rounded.FormatIndentIncrease, "Increase indent") { onIndent(1) }
+            Btn(Icons.AutoMirrored.Rounded.FormatListBulleted, stringResource(R.string.viewer_bulleted_list), listId != null && numbering.isBullet(listId)) { onList(true) }
+            Btn(Icons.Rounded.FormatListNumbered, stringResource(R.string.viewer_numbered_list), listId != null && !numbering.isBullet(listId)) { onList(false) }
+            Btn(Icons.AutoMirrored.Rounded.FormatIndentDecrease, stringResource(R.string.viewer_decrease_indent)) { onIndent(-1) }
+            Btn(Icons.AutoMirrored.Rounded.FormatIndentIncrease, stringResource(R.string.viewer_increase_indent)) { onIndent(1) }
         }
     }
 }
@@ -931,7 +934,7 @@ private fun DocSwatches(colours: List<Int>, onPick: (Int?) -> Unit) {
         colours.forEach { c ->
             Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or c)).border(1.dp, paper.rule, CircleShape).clickable { onPick(c) })
         }
-        TextButton(onClick = tap { onPick(null) }) { Text("None") }
+        TextButton(onClick = tap { onPick(null) }) { Text(stringResource(R.string.common_none)) }
     }
 }
 

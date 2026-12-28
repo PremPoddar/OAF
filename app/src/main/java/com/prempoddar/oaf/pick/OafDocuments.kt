@@ -10,6 +10,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.AppLocale
 import com.prempoddar.oaf.ui.browser.Storage
 import java.io.File
 import java.io.FileNotFoundException
@@ -31,6 +32,10 @@ class OafDocuments : DocumentsProvider() {
 
     override fun onCreate() = true
 
+    /** A user-facing message in the app's language (the provider's context follows the system). */
+    private fun message(res: Int, arg: String): String =
+        context?.let { AppLocale.wrap(it).getString(res, arg) } ?: arg
+
     private fun roots() = runCatching { Storage.roots(context!!) }.getOrDefault(emptyList())
 
     /**
@@ -48,7 +53,7 @@ class OafDocuments : DocumentsProvider() {
             add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_LOCAL_ONLY)
             add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
             add(Root.COLUMN_TITLE, "OAF")
-            add(Root.COLUMN_SUMMARY, "${com.prempoddar.oaf.ui.browser.humanSize(free)} free")
+            add(Root.COLUMN_SUMMARY, message(R.string.sys_documents_free_space, com.prempoddar.oaf.ui.browser.humanSize(free)))
             add(Root.COLUMN_DOCUMENT_ID, if (all.size == 1) all.first().dir.absolutePath else TOP)
             add(Root.COLUMN_AVAILABLE_BYTES, free)
             add(Root.COLUMN_MIME_TYPES, "*/*")
@@ -160,20 +165,20 @@ class OafDocuments : DocumentsProvider() {
         val wanted = if (mimeType != Document.MIME_TYPE_DIR && ext != null && !clean.endsWith(".$ext", true)) "$clean.$ext" else clean
         val f = com.prempoddar.oaf.files.FileOps.freeName(dir, wanted)
         val ok = if (mimeType == Document.MIME_TYPE_DIR) f.mkdir() else f.createNewFile()
-        if (!ok) throw FileNotFoundException("Couldn't create $wanted")
+        if (!ok) throw FileNotFoundException(message(R.string.sys_documents_couldnt_create, wanted))
         return f.absolutePath
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val f = fileFor(documentId)
         val target = File(f.parentFile, displayName.replace('/', '_'))
-        if (target.exists() || !f.renameTo(target)) throw FileNotFoundException("Couldn't rename ${f.name}")
+        if (target.exists() || !f.renameTo(target)) throw FileNotFoundException(message(R.string.sys_documents_couldnt_rename, f.name))
         return target.absolutePath
     }
 
     override fun deleteDocument(documentId: String) {
         val f = fileFor(documentId)
-        if (!f.deleteRecursively()) throw FileNotFoundException("Couldn't delete ${f.name}")
+        if (!f.deleteRecursively()) throw FileNotFoundException(message(R.string.sys_documents_couldnt_delete, f.name))
     }
 
     override fun getDocumentType(documentId: String): String = if (documentId == TOP) Document.MIME_TYPE_DIR else mimeOf(fileFor(documentId))

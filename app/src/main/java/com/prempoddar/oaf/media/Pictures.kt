@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.io.DocSource
 
 /**
@@ -25,7 +26,7 @@ object Pictures {
         attempt { ImageDecoder.decodeBitmap(src()) { d, info, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; fit(d, info) } }?.let { return it }
         attempt { factory(context, source, max) }?.let { return it }
         attempt { heif(context, source, max) }?.let { return it }
-        throw errors.firstOrNull() ?: IllegalStateException("This image couldn't be decoded")
+        throw errors.firstOrNull() ?: IllegalStateException(context.getString(R.string.sys_image_cant_decode))
     }
 
     private fun factory(context: Context, source: DocSource, max: Int): Bitmap? {

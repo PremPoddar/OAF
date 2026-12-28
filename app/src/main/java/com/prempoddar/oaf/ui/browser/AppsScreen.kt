@@ -1,4 +1,8 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
+import androidx.compose.ui.platform.LocalConfiguration
 
 import java.io.File
 import com.prempoddar.oaf.ui.design.Haptics
@@ -126,7 +130,7 @@ fun AppsScreen(onBack: () -> Unit) {
     var sharing by remember { mutableStateOf<Pair<InstalledApp, Boolean>?>(null) }
 
     fun shareParts(app: InstalledApp, parts: List<File>) {
-        AppGraph.clipboard.run("Preparing to share", toast(context)) {
+        AppGraph.clipboard.run(context.getString(R.string.browser_preparing_to_share), toast(context), context = context) {
             val files = Apks.exportParts(app, parts, Apks.shareDir(context))
             withContext(Dispatchers.Main) { shareAll(context, files) }
         }
@@ -134,12 +138,12 @@ fun AppsScreen(onBack: () -> Unit) {
 
     fun export(apps: List<InstalledApp>, share: Boolean, form: Apks.Form = Apks.Form.UNIVERSAL) {
         val merging = form == Apks.Form.UNIVERSAL && apps.any { it.split }
-        AppGraph.clipboard.run(if (merging) "Making one APK" else if (share) "Preparing to share" else "Saving to Downloads", toast(context)) {
+        AppGraph.clipboard.run(context.getString(if (merging) R.string.browser_making_one_apk else if (share) R.string.browser_preparing_to_share else R.string.browser_saving_to_downloads), toast(context), context = context) {
             val dir = if (share) Apks.shareDir(context) else Apks.saveDir()
             val files = apps.map { Apks.export(it, dir, form, work = Apks.shareDir(context)) }
             withContext(Dispatchers.Main) {
                 if (share) shareAll(context, files)
-                else android.widget.Toast.makeText(context, "Saved to Downloads/OAF Apps", android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(context, R.string.browser_saved_to_oaf_apps, android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -148,28 +152,28 @@ fun AppsScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selected.isNotEmpty()) {
-                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, "Clear selection") }
-                    Text("${selected.size} selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = true); selected.clear() }) { Icon(Icons.Rounded.Share, "Share") }
-                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = false); selected.clear() }) { Icon(Icons.Rounded.Download, "Save to Downloads") }
+                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_clear_selection)) }
+                    Text(pluralStringResource(R.plurals.browser_selected_count, selected.size, selected.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = true); selected.clear() }) { Icon(Icons.Rounded.Share, stringResource(R.string.common_share)) }
+                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = false); selected.clear() }) { Icon(Icons.Rounded.Download, stringResource(R.string.browser_save_to_downloads)) }
                 } else {
-                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                     Column(Modifier.weight(1f)) {
-                        Text("Apps", style = MaterialTheme.typography.titleLarge)
-                        list?.let { Text("${it.size} app${if (it.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(stringResource(R.string.browser_apps_title), style = MaterialTheme.typography.titleLarge)
+                        list?.let { Text(pluralStringResource(R.plurals.browser_app_count, it.size, it.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
-            PillTextField(query, { query = it }, "Search apps", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
+            PillTextField(query, { query = it }, stringResource(R.string.browser_search_apps), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), leading = Icons.Rounded.Search)
             if (list == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                SegmentedButton(!system, { system = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Installed") }
-                SegmentedButton(system, { system = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("System") }
+                SegmentedButton(!system, { system = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.browser_installed)) }
+                SegmentedButton(system, { system = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text(stringResource(R.string.browser_system_apps)) }
             }
-            ChoiceChips(listOf(AppSort.NAME to "Name", AppSort.SIZE to "Largest", AppSort.UPDATED to "Recently updated"), sort, { sort = it }, Modifier.padding(horizontal = 16.dp))
+            ChoiceChips(listOf(AppSort.NAME to stringResource(R.string.common_name), AppSort.SIZE to stringResource(R.string.browser_largest), AppSort.UPDATED to stringResource(R.string.browser_recently_updated)), sort, { sort = it }, Modifier.padding(horizontal = 16.dp))
             when {
                 list == null -> Box(Modifier.weight(1f))
-                list.isEmpty() -> EmptyState(Icons.Rounded.Android, "No apps match", null, Modifier.weight(1f).fillMaxWidth())
+                list.isEmpty() -> EmptyState(Icons.Rounded.Android, stringResource(R.string.browser_no_apps_match), null, Modifier.weight(1f).fillMaxWidth())
                 else -> LazyVerticalGrid(GridCells.Adaptive(360.dp), Modifier.weight(1f), contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp)) {
                     items(list, key = { it.pkg }) { app ->
                         val isSel = app.pkg in selected
@@ -191,12 +195,12 @@ fun AppsScreen(onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    listOf(app.version.ifEmpty { null }, humanSize(app.size), if (app.split) "split" else null).filterNotNull().joinToString(" · "),
+                                    listOf(app.version.ifEmpty { null }, humanSize(app.size), if (app.split) stringResource(R.string.browser_split_tag) else null).filterNotNull().joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                                 )
                             }
                             if (selected.isEmpty()) IconButton(onClick = tap { export(listOf(app), share = true) }) {
-                                Icon(Icons.Rounded.Share, "Share ${app.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Rounded.Share, stringResource(R.string.browser_share_name, app.label), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -221,28 +225,28 @@ fun AppsScreen(onBack: () -> Unit) {
                         Text(app.label, style = MaterialTheme.typography.titleLarge)
                         Text(app.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            "Version ${app.version} · ${humanSize(app.size)} · updated ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(app.updated))}",
+                            stringResource(R.string.browser_app_version_info, app.version, humanSize(app.size), DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(app.updated))),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (app.split) {
-                        SettingsRow("Share", "As one APK anyone can install, or as a bundle or parts", Icons.Rounded.Share, onClick = { open = null; sharing = app to true })
-                        SettingsRow("Save to Downloads", "Downloads/OAF Apps, in the form you choose", Icons.Rounded.Download, onClick = { open = null; sharing = app to false })
+                        SettingsRow(stringResource(R.string.common_share), stringResource(R.string.browser_share_split_subtitle), Icons.Rounded.Share, onClick = { open = null; sharing = app to true })
+                        SettingsRow(stringResource(R.string.browser_save_to_downloads), stringResource(R.string.browser_save_split_subtitle), Icons.Rounded.Download, onClick = { open = null; sharing = app to false })
                     } else {
-                        SettingsRow("Share", "As an .apk file", Icons.Rounded.Share, onClick = { open = null; export(listOf(app), true) })
-                        SettingsRow("Save to Downloads", "Downloads/OAF Apps", Icons.Rounded.Download, onClick = { open = null; export(listOf(app), false) })
+                        SettingsRow(stringResource(R.string.common_share), stringResource(R.string.browser_share_apk_subtitle), Icons.Rounded.Share, onClick = { open = null; export(listOf(app), true) })
+                        SettingsRow(stringResource(R.string.browser_save_to_downloads), stringResource(R.string.browser_downloads_oaf_apps), Icons.Rounded.Download, onClick = { open = null; export(listOf(app), false) })
                     }
-                    if (Apks.canLaunch(context, app.pkg)) SettingsRow("Open", null, Icons.AutoMirrored.Rounded.OpenInNew, onClick = {
+                    if (Apks.canLaunch(context, app.pkg)) SettingsRow(stringResource(R.string.common_open), null, Icons.AutoMirrored.Rounded.OpenInNew, onClick = {
                         open = null
                         context.packageManager.getLaunchIntentForPackage(app.pkg)?.let { context.startActivity(it) }
                     })
-                    SettingsRow("App info", "Permissions, storage, notifications", Icons.Rounded.Info, onClick = {
+                    SettingsRow(stringResource(R.string.browser_app_info), stringResource(R.string.browser_app_info_subtitle), Icons.Rounded.Info, onClick = {
                         open = null
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.pkg, null)))
                     })
-                    if (!app.system) SettingsRow("Uninstall", null, Icons.Rounded.Delete, onClick = {
+                    if (!app.system) SettingsRow(stringResource(R.string.common_uninstall), null, Icons.Rounded.Delete, onClick = {
                         open = null
                         @Suppress("DEPRECATION")
                         context.startActivity(Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.fromParts("package", app.pkg, null)))
@@ -281,18 +285,18 @@ private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app.pkg, 48)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(if (share) "Share ${app.label}" else "Save ${app.label}", style = MaterialTheme.typography.titleLarge)
-                    Text("This app comes in ${app.apks.size} parts", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (share) stringResource(R.string.browser_share_name, app.label) else stringResource(R.string.browser_save_name, app.label), style = MaterialTheme.typography.titleLarge)
+                    Text(pluralStringResource(R.plurals.browser_app_parts_count, app.apks.size, app.apks.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(4.dp))
-            FormCard(Icons.Rounded.Android, "One APK", "Recommended",
-                "The parts joined into a single app that Android's own installer opens. It's signed by OAF, so it can't update a copy installed from a store; remove that first.",
+            FormCard(Icons.Rounded.Android, stringResource(R.string.browser_one_apk), stringResource(R.string.browser_recommended),
+                stringResource(R.string.browser_one_apk_body),
                 highlight = true) { onForm(Apks.Form.UNIVERSAL) }
-            FormCard(Icons.Rounded.FolderZip, "Bundle (.apks)", null,
-                "All parts in one file, exactly as published. Installs with OAF, SAI or another split installer and keeps the developer's signature.") { onForm(Apks.Form.BUNDLE) }
+            FormCard(Icons.Rounded.FolderZip, stringResource(R.string.browser_bundle_apks), null,
+                stringResource(R.string.browser_bundle_body)) { onForm(Apks.Form.BUNDLE) }
             if (share) {
-                FormCard(Icons.Rounded.ViewModule, "The parts", null, "Each part as its own .apk, choosing which ones to send.", selected = parts) { parts = !parts }
+                FormCard(Icons.Rounded.ViewModule, stringResource(R.string.browser_the_parts), null, stringResource(R.string.browser_parts_body), selected = parts) { parts = !parts }
                 AnimatedVisibility(parts) {
                     Column(Modifier.clip(MaterialTheme.shapes.extraLarge), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         app.apks.forEach { apk ->
@@ -304,7 +308,7 @@ private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> 
                             ) {
                                 Checkbox(on, { Haptics.toggle(it); if (it) chosen.add(apk) else chosen.remove(apk) })
                                 Column(Modifier.weight(1f)) {
-                                    Text(Apks.partLabel(app, apk), style = MaterialTheme.typography.titleSmall)
+                                    Text(Apks.partLabel(context, app, apk), style = MaterialTheme.typography.titleSmall)
                                     Text("${apk.name} · ${humanSize(apk.length())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -312,7 +316,7 @@ private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> 
                         Button(
                             enabled = chosen.isNotEmpty(), onClick = tap { onParts(app.apks.filter { it in chosen }) },
                             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
-                        ) { Text("Share ${chosen.size} part${if (chosen.size == 1) "" else "s"}") }
+                        ) { Text(pluralStringResource(R.plurals.browser_share_parts_count, chosen.size, chosen.size)) }
                     }
                 }
             }

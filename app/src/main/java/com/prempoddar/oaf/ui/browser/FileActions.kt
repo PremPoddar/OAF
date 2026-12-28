@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Inventory2
@@ -80,7 +83,7 @@ fun share(context: Context, file: File) = shareAll(context, listOf(file))
 fun shareAll(context: Context, files: List<File>) {
     val plain = files.filter { it.isFile }
     if (plain.isEmpty()) {
-        Toast.makeText(context, "Folders can't be shared; compress them first", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.browser_folders_cant_share, Toast.LENGTH_SHORT).show()
         return
     }
     val uris = ArrayList(plain.map { fileUri(context, it) })
@@ -90,15 +93,15 @@ fun shareAll(context: Context, files: List<File>) {
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).setType(if (mimes.size == 1) mimes.first() else "*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, if (plain.size == 1) "Share ${plain.first().name}" else "Share ${plain.size} files"))
+    context.startActivity(Intent.createChooser(intent, if (plain.size == 1) context.getString(R.string.browser_share_name, plain.first().name) else context.resources.getQuantityString(R.plurals.browser_share_files_count, plain.size, plain.size)))
 }
 
 fun openWith(context: Context, file: File) {
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(fileUri(context, file), mimeOf(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
-        context.startActivity(Intent.createChooser(intent, "Open ${file.name} with"))
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.browser_open_with_name, file.name)))
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, "No other app can open this", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.browser_no_app_can_open, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -108,14 +111,14 @@ fun toast(context: Context): (String) -> Unit = { Toast.makeText(context, it, To
 
 fun compress(context: Context, items: List<File>, options: Compressor.Options) {
     val dir = items.first().parentFile ?: return
-    AppGraph.clipboard.run("Compressing", toast(context)) { Compressor.compress(items, dir, options) }
+    AppGraph.clipboard.run(context.getString(R.string.browser_compressing_job), toast(context), context = context) { Compressor.compress(items, dir, options) }
 }
 
 /** Extracts beside the archive; a locked archive calls [onLocked] (wrong = the password failed). */
 fun extract(context: Context, archive: File, password: String? = null, onLocked: (Boolean) -> Unit = {}) {
-    AppGraph.clipboard.run("Extracting", toast(context)) {
+    AppGraph.clipboard.run(context.getString(R.string.browser_extracting_job), toast(context), context = context) {
         val head = archive.inputStream().use { s -> ByteArray(512).also { s.read(it) } }
-        val type = Archives.typeOf(archive.name, head) ?: throw java.io.IOException("This archive type can't be extracted")
+        val type = Archives.typeOf(archive.name, head) ?: throw java.io.IOException(context.getString(R.string.browser_archive_cant_extract))
         val stem = archive.name.substringBefore(".tar.").substringBeforeLast('.')
         try {
             Archives.list(archive, type, password)
@@ -129,11 +132,12 @@ fun extract(context: Context, archive: File, password: String? = null, onLocked:
 }
 
 /** A short list of names for a delete prompt: "a.txt", "a.txt and b.pdf", "a.txt, b.pdf and 2 more". */
+@Composable
 private fun namesSummary(names: List<String>): String = when {
-    names.isEmpty() -> "This item"
-    names.size == 1 -> "“${names[0]}”"
-    names.size == 2 -> "“${names[0]}” and “${names[1]}”"
-    else -> "“${names[0]}”, “${names[1]}” and ${names.size - 2} more"
+    names.isEmpty() -> stringResource(R.string.browser_this_item)
+    names.size == 1 -> stringResource(R.string.browser_quoted_name, names[0])
+    names.size == 2 -> stringResource(R.string.browser_names_two, names[0], names[1])
+    else -> stringResource(R.string.browser_names_more, names[0], names[1], names.size - 2)
 }
 
 /** Asks what to do with the selected items: bin, forever, or nothing. */
@@ -152,19 +156,19 @@ fun DeleteDialog(names: List<String>, onDismiss: () -> Unit, onMoveToBin: () -> 
                 }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    if (count == 1) "Delete this item?" else "Delete $count items?",
+                    if (count == 1) stringResource(R.string.browser_delete_this_item) else pluralStringResource(R.plurals.browser_delete_items_count, count, count),
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(namesSummary(names), style = MaterialTheme.typography.bodyMedium, color = s.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Move to bin keeps ${if (count == 1) "it" else "them"} for 30 days. Delete forever can't be undone.",
+                    if (count == 1) stringResource(R.string.browser_delete_dialog_note_one) else stringResource(R.string.browser_delete_dialog_note_many),
                     style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(22.dp))
                 Button(onClick = tap(onMoveToBin), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Text("Move to bin")
+                    Text(stringResource(R.string.browser_move_to_bin))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
@@ -172,10 +176,10 @@ fun DeleteDialog(names: List<String>, onDismiss: () -> Unit, onMoveToBin: () -> 
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = s.error),
                     border = BorderStroke(1.dp, s.error.copy(alpha = 0.45f)),
-                ) { Text("Delete forever") }
+                ) { Text(stringResource(R.string.browser_delete_forever)) }
                 Spacer(Modifier.height(4.dp))
                 TextButton(onClick = tap(onDismiss), modifier = Modifier.fillMaxWidth()) {
-                    Text("Cancel", color = s.onSurfaceVariant)
+                    Text(stringResource(R.string.common_cancel), color = s.onSurfaceVariant)
                 }
             }
         }
@@ -188,15 +192,15 @@ fun DeleteForeverDialog(names: List<String>, onDismiss: () -> Unit, onConfirm: (
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text("Delete forever?") },
-        text = { Text("${namesSummary(names)} will be gone for good. This can't be undone.") },
+        title = { Text(stringResource(R.string.browser_delete_forever_title)) },
+        text = { Text(stringResource(R.string.browser_delete_forever_message, namesSummary(names))) },
         confirmButton = {
             TextButton(
                 onClick = { Haptics.reject(); onConfirm() },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text("Delete forever") }
+            ) { Text(stringResource(R.string.browser_delete_forever)) }
         },
-        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -226,13 +230,13 @@ fun SelectionBar(
         val ok = selected.filter { it.isFile && picker.accepts(it) }
         Surface(color = MaterialTheme.colorScheme.primaryContainer, tonalElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = tap(onDone)) { Text("Clear") }
+                TextButton(onClick = tap(onDone)) { Text(stringResource(R.string.browser_clear_action)) }
                 Text(
-                    if (ok.size == selected.size) "${ok.size} chosen" else "${ok.size} of ${selected.size} can be sent",
+                    if (ok.size == selected.size) pluralStringResource(R.plurals.browser_chosen_count, ok.size, ok.size) else stringResource(R.string.browser_can_be_sent, ok.size, selected.size),
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
                 Button(enabled = ok.isNotEmpty() && (picker.multiple || ok.size == 1), onClick = { picker.send(ok) }) {
-                    Text(if (picker.multiple) "Send ${ok.size}" else "Send")
+                    Text(if (picker.multiple) stringResource(R.string.browser_send_count, ok.size) else stringResource(R.string.browser_send_action))
                 }
             }
         }
@@ -246,10 +250,10 @@ fun SelectionBar(
         val items = selected.toList()
         onDone()
         val moved = mutableListOf<Bin.Item>()
-        AppGraph.clipboard.run("Moving to the bin", toast(context), onDone = {
+        AppGraph.clipboard.run(context.getString(R.string.browser_moving_to_bin_job), toast(context), context = context, onDone = {
             val restored = moved.toList()
-            say(if (restored.size == 1) "Moved to bin" else "${restored.size} items moved to bin") {
-                AppGraph.clipboard.run("Restoring", toast(context)) {
+            say(if (restored.size == 1) context.getString(R.string.browser_moved_to_bin) else context.resources.getQuantityString(R.plurals.browser_items_moved_to_bin, restored.size, restored.size)) {
+                AppGraph.clipboard.run(context.getString(R.string.browser_restoring_job), toast(context), context = context) {
                     restored.forEach { AppGraph.bin.restore(it) }
                 }
             }
@@ -259,35 +263,35 @@ fun SelectionBar(
     }
     fun deleteForever(items: List<File>) {
         onDone()
-        AppGraph.clipboard.run("Deleting", toast(context), onDone = {
-            say(if (items.size == 1) "Deleted permanently" else "${items.size} items deleted permanently")
+        AppGraph.clipboard.run(context.getString(R.string.browser_deleting_job), toast(context), context = context, onDone = {
+            say(if (items.size == 1) context.getString(R.string.browser_deleted_permanently) else context.resources.getQuantityString(R.plurals.browser_items_deleted_permanently, items.size, items.size))
         }) {
             val failed = items.firstOrNull { !it.deleteRecursively() }
-            if (failed != null) error("Couldn't delete ${failed.name}")
+            if (failed != null) error(context.getString(R.string.browser_couldnt_delete_name, failed.name))
         }
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-            Action(Icons.Rounded.ContentCopy, "Copy") { AppGraph.clipboard.copy(selected.toList()); onDone() }
-            Action(Icons.Rounded.ContentCut, "Cut") { AppGraph.clipboard.cut(selected.toList()); onDone() }
-            Action(Icons.Rounded.Share, "Share") { shareAll(context, selected.toList()) }
-            Action(Icons.Rounded.Delete, "Delete") { if (settings?.confirmDelete != false) confirm = true else moveToBin() }
+            Action(Icons.Rounded.ContentCopy, stringResource(R.string.common_copy)) { AppGraph.clipboard.copy(selected.toList()); onDone() }
+            Action(Icons.Rounded.ContentCut, stringResource(R.string.browser_cut_action)) { AppGraph.clipboard.cut(selected.toList()); onDone() }
+            Action(Icons.Rounded.Share, stringResource(R.string.common_share)) { shareAll(context, selected.toList()) }
+            Action(Icons.Rounded.Delete, stringResource(R.string.common_delete)) { if (settings?.confirmDelete != false) confirm = true else moveToBin() }
             androidx.compose.foundation.layout.Box {
-                Action(Icons.Rounded.MoreVert, "More") { menu = true }
+                Action(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) { menu = true }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (one != null) DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menu = false; onRename(one) })
-                    if (selected.size > 1) DropdownMenuItem(text = { Text("Rename all…") }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
-                    DropdownMenuItem(text = { Text("Compress") }, onClick = tap { menu = false; compressing = selected.toList() })
-                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text("Extract here") }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
-                    if (one != null && one.isFile) DropdownMenuItem(text = { Text("Open with") }, onClick = tap { menu = false; openWith(context, one) })
-                    DropdownMenuItem(text = { Text("Copy pathname") }, onClick = tap {
+                    if (one != null) DropdownMenuItem(text = { Text(stringResource(R.string.common_rename)) }, onClick = tap { menu = false; onRename(one) })
+                    if (selected.size > 1) DropdownMenuItem(text = { Text(stringResource(R.string.browser_rename_all)) }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.browser_compress_action)) }, onClick = tap { menu = false; compressing = selected.toList() })
+                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text(stringResource(R.string.browser_extract_here)) }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
+                    if (one != null && one.isFile) DropdownMenuItem(text = { Text(stringResource(R.string.browser_open_with)) }, onClick = tap { menu = false; openWith(context, one) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.browser_copy_pathname)) }, onClick = tap {
                         menu = false
                         val text = selected.joinToString("\n") { it.absolutePath }
                         context.getSystemService(android.content.ClipboardManager::class.java)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("Path", text))
-                        android.widget.Toast.makeText(context, if (selected.size == 1) "Path copied" else "${selected.size} paths copied", android.widget.Toast.LENGTH_SHORT).show()
+                            .setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.browser_path_label), text))
+                        android.widget.Toast.makeText(context, if (selected.size == 1) context.getString(R.string.browser_path_copied) else context.resources.getQuantityString(R.plurals.browser_paths_copied, selected.size, selected.size), android.widget.Toast.LENGTH_SHORT).show()
                     })
-                    if (one != null) DropdownMenuItem(text = { Text("Details") }, onClick = tap { menu = false; onDetails(one) })
+                    if (one != null) DropdownMenuItem(text = { Text(stringResource(R.string.common_details)) }, onClick = tap { menu = false; onDetails(one) })
                     extra { menu = false }
                 }
             }
@@ -341,9 +345,9 @@ fun ClipAndJobBar(pasteInto: File?) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(j.label + "…", style = MaterialTheme.typography.titleSmall)
-                        if (p != null && p.total > 0) Text("${humanSize(p.done)} of ${humanSize(p.total)}" + if (p.current.isNotEmpty()) " · ${p.current}" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (p != null && p.total > 0) Text(if (p.current.isNotEmpty()) stringResource(R.string.browser_job_progress_current, humanSize(p.done), humanSize(p.total), p.current) else stringResource(R.string.browser_job_progress, humanSize(p.done), humanSize(p.total)), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    TextButton(onClick = tap { AppGraph.clipboard.cancel() }) { Text("Cancel") }
+                    TextButton(onClick = tap { AppGraph.clipboard.cancel() }) { Text(stringResource(R.string.common_cancel)) }
                 }
                 if (p != null && p.total > 0) LinearProgressIndicator(progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp))
                 else LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp))
@@ -352,14 +356,14 @@ fun ClipAndJobBar(pasteInto: File?) {
                     Icon(if (c.mode == ClipMode.CUT) Icons.Rounded.ContentCut else Icons.Rounded.ContentCopy, null)
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        "${c.files.size} item${if (c.files.size == 1) "" else "s"} to ${if (c.mode == ClipMode.CUT) "move" else "copy"}",
+                        if (c.mode == ClipMode.CUT) pluralStringResource(R.plurals.browser_items_to_move, c.files.size, c.files.size) else pluralStringResource(R.plurals.browser_items_to_copy, c.files.size, c.files.size),
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = tap { AppGraph.clipboard.clear() }) { Text("Cancel") }
-                    Button(enabled = pasteInto != null, onClick = tap { pasteInto?.let { AppGraph.clipboard.paste(it, toast(context)) } }) {
+                    TextButton(onClick = tap { AppGraph.clipboard.clear() }) { Text(stringResource(R.string.common_cancel)) }
+                    Button(enabled = pasteInto != null, onClick = tap { pasteInto?.let { AppGraph.clipboard.paste(it, context, toast(context)) } }) {
                         Icon(Icons.Rounded.ContentPaste, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (pasteInto == null) "Open a folder" else "Paste")
+                        Text(if (pasteInto == null) stringResource(R.string.browser_open_a_folder) else stringResource(R.string.browser_paste_action))
                     }
                 }
             }
@@ -370,7 +374,8 @@ fun ClipAndJobBar(pasteInto: File?) {
 /** Compression with the choices that matter: name, format, how hard to squeeze, and a password. */
 @Composable
 fun CompressDialog(items: List<File>, onDismiss: () -> Unit, onCompress: (Compressor.Options) -> Unit) {
-    var name by remember { mutableStateOf(if (items.size == 1) items.first().nameWithoutExtension else "Archive") }
+    val defaultArchiveName = stringResource(R.string.browser_archive_default_name)
+    var name by remember { mutableStateOf(if (items.size == 1) items.first().nameWithoutExtension else defaultArchiveName) }
     var format by remember { mutableStateOf(Compressor.Format.ZIP) }
     var level by remember { mutableStateOf(Compressor.Level.NORMAL) }
     var lock by remember { mutableStateOf(false) }
@@ -382,58 +387,63 @@ fun CompressDialog(items: List<File>, onDismiss: () -> Unit, onCompress: (Compre
     val ok = name.isNotBlank() && !name.contains('/') && (!lock || (password.length >= 4 && password == again))
     com.prempoddar.oaf.ui.design.ToolSheet(onDismiss) {
         com.prempoddar.oaf.ui.design.SheetHeader(
-            Icons.Rounded.FolderZip, "Compress",
-            (if (items.size == 1) items.first().name else "${items.size} items") + (size?.let { " · ${humanSize(it)}" } ?: ""),
+            Icons.Rounded.FolderZip, stringResource(R.string.browser_compress_action),
+            (if (items.size == 1) items.first().name else pluralStringResource(R.plurals.browser_items_count, items.size, items.size)) + (size?.let { " · ${humanSize(it)}" } ?: ""),
         )
         com.prempoddar.oaf.ui.design.PillTextField(
-            name, { name = it }, "Archive name", clearable = false,
-            isError = name.contains('/'), supporting = if (name.contains('/')) "A name can't contain /" else null,
+            name, { name = it }, stringResource(R.string.browser_archive_name), clearable = false,
+            isError = name.contains('/'), supporting = if (name.contains('/')) stringResource(R.string.browser_name_no_slash) else null,
             trailing = { Text(".${format.ext}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 16.dp)) },
         )
-        com.prempoddar.oaf.ui.design.SheetLabel("Format")
+        com.prempoddar.oaf.ui.design.SheetLabel(stringResource(R.string.browser_format_label))
+        val zipDesc = stringResource(R.string.browser_zip_desc)
+        val sevenZDesc = stringResource(R.string.browser_sevenz_desc)
+        val tarGzDesc = stringResource(R.string.browser_targz_desc)
+        val tarXzDesc = stringResource(R.string.browser_tarxz_desc)
+        val tarDesc = stringResource(R.string.browser_tar_desc)
         com.prempoddar.oaf.ui.design.OptionGrid(Compressor.Format.entries.toList(), format, onPick = { format = it; if (!it.passwords) lock = false }) { f ->
             when (f) {
-                Compressor.Format.ZIP -> Triple(Icons.Rounded.FolderZip, "ZIP", "Opens on any phone or computer")
-                Compressor.Format.SEVEN_Z -> Triple(Icons.Rounded.Compress, "7z", "The smallest files")
-                Compressor.Format.TAR_GZ -> Triple(Icons.Rounded.Terminal, "TAR.GZ", "Common on Linux and Mac")
-                Compressor.Format.TAR_XZ -> Triple(Icons.Rounded.Inventory2, "TAR.XZ", "Smaller, a little slower")
-                Compressor.Format.TAR -> Triple(Icons.Rounded.Layers, "TAR", "Bundled, not made smaller")
+                Compressor.Format.ZIP -> Triple(Icons.Rounded.FolderZip, "ZIP", zipDesc)
+                Compressor.Format.SEVEN_Z -> Triple(Icons.Rounded.Compress, "7z", sevenZDesc)
+                Compressor.Format.TAR_GZ -> Triple(Icons.Rounded.Terminal, "TAR.GZ", tarGzDesc)
+                Compressor.Format.TAR_XZ -> Triple(Icons.Rounded.Inventory2, "TAR.XZ", tarXzDesc)
+                Compressor.Format.TAR -> Triple(Icons.Rounded.Layers, "TAR", tarDesc)
             }
         }
         if (format != Compressor.Format.TAR) {
-            com.prempoddar.oaf.ui.design.SheetLabel("Compression")
-            com.prempoddar.oaf.ui.design.SegmentedBar(Compressor.Level.entries.map { it to it.label }, level) { level = it }
+            com.prempoddar.oaf.ui.design.SheetLabel(stringResource(R.string.browser_compression_label))
+            com.prempoddar.oaf.ui.design.SegmentedBar(Compressor.Level.entries.map { it to stringResource(it.labelRes) }, level) { level = it }
             Text(
-                when (level) { Compressor.Level.STORE -> "Fastest; files keep their size."; Compressor.Level.FAST -> "Quick, a little smaller."; Compressor.Level.NORMAL -> "A good balance of size and speed."; Compressor.Level.MAXIMUM -> "Smallest file; takes longest." },
+                when (level) { Compressor.Level.STORE -> stringResource(R.string.browser_level_store_desc); Compressor.Level.FAST -> stringResource(R.string.browser_level_fast_desc); Compressor.Level.NORMAL -> stringResource(R.string.browser_level_normal_desc); Compressor.Level.MAXIMUM -> stringResource(R.string.browser_level_maximum_desc) },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp),
             )
             size?.let { original ->
                 Text(
-                    "Estimated output: ~${humanSize(Compressor.estimateSize(original, format, level))}",
+                    stringResource(R.string.browser_estimated_output, humanSize(Compressor.estimateSize(original, format, level))),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 2.dp),
                 )
             }
         }
-        com.prempoddar.oaf.ui.design.SheetLabel("Protection")
+        com.prempoddar.oaf.ui.design.SheetLabel(stringResource(R.string.browser_protection))
         com.prempoddar.oaf.ui.design.CardGroup {
             com.prempoddar.oaf.ui.design.ToggleCard(
-                Icons.Rounded.Lock, "Password",
-                if (format.passwords) "Locked with AES-256 encryption" else "Only ZIP archives can have a password",
+                Icons.Rounded.Lock, stringResource(R.string.browser_password_label),
+                if (format.passwords) stringResource(R.string.browser_password_aes) else stringResource(R.string.browser_password_zip_only),
                 lock, enabled = format.passwords,
             ) { lock = it }
             androidx.compose.animation.AnimatedVisibility(lock) {
                 com.prempoddar.oaf.ui.design.CardSection {
                     val vt = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation()
                     val kb = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
-                    com.prempoddar.oaf.ui.design.PillTextField(password, { password = it }, "Password", clearable = false, keyboardOptions = kb, visualTransformation = vt,
-                        supporting = if (password.isNotEmpty() && password.length < 4) "At least 4 characters" else null,
-                        trailing = { IconButton(onClick = tap { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password") } })
-                    com.prempoddar.oaf.ui.design.PillTextField(again, { again = it }, "Type it again", clearable = false, keyboardOptions = kb, visualTransformation = vt,
-                        isError = mismatch, supporting = if (mismatch) "The passwords don't match" else null)
+                    com.prempoddar.oaf.ui.design.PillTextField(password, { password = it }, stringResource(R.string.browser_password_label), clearable = false, keyboardOptions = kb, visualTransformation = vt,
+                        supporting = if (password.isNotEmpty() && password.length < 4) stringResource(R.string.browser_password_min) else null,
+                        trailing = { IconButton(onClick = tap { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) stringResource(R.string.browser_hide_password) else stringResource(R.string.browser_show_password)) } })
+                    com.prempoddar.oaf.ui.design.PillTextField(again, { again = it }, stringResource(R.string.browser_type_again), clearable = false, keyboardOptions = kb, visualTransformation = vt,
+                        isError = mismatch, supporting = if (mismatch) stringResource(R.string.browser_passwords_dont_match) else null)
                 }
             }
         }
-        com.prempoddar.oaf.ui.design.SheetActions("Compress", Icons.Rounded.FolderZip, ok, onCancel = onDismiss) {
+        com.prempoddar.oaf.ui.design.SheetActions(stringResource(R.string.browser_compress_action), Icons.Rounded.FolderZip, ok, onCancel = onDismiss) {
             onCompress(Compressor.Options(name.trim(), format, level, password.takeIf { lock }))
         }
     }
@@ -446,19 +456,19 @@ fun PasswordDialog(name: String, wrong: Boolean, onDismiss: () -> Unit, onUnlock
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Lock, null) },
-        title = { Text("“$name” is locked") },
+        title = { Text(stringResource(R.string.browser_locked_name, name)) },
         text = {
             Column {
-                Text(if (wrong) "That password didn't work. Try again." else "Enter its password to extract it.")
+                Text(if (wrong) stringResource(R.string.browser_password_wrong) else stringResource(R.string.browser_enter_password_extract))
                 com.prempoddar.oaf.ui.design.PillTextField(
-                    value, { value = it }, "Password", Modifier.padding(top = 12.dp), isError = wrong, clearable = false,
+                    value, { value = it }, stringResource(R.string.browser_password_label), Modifier.padding(top = 12.dp), isError = wrong, clearable = false,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                     visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    trailing = { IconButton(onClick = tap { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password") } },
+                    trailing = { IconButton(onClick = tap { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) stringResource(R.string.browser_hide_password) else stringResource(R.string.browser_show_password)) } },
                 )
             }
         },
-        confirmButton = { TextButton(enabled = value.isNotEmpty(), onClick = tap { onUnlock(value) }) { Text("Extract") } },
-        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
+        confirmButton = { TextButton(enabled = value.isNotEmpty(), onClick = tap { onUnlock(value) }) { Text(stringResource(R.string.browser_extract_action)) } },
+        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

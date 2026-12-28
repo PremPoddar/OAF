@@ -1,6 +1,9 @@
 package com.prempoddar.oaf
 
+import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.data.AppLocale
 import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import android.net.Uri
@@ -59,6 +62,10 @@ import com.prempoddar.oaf.ui.viewers.ViewerHost
 import java.net.URLEncoder
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     /** A file another app asked us to open. */
     private val incoming = mutableStateOf<DocSource?>(null)
     /** A launcher shortcut waiting to open its screen. */
@@ -128,6 +135,8 @@ internal fun OafNav(
     var checking by remember { mutableStateOf(false) }
     // Stores update their own apps, so OAF only offers this for copies it can replace.
     fun selfManaged() = picker == null && !Updater.managedByStore(context)
+    val latestMsg = stringResource(R.string.core_update_latest)
+    val checkFailedMsg = stringResource(R.string.core_update_check_failed)
     val checkNow: () -> Unit = {
         if (!checking) {
             checking = true
@@ -137,9 +146,9 @@ internal fun OafNav(
                 result.onSuccess { found ->
                     Updater.markChecked(context)
                     if (found != null) update = found
-                    else android.widget.Toast.makeText(context, "You're on the latest version", android.widget.Toast.LENGTH_SHORT).show()
+                    else android.widget.Toast.makeText(context, latestMsg, android.widget.Toast.LENGTH_SHORT).show()
                 }.onFailure {
-                    android.widget.Toast.makeText(context, "Couldn't check for updates", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, checkFailedMsg, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -251,23 +260,24 @@ internal fun OafNav(
         }
         composable("about") {
             AboutScreen(
-                "OAF", "Open any file: documents, sheets, slides, books, media and archives, all on your phone.",
+                "OAF", stringResource(R.string.core_about_tagline),
                 icon = { LayeredIcon(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground) },
                 credits = listOf(
                     Credit("pdf.js", "Apache 2.0"),
                     Credit("docx-preview", "Apache 2.0"), Credit("JSZip", "MIT"), Credit("SheetJS", "Apache 2.0"),
                     Credit("PdfCraft for Android", "MIT OR Apache-2.0"), Credit("Apache POI", "Apache 2.0"),
-                    Credit("Apache Commons Compress", "Apache 2.0"), Credit("XZ for Java", "Public domain"),
-                    Credit("junrar", "UnRAR licence"), Credit("commonmark-java", "BSD 2-Clause"),
+                    Credit("Apache Commons Compress", "Apache 2.0"), Credit("XZ for Java", stringResource(R.string.core_credit_public_domain)),
+                    Credit("junrar", stringResource(R.string.core_credit_unrar)), Credit("commonmark-java", "BSD 2-Clause"),
                     Credit("AndroidSVG", "Apache 2.0"), Credit("AndroidX Media3", "Apache 2.0"),
                     Credit("ZXing", "Apache 2.0"),
                     Credit("Apache Commons Net", "Apache 2.0"), Credit("JSch", "BSD"), Credit("SMBJ", "Apache 2.0"), Credit("OkHttp", "Apache 2.0"),
                     Credit("Literata, Inter, JetBrains Mono", "SIL Open Font License"),
+                    Credit("Vazirmatn", "SIL Open Font License"),
                 ),
                 onBack = back,
                 extra = {
-                    SettingsGroup("Licences") {
-                        SettingsRow("PdfCraft notices", "NOTICE and ATTRIBUTION", Icons.Rounded.Code, onClick = { nav.navigate("notices") })
+                    SettingsGroup(stringResource(R.string.core_licences)) {
+                        SettingsRow(stringResource(R.string.core_pdfcraft_notices), stringResource(R.string.core_pdfcraft_notices_summary), Icons.Rounded.Code, onClick = { nav.navigate("notices") })
                     }
                 },
             )

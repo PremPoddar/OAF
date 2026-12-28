@@ -1,4 +1,8 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
+import androidx.compose.ui.platform.LocalConfiguration
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -306,11 +310,10 @@ fun extLabel(k: FileKind) = when (k) {
     FileKind.APK -> "APK"; FileKind.FONT -> "Aa"; FileKind.UNKNOWN -> "•••"
 }
 
-private val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
-
+@Composable
 fun describe(e: Entry, extra: String? = null): String = listOfNotNull(
-    if (e.isDir) "${e.children} item${if (e.children == 1) "" else "s"}" else humanSize(e.size),
-    dateFormat.format(Date(e.modified)),
+    if (e.isDir) pluralStringResource(R.plurals.browser_items_count, e.children, e.children) else humanSize(e.size),
+    DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0]).format(Date(e.modified)),
     extra,
 ).joinToString(" · ")
 
@@ -334,7 +337,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             FileNameText(e.file.name, MaterialTheme.typography.titleMedium, Modifier.fillMaxWidth(), center = false)
-            Text(remember(e, extra) { describe(e, extra) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(describe(e, extra), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!selecting) trailing()
     }
@@ -371,7 +374,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
                 e.kind == null -> FolderGlyph(color, paper.dark, e.children > 0, Modifier.fillMaxSize())
                 else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, softWrap = false)
             }
-            if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (selected) Icon(Icons.Rounded.CheckCircle, stringResource(R.string.browser_selected_a11y), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         FileNameText(e.file.name, MaterialTheme.typography.bodyMedium, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp))
     }

@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.ui.browser
 
+import android.content.Context
 import com.prempoddar.oaf.AppGraph
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.files.Clip
 import com.prempoddar.oaf.files.ClipMode
 import com.prempoddar.oaf.files.Transfer
@@ -45,7 +47,7 @@ class Clipboard {
     fun cut(files: List<File>) { _clip.value = Clip(ClipMode.CUT, files) }
     fun clear() { _clip.value = null }
 
-    fun paste(into: File, onError: (String) -> Unit) {
+    fun paste(into: File, context: Context, onError: (String) -> Unit) {
         val clip = _clip.value ?: return
         val transfer = Transfer(
             ask = { existing ->
@@ -55,7 +57,7 @@ class Clipboard {
             },
             discard = { AppGraph.bin.delete(it) },
         )
-        run(if (clip.mode == ClipMode.COPY) "Copying" else "Moving", onError) {
+        run(context.getString(if (clip.mode == ClipMode.COPY) R.string.browser_copying_job else R.string.browser_moving_job), onError, context = context) {
             transfer.run(clip, into) { p -> _job.value = Job(_job.value?.label ?: "", p) }
             if (clip.mode == ClipMode.CUT) _clip.value = null
         }
@@ -63,9 +65,9 @@ class Clipboard {
 
     /** Runs [block] off the main thread with the shared progress bar. [onDone] runs on the main
      *  thread after a successful job, once the bar is clear, so it can start another job. */
-    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, block: suspend () -> Unit) {
+    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, context: Context? = null, block: suspend () -> Unit) {
         if (running?.isActive == true) {
-            onError("Wait for “${_job.value?.label}” to finish")
+            onError(context?.getString(R.string.browser_wait_for_job, _job.value?.label.orEmpty()) ?: "Wait for “${_job.value?.label}” to finish")
             return
         }
         _job.value = Job(label)
@@ -77,7 +79,13 @@ class Clipboard {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = e.message ?: "That didn't work"
+                val res = when (e) {
+                    is com.prempoddar.oaf.files.FileOps.Conflict -> e.messageRes to e.messageArgs
+                    is com.prempoddar.oaf.archive.ArchiveException -> e.messageRes to e.messageArgs
+                    else -> 0 to emptyList<Any>()
+                }
+                val message = if (context != null && res.first != 0) context.getString(res.first, *res.second.toTypedArray())
+                    else e.message ?: context?.getString(R.string.browser_that_didnt_work) ?: "That didn't work"
                 launch(Dispatchers.Main) { onError(message) }
             } finally {
                 _job.value = null

@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.format.Detector
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.format.Lang
@@ -30,7 +31,7 @@ class DocSource(
     var lang: Lang = Lang.PLAIN
         private set
 
-    fun open(context: Context): InputStream = file?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: error("Can't open $name")
+    fun open(context: Context): InputStream = file?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.sys_cant_open_named, name))
 
     /** True when saving back to the same file is possible. */
     fun canWrite(context: Context): Boolean = when {
@@ -40,7 +41,7 @@ class DocSource(
     }
 
     /** Overwrites the original file. */
-    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error("Can't save $name")
+    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error(context.getString(R.string.sys_cant_save_named, name))
 
     /** A real file to read from: the file itself, or a copy in the cache for content URIs. */
     fun local(context: Context): File {

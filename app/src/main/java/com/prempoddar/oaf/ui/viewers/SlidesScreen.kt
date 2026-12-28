@@ -1,6 +1,9 @@
 package com.prempoddar.oaf.ui.viewers
 
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -123,18 +126,22 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         return
     }
 
+    val kindLabel = stringResource(source.kind.labelRes)
+    val subtitle = if (d == null) kindLabel
+        else if (source.kind == FileKind.PPT) stringResource(R.string.viewer_slides_subtitle_text_only, kindLabel, pluralStringResource(R.plurals.viewer_slides_count, d.slides.size, d.slides.size))
+        else stringResource(R.string.viewer_subtitle_pair, kindLabel, pluralStringResource(R.plurals.viewer_slides_count, d.slides.size, d.slides.size))
     ViewerScaffold(
         title = source.name,
-        subtitle = d?.let { "${source.kind.label} · ${it.slides.size} slides" + if (source.kind == FileKind.PPT) " · text only" else "" } ?: source.kind.label,
+        subtitle = subtitle,
         chrome = rememberChrome(), autoHide = false, onBack = onBack,
         actions = {
-            if (d != null && d.slides.isNotEmpty()) IconButton(onClick = tap { presenting = current.coerceIn(0, d.slides.lastIndex) }) { Icon(Icons.Rounded.PlayArrow, "Present") }
+            if (d != null && d.slides.isNotEmpty()) IconButton(onClick = tap { presenting = current.coerceIn(0, d.slides.lastIndex) }) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.viewer_present)) }
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (notes) "Hide speaker notes" else "Show speaker notes") }, onClick = tap { menu = false; notes = !notes })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(if (notes) stringResource(R.string.viewer_hide_speaker_notes) else stringResource(R.string.viewer_show_speaker_notes)) }, onClick = tap { menu = false; notes = !notes })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_open_with_ellipsis)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -142,7 +149,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when {
             deck == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            d == null -> ViewerError(source.name, deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            d == null -> ViewerError(source.name, deck?.exceptionOrNull()?.message ?: stringResource(R.string.viewer_couldnt_open_presentation), onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else -> {
                 val list = rememberLazyListState(initialFirstVisibleItemIndex = saved.coerceIn(0, (d.slides.size - 1).coerceAtLeast(0)))
                 LaunchedEffect(list, key) {
@@ -158,7 +165,8 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
                 ) {
                     itemsIndexed(d.slides) { i, slide ->
                         Column(Modifier.widthIn(max = 760.dp)) {
-                            Text("${i + 1}" + (slide.title?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.labelMedium, color = paper.muted, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
+                            val slideTitle = slide.title
+                            Text(if (slideTitle != null) stringResource(R.string.viewer_slide_number_title, i + 1, slideTitle) else "${i + 1}", style = MaterialTheme.typography.labelMedium, color = paper.muted, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp))
                             SlideView(d, slide, Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp)).clickable { presenting = i })
                             if (notes && slide.notes != null) Text(slide.notes, style = MaterialTheme.typography.bodyMedium, color = paper.ink, modifier = Modifier.padding(top = 8.dp))
                         }
@@ -192,7 +200,7 @@ private fun Presenter(deck: Deck, start: Int, onPage: (Int) -> Unit, onExit: () 
                 SlideView(deck, deck.slides[i], Modifier, fit = true)
             }
         }
-        Text("${pager.currentPage + 1} / ${deck.slides.size}", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp))
+        Text(stringResource(R.string.viewer_page_counter, pager.currentPage + 1, deck.slides.size), color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp))
     }
 }
 

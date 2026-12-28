@@ -18,7 +18,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
@@ -51,13 +54,32 @@ data class Appearance(
     /** Slide file names that don't fit instead of shortening them. */
     val scrollNames: Boolean = true,
 ) {
-    enum class Mode { SYSTEM, LIGHT, DARK }
-    enum class Font(val label: String) { APP("App's own"), SYSTEM("System"), GROTESK("Grotesk"), ROUNDED("Rounded"), GEOMETRIC("Geometric"), SERIF("Serif") }
+    enum class Mode(@StringRes val labelRes: Int) {
+        SYSTEM(R.string.core_font_system), LIGHT(R.string.core_look_light), DARK(R.string.core_look_dark),
+    }
+    enum class Font(val label: String, @StringRes val labelRes: Int) {
+        APP("App's own", R.string.core_font_app), SYSTEM("System", R.string.core_font_system),
+        GROTESK("Grotesk", R.string.core_font_grotesk), ROUNDED("Rounded", R.string.core_font_rounded),
+        GEOMETRIC("Geometric", R.string.core_font_geometric), SERIF("Serif", R.string.core_font_serif),
+    }
     /** How colours are drawn from the accent. */
-    enum class Palette(val label: String) { APP("Faithful"), TONAL("Calm"), VIBRANT("Vibrant"), EXPRESSIVE("Playful"), MONO("Monochrome") }
-    enum class Contrast(val label: String, val level: Double) { STANDARD("Standard", 0.0), MEDIUM("Medium", 0.5), HIGH("High", 1.0) }
-    enum class Corners(val label: String, val scale: Float) { SHARP("Sharp", 0.4f), SOFT("Soft", 0.75f), ROUND("Round", 1f), PILL("Extra round", 1.4f) }
-    enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.92f), DEFAULT("Default", 1f), LARGE("Large", 1.1f), HUGE("Huge", 1.22f) }
+    enum class Palette(val label: String, @StringRes val labelRes: Int) {
+        APP("Faithful", R.string.core_palette_faithful), TONAL("Calm", R.string.core_palette_calm),
+        VIBRANT("Vibrant", R.string.core_palette_vibrant), EXPRESSIVE("Playful", R.string.core_palette_playful),
+        MONO("Monochrome", R.string.core_palette_monochrome),
+    }
+    enum class Contrast(val label: String, @StringRes val labelRes: Int, val level: Double) {
+        STANDARD("Standard", R.string.core_contrast_standard, 0.0),
+        MEDIUM("Medium", R.string.core_contrast_medium, 0.5), HIGH("High", R.string.core_contrast_high, 1.0),
+    }
+    enum class Corners(val label: String, @StringRes val labelRes: Int, val scale: Float) {
+        SHARP("Sharp", R.string.core_corners_sharp, 0.4f), SOFT("Soft", R.string.core_corners_soft, 0.75f),
+        ROUND("Round", R.string.core_corners_round, 1f), PILL("Extra round", R.string.core_corners_pill, 1.4f),
+    }
+    enum class TextSize(val label: String, @StringRes val labelRes: Int, val scale: Float) {
+        SMALL("Small", R.string.core_text_size_small, 0.92f), DEFAULT("Default", R.string.core_text_size_default, 1f),
+        LARGE("Large", R.string.core_text_size_large, 1.1f), HUGE("Huge", R.string.core_text_size_huge, 1.22f),
+    }
 
     /** The settings added after the first four, as one line for an app's preferences. */
     fun extras(): String = listOf(
@@ -140,6 +162,16 @@ fun Typography.inFamily(family: FontFamily): Typography {
     )
 }
 
+/** Every style with no letter spacing, for scripts whose letters join. */
+fun Typography.withoutLetterSpacing(): Typography {
+    fun TextStyle.f() = copy(letterSpacing = 0.sp)
+    return Typography(
+        displayLarge.f(), displayMedium.f(), displaySmall.f(), headlineLarge.f(), headlineMedium.f(), headlineSmall.f(),
+        titleLarge.f(), titleMedium.f(), titleSmall.f(), bodyLarge.f(), bodyMedium.f(), bodySmall.f(),
+        labelLarge.f(), labelMedium.f(), labelSmall.f(),
+    )
+}
+
 /**
  * The app's theme: colours from the wallpaper, a chosen accent or the app's [brand] colour, in
  * light, dark or black; system bar icons follow so they're always visible.
@@ -158,7 +190,13 @@ fun AppTheme(appearance: Appearance, brand: Int, typography: Typography, content
             else -> s
         }
     }
-    val type = remember(typography, appearance.font) { familyFor(appearance.font)?.let { typography.inFamily(it) } ?: typography }
+    // Persian is set in Vazirmatn (the typography OafTheme hands over), whatever Latin
+    // font was picked for English, and never letter-spaced: spacing breaks joining.
+    val persian = LocalConfiguration.current.locales[0].language == "fa"
+    val type = remember(typography, appearance.font, persian) {
+        if (persian) typography.withoutLetterSpacing()
+        else familyFor(appearance.font)?.let { typography.inFamily(it) } ?: typography
+    }
     val shapeSet = remember(appearance.corners) { shapes(appearance.corners.scale) }
     SideEffect { Haptics.enabled = appearance.haptics }
     val density = LocalDensity.current

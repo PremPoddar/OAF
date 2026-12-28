@@ -139,7 +139,7 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
     ) {
         when {
             book == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            b == null -> Text(book?.exceptionOrNull()?.message ?: "Couldn't open this book", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 100.dp))
+            b == null -> ViewerError(source.name, book?.exceptionOrNull()?.message ?: "Couldn't open this book", onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             chapter >= 0 -> {
                 val file = b.chapters[chapter].file
                 AndroidView(

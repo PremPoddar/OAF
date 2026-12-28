@@ -184,7 +184,7 @@ fun SheetScreen(source: DocSource, onBack: () -> Unit) {
     when (val l = loaded) {
         is SheetLoaded.Ready -> SheetBody(source, l, onBack)
         else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
-            if (l is SheetLoaded.Failed) Text(l.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 100.dp))
+            if (l is SheetLoaded.Failed) ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
     }

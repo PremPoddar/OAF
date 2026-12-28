@@ -60,11 +60,11 @@ class FolderScrollTest {
             }
         }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("120 items").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("file 090"))
-        rule.onNodeWithText("file 090").assertIsDisplayed().performClick()
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("file 090.txt"))
+        rule.onNodeWithText("file 090.txt").assertIsDisplayed().performClick()
         rule.runOnUiThread { open = true }
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("file 090").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("file 090").assertIsDisplayed()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("file 090.txt").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("file 090.txt").assertIsDisplayed()
     }
 
     @Test fun comingBackUpLandsWhereTheFolderWas() {
@@ -83,7 +83,7 @@ class FolderScrollTest {
         }
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("zzz-folder"))
         rule.onNodeWithText("zzz-folder").assertIsDisplayed().performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("inside").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("inside.txt").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("zzz-folder").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("zzz-folder").assertIsDisplayed()

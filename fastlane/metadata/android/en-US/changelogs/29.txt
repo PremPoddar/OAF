@@ -1,0 +1,6 @@
+• Picture editor asks before discarding changes on Back or Close; Hold to compare is a tap toggle.
+• Bin deletes ask first, and Restore says where the file went.
+• Clean-up skips standard folders and shows a checklist before removing empty ones.
+• Wi-Fi sharing needs notifications, labels addresses and shows a banner on Home.
+• Broken files show a clear error with Open with another app.
+• Batch join uses one picture at a time; inside-file search shows progress and can stop.

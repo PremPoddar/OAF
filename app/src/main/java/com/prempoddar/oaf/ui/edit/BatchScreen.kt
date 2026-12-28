@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
@@ -98,6 +99,29 @@ fun BatchScreen(onBack: () -> Unit) {
         if (longest > limit) d.setTargetSize(info.size.width * limit / longest, info.size.height * limit / longest)
     }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
 
+    /** An image's oriented size, read without keeping the pixels. */
+    fun bounds(uri: Uri): Pair<Int, Int> {
+        var size = 0 to 0
+        val tiny = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+            size = info.size.width to info.size.height
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetSize(1, 1)
+        }
+        tiny.recycle()
+        val longest = maxOf(size.first, size.second)
+        val limit = if (maxSide > 0) maxSide else 4096
+        return if (longest > limit) {
+            maxOf(1, (size.first.toLong() * limit / longest).toInt()) to maxOf(1, (size.second.toLong() * limit / longest).toInt())
+        } else size
+    }
+
+    /** One picture, decoded straight to the size it takes in the joined picture. */
+    fun loadAt(uri: Uri, width: Int, height: Int): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            d.setTargetSize(width, height)
+        }
+
     fun save(b: Bitmap, name: String) {
         val bytes = if (limitKb > 0 && format.lossy) ImageEffects.encodeWithin(b, format, limitKb * 1024L).first
         else java.io.ByteArrayOutputStream().also { ImageOps.encode(b, format, quality.toInt(), it) }.toByteArray()
@@ -108,6 +132,29 @@ fun BatchScreen(onBack: () -> Unit) {
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Couldn't make the file")
         context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+    }
+
+    suspend fun join(list: List<Uri>) {
+        val plan = ImageEffects.joinPlan(list.map { bounds(it) }, across = mode == "across", gap = 0)
+        if (plan.pixels > ImageEffects.JOIN_MAX_PIXELS) error(ImageEffects.JOIN_TOO_MANY)
+        val out = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(out)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            list.forEachIndexed { i, uri ->
+                val cell = plan.cells[i]
+                val bmp = loadAt(uri, cell.width, cell.height)
+                try {
+                    canvas.drawBitmap(bmp, cell.left.toFloat(), cell.top.toFloat(), null)
+                } finally {
+                    bmp.recycle()
+                }
+                withContext(Dispatchers.Main) { progress = i + 1 to list.size }
+            }
+            save(out, "Joined ${list.size} pictures")
+        } finally {
+            out.recycle()
+        }
     }
 
     fun nameOf(uri: Uri) = com.prempoddar.oaf.io.DocSource.fromUri(context, uri).name.substringBeforeLast('.')
@@ -125,8 +172,7 @@ fun BatchScreen(onBack: () -> Unit) {
                     }
                     "Saved ${done - failed} of ${list.size} to Pictures/OAF" + if (failed > 0) ". $failed couldn't be read." else ""
                 } else {
-                    val pics = list.mapIndexed { i, uri -> load(uri).also { withContext(Dispatchers.Main) { progress = i + 1 to list.size } } }
-                    save(ImageEffects.stitch(pics, across = mode == "across", gap = 0), "Joined ${list.size} pictures")
+                    join(list)
                     "Joined ${list.size} pictures into one, in Pictures/OAF"
                 }
             }

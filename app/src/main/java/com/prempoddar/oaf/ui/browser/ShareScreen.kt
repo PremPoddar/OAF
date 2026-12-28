@@ -91,7 +91,9 @@ fun ShareScreen(onBack: () -> Unit) {
     val busy = state.running || state.starting
     fun change(f: (FtpSettings) -> FtpSettings) = FtpShare.save(context, f(s))
     val access = Storage.hasAllFilesAccess()
-    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { FtpShare.start(context) }
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) FtpShare.start(context) else FtpShare.update { it.copy(error = FtpShare.NOTIFICATION_REQUIRED) }
+    }
     fun start() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notify.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -183,7 +185,7 @@ fun ShareScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            item { HowToConnect(state.addresses.firstOrNull() ?: "ftp://<this phone's address>:${s.port}") }
+            item { HowToConnect(state.addresses.firstOrNull()?.url ?: "ftp://<this phone's address>:${s.port}") }
             if (state.log.isNotEmpty()) item {
                 SheetLabel("Activity")
                 CardGroup {
@@ -232,16 +234,19 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                 state.addresses.forEach { a ->
                     Surface(shape = RoundedCornerShape(18.dp), color = scheme.surface.copy(alpha = 0.7f)) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(a, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                            IconButton(onClick = tap { copy(context, a) }) { Icon(Icons.Rounded.ContentCopy, "Copy address") }
+                            Column(Modifier.weight(1f)) {
+                                Text(a.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                                Text(a.url, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                            }
+                            IconButton(onClick = tap { copy(context, a.url) }) { Icon(Icons.Rounded.ContentCopy, "Copy ${a.label} address") }
                         }
                     }
                 }
                 state.addresses.firstOrNull()?.let { address ->
-                    val qr = remember(address) { qrBitmap(address) }
+                    val qr = remember(address.url) { qrBitmap(address.url) }
                     if (qr != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                            Image(qr, contentDescription = "QR code for $address", modifier = Modifier.padding(10.dp).size(180.dp))
+                            Image(qr, contentDescription = "QR code for ${address.url}", modifier = Modifier.padding(10.dp).size(180.dp))
                         }
                         Text("Scan with a phone or FTP app to connect", style = MaterialTheme.typography.bodySmall, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     }

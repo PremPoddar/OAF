@@ -52,6 +52,16 @@ class CleanUpTest {
         assertThat(names).containsExactly("empty/inner")
     }
 
+    @Test fun standardFoldersAreNotJunkButEmptyFoldersInsideThemAre() {
+        File(tmp.root, "Download").mkdirs()
+        File(tmp.root, "Download/Old").mkdirs()
+        File(tmp.root, "DCIM/Camera").mkdirs()
+        File(tmp.root, "Documents").mkdirs()
+        File(tmp.root, "Alarms").mkdirs()
+        val names = CleanUp.scan(tmp.root, now).emptyFolders.map { it.relativeTo(tmp.root).path }
+        assertThat(names).containsExactly("DCIM/Camera", "Download/Old")
+    }
+
     @Test fun nothingFoundIsEmpty() {
         file("a.txt", ByteArray(5))
         assertThat(CleanUp.scan(tmp.root, now).isEmpty).isTrue()

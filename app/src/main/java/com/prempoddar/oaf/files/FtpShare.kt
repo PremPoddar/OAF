@@ -30,15 +30,20 @@ data class FtpSettings(
 
 /** Starting and stopping the share, and what it's doing, for the screen and the service. */
 object FtpShare {
+    /** One address others can use, with the network it belongs to ("Wi-Fi", "Hotspot", "Mobile data"). */
+    data class Address(val url: String, val label: String)
+
     data class State(
         val running: Boolean = false,
         val starting: Boolean = false,
-        /** ftp:// addresses others can use, one per network this phone is on. */
-        val addresses: List<String> = emptyList(),
+        /** ftp:// addresses others can use, one per network this phone is on, local networks first. */
+        val addresses: List<Address> = emptyList(),
         val clients: Int = 0,
         val log: List<String> = emptyList(),
         val error: String? = null,
     )
+
+    const val NOTIFICATION_REQUIRED = "Android keeps sharing visible with a notification. Allow it to start."
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _state = MutableStateFlow(State())
@@ -75,6 +80,12 @@ object FtpShare {
     fun root(s: FtpSettings): File = s.folder.takeIf { it.isNotEmpty() }?.let(::File) ?: android.os.Environment.getExternalStorageDirectory()
 
     fun start(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            update { it.copy(error = NOTIFICATION_REQUIRED, starting = false) }
+            return
+        }
         update { it.copy(error = null, starting = true) }
         context.startForegroundService(Intent(context, FtpService::class.java))
     }
@@ -90,16 +101,36 @@ object FtpShare {
         update { it.copy(log = (listOf("$time  $line") + it.log).take(40)) }
     }
 
-    /** This phone's addresses on local networks (Wi-Fi, its own hotspot, Ethernet). */
-    fun addresses(port: Int): List<String> = runCatching {
+    /** This phone's addresses on local networks (Wi-Fi, its own hotspot, Ethernet), each labelled. */
+    fun addresses(port: Int): List<Address> = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .filter { it.isSiteLocalAddress }
-            .map { "ftp://${it.hostAddress}:$port" }
-            .distinct()
+            .flatMap { ni ->
+                val label = networkLabel(ni.name, ni.displayName)
+                ni.inetAddresses.toList().filterIsInstance<Inet4Address>()
+                    .filter { it.isSiteLocalAddress }
+                    .map { Address("ftp://${it.hostAddress}:$port", label) }
+            }
+            .distinctBy { it.url }
+            .sortedBy { priority(it.label) }
     }.getOrDefault(emptyList())
+
+    /** The friendly network name for an interface such as wlan0, swlan0 or rmnet0. */
+    fun networkLabel(name: String, display: String?): String {
+        val n = name.lowercase()
+        val d = display.orEmpty().lowercase()
+        return when {
+            n.startsWith("swlan") || n.contains("softap") || d.contains("hotspot") || d.contains("tether") -> "Hotspot"
+            n.startsWith("wlan") || n.contains("wifi") || n.contains("wi-fi") || d.contains("wi-fi") || d.contains("wifi") -> "Wi-Fi"
+            n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("pdp") || d.contains("mobile") || d.contains("cellular") -> "Mobile data"
+            n.startsWith("eth") || d.contains("ethernet") -> "Ethernet"
+            else -> display?.takeIf { it.isNotBlank() } ?: name
+        }
+    }
+
+    private fun priority(label: String) = when (label) {
+        "Wi-Fi" -> 0; "Hotspot" -> 1; "Ethernet" -> 2; "Mobile data" -> 3; else -> 4
+    }
 
     // No look-alikes (0/O, 1/l/I), so it can be read off the screen and typed on a computer.
     private const val ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

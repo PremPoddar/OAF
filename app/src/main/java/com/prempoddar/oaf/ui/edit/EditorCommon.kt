@@ -46,9 +46,12 @@ fun announce(context: android.content.Context, file: File) =
 /** A folder as people know it: "Internal storage › DCIM › Camera". */
 fun shownPath(dir: File?): String {
     dir ?: return "OAF"
-    val root = Environment.getExternalStorageDirectory().path
-    val rel = dir.path.removePrefix(root).trim('/')
-    return if (dir.path.startsWith(root)) (listOf("Internal storage") + rel.split('/').filter { it.isNotEmpty() }).joinToString(" › ") else dir.path
+    val path = dir.path.trimEnd('/')
+    val root = (listOf("/sdcard", "/storage/self/primary", "/storage/emulated/0") + Environment.getExternalStorageDirectory().path.trimEnd('/'))
+        .firstOrNull { path == it || path.startsWith("$it/") }
+        ?: return dir.path
+    val rel = path.removePrefix(root).trim('/')
+    return (listOf("Internal storage") + rel.split('/').filter { it.isNotEmpty() }).joinToString(" › ")
 }
 
 @Composable

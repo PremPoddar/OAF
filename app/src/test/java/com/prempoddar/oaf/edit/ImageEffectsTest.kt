@@ -49,6 +49,26 @@ class ImageEffectsTest {
         assertThat(out.width).isEqualTo(266 + 10 + 200)
     }
 
+    @Test fun joinPlanUsesTheSameSizingAsStitch() {
+        val across = ImageEffects.joinPlan(listOf(400 to 300, 200 to 200), across = true, gap = 10)
+        assertThat(across.width).isEqualTo(266 + 10 + 200)
+        assertThat(across.height).isEqualTo(200)
+        assertThat(across.cells.map { listOf(it.left, it.top, it.width, it.height) })
+            .containsExactly(listOf(0, 0, 266, 200), listOf(276, 0, 200, 200)).inOrder()
+        val down = ImageEffects.joinPlan(listOf(400 to 300, 200 to 200), across = false, gap = 10)
+        assertThat(down.width).isEqualTo(200)
+        assertThat(down.height).isEqualTo(150 + 10 + 200)
+        assertThat(down.cells.map { listOf(it.left, it.top, it.width, it.height) })
+            .containsExactly(listOf(0, 0, 200, 150), listOf(0, 160, 200, 200)).inOrder()
+    }
+
+    @Test fun joinPlanOverTheBudgetIsRefused() {
+        val five = ImageEffects.joinPlan(List(5) { 4096 to 4096 }, across = false)
+        assertThat(five.pixels).isAtMost(ImageEffects.JOIN_MAX_PIXELS)
+        val six = ImageEffects.joinPlan(List(6) { 4096 to 4096 }, across = false)
+        assertThat(six.pixels).isGreaterThan(ImageEffects.JOIN_MAX_PIXELS)
+    }
+
     @Test fun noHueTurnLeavesColoursAlone() {
         val m = ImageEffects.hueMatrix(0f).array
         assertThat(m[0]).isWithin(1e-4f).of(1f); assertThat(m[6]).isWithin(1e-4f).of(1f); assertThat(m[12]).isWithin(1e-4f).of(1f)

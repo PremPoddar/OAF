@@ -4,12 +4,15 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import com.prempoddar.oaf.ui.design.MiddleText
 import com.prempoddar.oaf.ui.design.tap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,10 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,34 +58,66 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun BinScreen(onBack: () -> Unit) {
+fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var tick by remember { mutableIntStateOf(0) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<Bin.Item?>(null) }
     val items by produceState<List<Bin.Item>>(emptyList(), tick) { value = withContext(Dispatchers.IO) { AppGraph.bin.items().sortedByDescending { it.deletedAt } } }
     fun io(block: () -> Unit) = scope.launch { withContext(Dispatchers.IO) { block() }; tick++ }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Column(Modifier.fillMaxSize().background(paper.page).padding(top = top)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text("Bin", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            if (items.isNotEmpty()) TextButton(onClick = tap { confirmEmpty = true }) { Text("Empty bin") }
-        }
-        Text("Deleted files stay here for 30 days.", style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(horizontal = 20.dp))
-        LazyColumn {
-            if (items.isEmpty()) item { Text("The bin is empty.", color = paper.muted, modifier = Modifier.padding(24.dp)) }
-            items(items, key = { it.id }) { item ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        MiddleText(item.name, MaterialTheme.typography.titleMedium)
-                        Text("${humanSize(item.size)} · from ${item.originalPath.substringBeforeLast('/').substringAfterLast('/')}", style = MaterialTheme.typography.bodySmall, color = paper.muted)
+    Box(Modifier.fillMaxSize().background(paper.page)) {
+        Column(Modifier.fillMaxSize().padding(top = top)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Text("Bin", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (items.isNotEmpty()) TextButton(onClick = tap { confirmEmpty = true }) { Text("Empty bin") }
+            }
+            Text("Deleted files stay here for 30 days.", style = MaterialTheme.typography.bodySmall, color = paper.muted, modifier = Modifier.padding(horizontal = 20.dp))
+            LazyColumn {
+                if (items.isEmpty()) item { Text("The bin is empty.", color = paper.muted, modifier = Modifier.padding(24.dp)) }
+                items(items, key = { it.id }) { item ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            MiddleText(item.name, MaterialTheme.typography.titleMedium)
+                            Text("${humanSize(item.size)} · from ${item.originalPath.substringBeforeLast('/').substringAfterLast('/')}", style = MaterialTheme.typography.bodySmall, color = paper.muted)
+                        }
+                        TextButton(onClick = tap {
+                            scope.launch {
+                                val target = withContext(Dispatchers.IO) { AppGraph.bin.restore(item) }
+                                tick++
+                                val folder = target.parentFile?.name.orEmpty()
+                                val message = if (target.name == item.name) "Restored to $folder" else "Restored as ${target.name} to $folder"
+                                val result = snackbar.showSnackbar(message, actionLabel = "Show in folder")
+                                if (result == SnackbarResult.ActionPerformed) onShow(target)
+                            }
+                        }) { Text("Restore") }
+                        TextButton(onClick = tap { confirmDelete = item }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                     }
-                    TextButton(onClick = tap { io { AppGraph.bin.restore(item) } }) { Text("Restore") }
-                    TextButton(onClick = tap { io { AppGraph.bin.purge(item) } }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        )
+    }
+    confirmDelete?.let { item ->
+        DeleteForeverDialog(
+            names = listOf(item.name),
+            onDismiss = { confirmDelete = null },
+            onConfirm = {
+                confirmDelete = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { AppGraph.bin.purge(item) }
+                    tick++
+                    snackbar.showSnackbar("Deleted ${item.name}")
+                }
+            },
+        )
     }
     if (confirmEmpty) {
         AlertDialog(
@@ -140,6 +179,17 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
     var scanning by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<CleanUp.Report?>(null) }
     var gone by remember { mutableStateOf(setOf<String>()) }
+    var pickEmpty by remember { mutableStateOf(false) }
+    var checked by remember { mutableStateOf(setOf<String>()) }
+    fun look() {
+        report = null
+        gone = emptySet()
+        scanning = true
+        scope.launch {
+            report = withContext(Dispatchers.IO) { CleanUp.scan(android.os.Environment.getExternalStorageDirectory()) }
+            scanning = false
+        }
+    }
     fun toBin(f: File) = scope.launch {
         withContext(Dispatchers.IO) { runCatching { AppGraph.bin.delete(f) } }
         gone = gone + f.path
@@ -154,13 +204,7 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
         if (r == null) {
             Text("Looks for big files, copies of the same file, old app installers and empty folders.", color = paper.muted, style = MaterialTheme.typography.bodyMedium)
             if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
-            else Button(onClick = tap {
-                scanning = true
-                scope.launch {
-                    report = withContext(Dispatchers.IO) { CleanUp.scan(android.os.Environment.getExternalStorageDirectory()) }
-                    scanning = false
-                }
-            }, Modifier.padding(top = 12.dp)) { Text("Look for things to clear") }
+            else Button(onClick = tap { look() }, Modifier.padding(top = 12.dp)) { Text("Look for things to clear") }
             return@Column
         }
         if (r.isEmpty) { Text("Nothing to suggest. Your storage is tidy.", color = paper.muted); return@Column }
@@ -205,13 +249,50 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
             empties.take(10).forEach { Text(it.path.removePrefix(android.os.Environment.getExternalStorageDirectory().path), style = MaterialTheme.typography.bodySmall, color = paper.muted) }
             if (empties.size > 10) Text("and ${empties.size - 10} more", style = MaterialTheme.typography.bodySmall, color = paper.muted)
             TextButton(onClick = tap {
-                scope.launch {
-                    // Nothing is inside them, so there's nothing for the bin to keep.
-                    val removed = withContext(Dispatchers.IO) { empties.filter { it.delete() }.map { it.path } }
-                    gone = gone + removed
-                }
+                checked = empties.map { it.path }.toSet()
+                pickEmpty = true
             }) { Text("Remove empty folders") }
+            if (pickEmpty) {
+                val choices = empties
+                val rootPath = android.os.Environment.getExternalStorageDirectory().path
+                AlertDialog(
+                    onDismissRequest = { pickEmpty = false },
+                    title = {
+                        Text(if (checked.isEmpty()) "Remove empty folders?" else "Remove ${checked.size} empty folder${if (checked.size == 1) "" else "s"}?")
+                    },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            choices.forEach { f ->
+                                val on = f.path in checked
+                                val toggle = { v: Boolean -> checked = if (v) checked + f.path else checked - f.path }
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { toggle(!on) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = on, onCheckedChange = toggle)
+                                    Text(f.path.removePrefix(rootPath), modifier = Modifier.padding(start = 4.dp))
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = checked.isNotEmpty(),
+                            onClick = tap {
+                                val chosen = choices.filter { it.path in checked }
+                                pickEmpty = false
+                                scope.launch {
+                                    // Nothing is inside them, so there's nothing for the bin to keep.
+                                    val removed = withContext(Dispatchers.IO) { chosen.filter { it.delete() }.map { it.path } }
+                                    gone = gone + removed
+                                }
+                            },
+                        ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = tap { pickEmpty = false }) { Text("Cancel") } },
+                )
+            }
         }
-        TextButton(onClick = tap { report = null; gone = emptySet() }, Modifier.padding(top = 8.dp)) { Text("Look again") }
+        TextButton(onClick = tap { look() }, Modifier.padding(top = 8.dp)) { Text("Look again") }
     }
 }

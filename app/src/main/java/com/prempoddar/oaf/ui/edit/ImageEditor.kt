@@ -5,6 +5,7 @@ import android.app.TimePickerDialog
 import android.graphics.Bitmap
 import android.text.format.DateFormat
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -189,6 +190,8 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     var metadataMessage by remember(source) { mutableStateOf<String?>(null) }
     var metadataOpen by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val dirty = edits != null || look.changed || metadataTouched
 
     LaunchedEffect(source) {
         val m = withContext(Dispatchers.IO) { readImageMetadata(context, source) }
@@ -652,6 +655,8 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         tool = picked
         if (picked == EditorTool.METADATA) metadataOpen = true
     }
+    val leave: () -> Unit = { if (dirty) confirmLeave = true else onClose() }
+    BackHandler(onBack = leave)
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         EditorTopBar(
@@ -660,7 +665,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
             canCompare = (edits != null || look.changed) && !busy,
             comparing = comparing,
             saveEnabled = bitmap != null && !busy && metadataValid,
-            onClose = onClose,
+            onClose = leave,
             onUndo = ::undoEdit,
             onRedo = ::redoEdit,
             onCompareChange = { comparing = it },
@@ -764,6 +769,20 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         SaveImageSheet(
             source, b, adjust = { l.apply(it) }, metadata = editedMetadata, metadataTouched = metadataTouched,
             onDismiss = { saveSheet = false }, onSaved = { saveSheet = false },
+        )
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Discard changes?") },
+            text = { Text("Your edits to ${source.name} haven't been saved.") },
+            confirmButton = {
+                TextButton(onClick = tap { confirmLeave = false; onClose() }) {
+                    Text("Discard changes", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep editing") } },
         )
     }
 }

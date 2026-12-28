@@ -26,7 +26,7 @@ object Storage {
     }
 
     fun quickFolders(): List<Root> = listOf(
-        "Downloads" to Environment.DIRECTORY_DOWNLOADS, "Documents" to Environment.DIRECTORY_DOCUMENTS,
+        "Download" to Environment.DIRECTORY_DOWNLOADS, "Documents" to Environment.DIRECTORY_DOCUMENTS,
         "Pictures" to Environment.DIRECTORY_PICTURES, "Camera" to Environment.DIRECTORY_DCIM,
         "Music" to Environment.DIRECTORY_MUSIC, "Movies" to Environment.DIRECTORY_MOVIES,
     ).map { (label, d) -> Root(label, Environment.getExternalStoragePublicDirectory(d)) }.filter { it.dir.isDirectory }

@@ -91,6 +91,7 @@ import com.prempoddar.oaf.io.DocSource
 import com.prempoddar.oaf.ui.design.EmptyState
 import com.prempoddar.oaf.ui.design.PillTextField
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -113,6 +114,13 @@ fun sortEntries(list: List<Entry>, sort: SortBy, foldersFirst: Boolean, descendi
 
 /** What one search found, kept together so a refresh can't split the hits from their snippets. */
 private data class SearchFound(val entries: List<Entry>, val snippets: Map<String, String>)
+
+/** Updates from a running inside-files search, handed over to the screen's thread. */
+private sealed interface SearchEvent {
+    class Hit(val hit: com.prempoddar.oaf.files.ContentSearch.Hit) : SearchEvent
+    class Progress(val looked: Int, val total: Int) : SearchEvent
+    class Done(val hits: List<com.prempoddar.oaf.files.ContentSearch.Hit>) : SearchEvent
+}
 
 /** Names as people read them: "file 2" before "file 10", ignoring case. */
 object NaturalOrder : Comparator<String> {
@@ -270,24 +278,55 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     // One run per query: results survive refreshes, and a big folder is walked only once.
     var found by remember { mutableStateOf<SearchFound?>(null) }
     var searchingFor by remember { mutableStateOf<String?>(null) }
+    var searchProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(path, debounced, inside, settings.showHidden, sortBy, sortDown, settings.foldersFirst) {
         val raw = debounced?.trim().orEmpty()
         val q = raw.lowercase(java.util.Locale.ROOT)
-        if (q.isEmpty()) { found = null; searchingFor = null; return@LaunchedEffect }
+        if (q.isEmpty()) { found = null; searchingFor = null; searchProgress = null; return@LaunchedEffect }
         found = null
         searchingFor = q
+        searchProgress = null
+        var running: Job? = null
         try {
-            withContext(Dispatchers.IO) {
-                if (inside) {
-                    val hitEntries = ArrayList<Entry>()
-                    val hitSnippets = HashMap<String, String>()
-                    val hits = com.prempoddar.oaf.files.ContentSearch.search(dir, q, settings.showHidden) { hit ->
-                        hitEntries += entryOf(hit.file)
-                        hitSnippets[hit.file.path] = hit.snippet
-                        if (hitEntries.size % 10 == 0) found = SearchFound(hitEntries.toList(), hitSnippets.toMap())
+            if (inside) {
+                val events = Channel<SearchEvent>(Channel.UNLIMITED)
+                val hitEntries = ArrayList<Entry>()
+                val hitSnippets = HashMap<String, String>()
+                var complete: SearchFound? = null
+                fun apply(e: SearchEvent) {
+                    when (e) {
+                        is SearchEvent.Hit -> {
+                            hitEntries += entryOf(e.hit.file)
+                            hitSnippets[e.hit.file.path] = e.hit.snippet
+                            found = SearchFound(hitEntries.toList(), hitSnippets.toMap())
+                        }
+                        is SearchEvent.Progress -> searchProgress = e.looked to e.total
+                        is SearchEvent.Done -> complete = SearchFound(e.hits.map { entryOf(it.file) }, e.hits.associate { it.file.path to it.snippet })
                     }
-                    found = SearchFound(hits.map { entryOf(it.file) }, hits.associate { it.file.path to it.snippet })
-                } else {
+                }
+                val job = launch {
+                    try {
+                        val hits = com.prempoddar.oaf.files.ContentSearch.search(
+                            dir, q, settings.showHidden,
+                            onHit = { events.trySend(SearchEvent.Hit(it)) },
+                            onProgress = { looked, total -> events.trySend(SearchEvent.Progress(looked, total)) },
+                        )
+                        events.trySend(SearchEvent.Done(hits))
+                    } finally {
+                        events.close()
+                    }
+                }
+                running = job
+                searchJob = job
+                try {
+                    for (e in events) apply(e)
+                } finally {
+                    while (true) apply(events.tryReceive().getOrNull() ?: break)
+                }
+                complete?.let { found = it }
+            } else {
+                withContext(Dispatchers.IO) {
                     val matches = ArrayList<File>()
                     var seen = 0
                     for (f in dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
@@ -303,7 +342,8 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             }
             runCatching { AppGraph.prefs.update { st -> st.copy(recentSearches = addRecentSearch(st.recentSearches, raw)) } }
         } finally {
-            if (searchingFor == q) searchingFor = null
+            if (searchingFor == q) { searchingFor = null; searchProgress = null }
+            if (searchJob === running) searchJob = null
         }
     }
     val querying = !debounced.isNullOrBlank()
@@ -386,7 +426,24 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     }
                 }
                 if (!query.isNullOrBlank() && (searchingFor != null || query != debounced)) {
-                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                    if (inside && searchingFor != null) {
+                        val p = searchProgress
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (p == null) "Looking in files…" else "Looking in ${p.first} of ${p.second} files",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { if (p == null || p.second == 0) 0f else p.first.toFloat() / p.second },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
+                            }
+                            androidx.compose.material3.TextButton(onClick = tap { searchJob?.cancel(); searchingFor = null; searchProgress = null }) { Text("Stop") }
+                        }
+                    } else {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                    }
                 }
             }
             if (root != null) Breadcrumbs(dir, root) { go(it) }

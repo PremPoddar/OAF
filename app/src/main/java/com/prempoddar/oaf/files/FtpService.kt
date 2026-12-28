@@ -77,7 +77,7 @@ class FtpService : Service() {
         FtpShare.update { it.copy(running = true, starting = false, error = null) }
         FtpShare.log("Sharing ${root.path}")
         // Networks come and go (Wi-Fi changes, hotspot on): keep the addresses current.
-        var shown = emptyList<String>()
+        var shown = emptyList<FtpShare.Address>()
         while (scope.isActive) {
             val now = FtpShare.addresses(s.port)
             if (now != shown) {
@@ -111,7 +111,7 @@ class FtpService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(settings: FtpSettings, addresses: List<String>): Notification {
+    private fun notification(settings: FtpSettings, addresses: List<FtpShare.Address>): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sharing over Wi-Fi", NotificationManager.IMPORTANCE_LOW))
@@ -121,7 +121,7 @@ class FtpService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val stop = PendingIntent.getService(this, 1, Intent(this, FtpService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val text = addresses.firstOrNull() ?: "Connect this phone to Wi-Fi to share"
+        val text = addresses.firstOrNull()?.let { "${it.label}: ${it.url}" } ?: "Connect this phone to Wi-Fi to share"
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (settings.readOnly) "Sharing files (read only)" else "Sharing files")

@@ -94,7 +94,7 @@ open class ScreensTest {
     @Test fun shareOn() {
         File(ApplicationProvider.getApplicationContext<Application>().filesDir, "ftp.json").writeText("""{"secret":"x","user":"prem"}""")
         com.prempoddar.oaf.files.FtpShare.update {
-            it.copy(running = true, addresses = listOf("ftp://192.168.1.24:2121"), clients = 1,
+            it.copy(running = true, addresses = listOf(com.prempoddar.oaf.files.FtpShare.Address("ftp://192.168.1.24:2121", "Wi-Fi")), clients = 1,
                 log = listOf("18:42  192.168.1.10 uploaded /Download/holiday.zip", "18:40  192.168.1.10 signed in", "18:39  Sharing /storage/emulated/0"))
         }
         try {

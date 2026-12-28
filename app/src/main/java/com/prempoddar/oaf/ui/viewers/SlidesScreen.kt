@@ -142,7 +142,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when {
             deck == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            d == null -> Text(deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
+            d == null -> ViewerError(source.name, deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else -> {
                 val list = rememberLazyListState(initialFirstVisibleItemIndex = saved.coerceIn(0, (d.slides.size - 1).coerceAtLeast(0)))
                 LaunchedEffect(list, key) {

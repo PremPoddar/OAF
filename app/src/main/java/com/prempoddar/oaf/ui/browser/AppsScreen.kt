@@ -278,6 +278,7 @@ private fun AppIcon(pkg: String, sizeDp: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> Unit, onForm: (Apks.Form) -> Unit, onParts: (List<File>) -> Unit) {
+    val context = LocalContext.current
     val chosen = remember { mutableStateListOf<File>().apply { addAll(app.apks) } }
     var parts by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {

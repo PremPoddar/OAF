@@ -256,7 +256,8 @@ fun NoticesScreen(onBack: () -> Unit) {
 fun FontScreen(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
-    var sample by remember { mutableStateOf("The quick brown fox jumps over the lazy dog") }
+    val sampleDefault = stringResource(R.string.info_font_sample_text)
+    var sample by remember(sampleDefault) { mutableStateOf(sampleDefault) }
     val fontUnsupported = stringResource(R.string.info_font_unsupported)
     val fontReadFailed = stringResource(R.string.info_font_read_failed)
     val info by produceState<Result<FontInfo>?>(null, source) {
@@ -305,6 +306,7 @@ fun FontScreen(source: DocSource, onBack: () -> Unit) {
                                 "Family" -> stringResource(R.string.info_font_family)
                                 "Style" -> stringResource(R.string.info_font_style)
                                 "Version" -> stringResource(R.string.info_version)
+                                "PostScript" -> stringResource(R.string.info_font_postscript)
                                 "Designer" -> stringResource(R.string.info_font_designer)
                                 "Maker" -> stringResource(R.string.info_font_maker)
                                 "Copyright" -> stringResource(R.string.info_font_copyright)

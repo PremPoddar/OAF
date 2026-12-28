@@ -1,0 +1,1247 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PdfCraft's text, in Persian.
+
+  Translated from values/strings.xml; placeholders (%1$s, %2$d), escapes and markup
+  are kept as in the English. A string left out shows in English.
+-->
+<resources>
+    <string name="app_name" translatable="false">PdfCraft</string>
+    <string name="open_with">باز کردن در PdfCraft</string>
+
+    <!-- Shared: buttons and words used on many screens -->
+    <string name="common_ok">باشه</string>
+    <string name="common_cancel">لغو</string>
+    <string name="common_done">تمام</string>
+    <string name="common_save">ذخیره</string>
+    <string name="common_save_copy">ذخیره یک نسخه</string>
+    <string name="common_delete">حذف</string>
+    <string name="common_back">برگشت</string>
+    <string name="common_share">اشتراک‌گذاری</string>
+    <string name="common_open">باز کردن</string>
+    <string name="common_create">ساختن</string>
+    <string name="common_clear">پاک کردن</string>
+    <string name="common_rename">تغییر نام</string>
+    <string name="common_undo">برگرداندن</string>
+    <string name="common_redo">دوباره انجام دادن</string>
+    <string name="common_play">پخش</string>
+    <string name="common_pause">توقف</string>
+    <string name="common_sign">امضا</string>
+    <string name="common_post">ارسال</string>
+    <string name="common_more_options">گزینه‌های بیشتر</string>
+    <string name="common_password">رمز عبور</string>
+    <string name="common_your_name">نام شما</string>
+    <string name="common_file_name">نام فایل</string>
+    <string name="common_today">امروز</string>
+    <string name="common_yesterday">دیروز</string>
+
+    <!-- Shared: tool names -->
+    <string name="common_tool_edit_pdf">ویرایش PDF</string>
+    <string name="common_tool_read_aloud">خواندن با صدای بلند</string>
+    <string name="common_tool_combine">ترکیب فایل‌ها</string>
+    <string name="common_tool_set_password">گذاشتن رمز عبور</string>
+    <string name="password_choice_this_file">همین فایل</string>
+    <string name="password_choice_new_copy">یک فایل جدید</string>
+    <string name="password_copy_name_title">برای نسخه محافظت‌شده نام بگذارید</string>
+    <string name="password_choice_set_body">رمز عبور را روی همین فایل بگذارید، یا یک نسخه محافظت‌شده ذخیره کنید و فایل اصلی را همان‌طور که هست نگه دارید.</string>
+    <string name="password_choice_remove_body">رمز عبور را از همین فایل بردارید، یا یک نسخه بدون قفل ذخیره کنید و فایل اصلی را قفل‌شده نگه دارید.</string>
+    <string name="common_tool_organize">مرتب کردن صفحه‌ها</string>
+    <string name="common_tool_create_pdf">ساختن PDF</string>
+    <string name="common_tool_compress">فشرده کردن PDF</string>
+    <string name="common_tool_export">خروجی گرفتن از PDF</string>
+    <string name="common_tool_crop">برش صفحه‌ها</string>
+    <string name="common_tool_fill_sign">پر کردن و امضا</string>
+    <string name="common_tool_scan">اسکن</string>
+    <string name="common_tool_more_tools">ابزارهای بیشتر</string>
+    <string name="common_tool_recognize_text">تشخیص متن</string>
+    <string name="common_tool_comment">دیدگاه</string>
+    <string name="common_tool_highlight">برجسته‌کردن</string>
+    <string name="common_tool_underline">زیرخط کشیدن</string>
+    <string name="common_tool_draw">نقاشی</string>
+    <string name="common_tool_sign_digital_id">امضا با شناسه دیجیتال</string>
+
+    <!-- Shared: messages -->
+    <string name="common_file_unreadable">فایل خوانده نشد.</string>
+    <string name="common_wrong_password">رمز عبور اشتباه است.</string>
+
+    <!-- ================================================================== -->
+    <!-- Home, Files, Tools and Search, the tool screens, settings and shared dialogs -->
+    <!-- ================================================================== -->
+    <!-- Home: the bottom bar's tabs (also the Files and Tools screens' titles) -->
+    <string name="home_tab_home">خانه</string>
+    <string name="home_tab_files">فایل‌ها</string>
+    <string name="home_tab_tools">ابزارها</string>
+    <string name="home_tab_search">جست‌وجو</string>
+
+    <!-- Home: header, welcome and the file lists -->
+    <string name="home_settings">تنظیمات</string>
+    <string name="home_welcome">خوش آمدید</string>
+    <string name="home_welcome_back">باز هم خوش آمدید</string>
+    <string name="home_start_with_tool">با یک ابزار شروع کنید</string>
+    <!-- Tabs over Home's file list -->
+    <string name="home_list_recent">اخیر</string>
+    <string name="home_list_starred">ستاره‌دارها</string>
+    <string name="home_list_on_device">روی دستگاه</string>
+    <string name="home_list_view">نمایش فهرستی</string>
+    <string name="home_grid_view">نمایش شبکه‌ای</string>
+    <string name="home_clear_recent">پاک کردن اخیرها</string>
+    <string name="home_sort_by_name">مرتب‌سازی بر اساس نام</string>
+    <string name="home_sort_by_date">مرتب‌سازی بر اساس تاریخ</string>
+    <string name="home_other_files">فایل‌های دیگر روی این گوشی</string>
+    <string name="home_open_file">باز کردن فایل</string>
+    <string name="home_new_scan">اسکن جدید</string>
+
+    <!-- Home: empty lists -->
+    <string name="home_no_recent_title">فایل اخیری نیست</string>
+    <string name="home_no_recent_body">فایل‌هایی که باز کنید اینجا دیده می‌شوند.</string>
+    <string name="home_no_starred_title">فایل ستاره‌داری نیست</string>
+    <string name="home_no_starred_body">از منوی یک فایل به آن ستاره بدهید تا اینجا زود پیدایش کنید.</string>
+    <string name="home_device_files_title">فایل‌های روی دستگاه شما</string>
+    <string name="home_device_files_body">پوشه‌هایی را انتخاب کنید تا PDFهای آن‌ها فهرست شوند؛ مثلاً Documents یا پوشه‌ای داخل Download. فایل‌هایی که از هر جایی باز کنید در «اخیر» می‌مانند.</string>
+    <!-- On this device, before any folder is added: the longer explanation -->
+    <string name="home_device_files_body_long">پوشه‌هایی را انتخاب کنید تا PDFهای آن‌ها فهرست شوند؛ مثلاً Documents یا پوشه‌ای داخل Download (اندروید نمی‌گذارد برنامه‌ها کل پوشه Download را فهرست کنند). PdfCraft فقط پوشه‌هایی را می‌بیند که خودتان انتخاب می‌کنید و فایل‌هایی که از هر جایی باز کنید در «اخیر» می‌مانند.</string>
+    <string name="home_no_pdfs_title">در پوشه‌های شما PDF نیست</string>
+    <string name="home_no_pdfs_body">PDFهای پوشه‌هایی که اضافه کرده‌اید اینجا دیده می‌شوند.</string>
+    <string name="home_add_folder">افزودن پوشه</string>
+
+    <!-- Home: a file's row, and when it was last opened -->
+    <string name="home_just_now">همین الان</string>
+    <!-- Accessibility label of the star icon on a starred file -->
+    <string name="home_starred_description">ستاره‌دار</string>
+    <!-- Accessibility label of the location icon; %1$s is the folder the file is in -->
+    <string name="home_stored_on">ذخیره‌شده در %1$s</string>
+    <!-- Accessibility label of a file's menu button; %1$s is the file name -->
+    <string name="home_more_options_for">گزینه‌های بیشتر برای %1$s</string>
+
+    <!-- Home: ticked files -->
+    <string name="home_clear_selection">پاک کردن انتخاب</string>
+    <plurals name="home_files_selected">
+        <item quantity="one">%d فایل انتخاب شد</item>
+        <item quantity="other">%d فایل انتخاب شد</item>
+    </plurals>
+    <string name="home_remove_from_recent">برداشتن از اخیرها</string>
+    <plurals name="home_delete_files_title">
+        <item quantity="one">%d فایل حذف شود؟</item>
+        <item quantity="other">%d فایل حذف شوند؟</item>
+    </plurals>
+    <string name="home_delete_files_body">از این گوشی حذف می‌شوند.</string>
+    <string name="home_clear_recent_title">فایل‌های اخیر پاک شوند؟</string>
+    <string name="home_clear_recent_body">فهرست فایل‌های اخیر پاک می‌شود. خود فایل‌ها سر جایشان می‌مانند.</string>
+
+    <!-- A file's menu sheet -->
+    <!-- Opens Export PDF for this file; the three dots mean more choices follow -->
+    <string name="home_export_as">خروجی گرفتن به‌صورت...</string>
+    <string name="home_print">چاپ</string>
+    <string name="home_open_with">باز کردن با</string>
+    <!-- Verb: add the file to Starred -->
+    <string name="home_star">ستاره دادن</string>
+    <!-- Verb: take the file off Starred -->
+    <string name="home_unstar">برداشتن ستاره</string>
+    <!-- Verb: make a copy of the file next to it -->
+    <string name="home_duplicate">کپی کردن</string>
+    <string name="home_enter_name">نام را وارد کنید</string>
+    <string name="home_delete_file_title">فایل حذف شود؟</string>
+    <!-- %1$s is the file name -->
+    <string name="home_delete_file_body">مطمئنید می‌خواهید \'%1$s\' را برای همیشه حذف کنید؟</string>
+
+    <!-- Files tab -->
+    <string name="home_on_this_device">روی این دستگاه</string>
+    <string name="home_photos">عکس‌ها</string>
+    <string name="home_look_in_other_folders">نگاه کردن در پوشه‌های دیگر</string>
+    <!-- Verb: look for PDFs again -->
+    <string name="home_refresh">تازه‌سازی</string>
+    <!-- %1$s is the name of a folder the user added -->
+    <string name="home_stop_listing">دیگر %1$s فهرست نشود</string>
+    <string name="home_looking_for_pdfs">در حال گشتن دنبال PDFها…</string>
+    <!-- Heading over files at the top of the phone's storage, in capitals like the folder headings -->
+    <string name="home_internal_storage">حافظه داخلی</string>
+
+    <!-- Tools tab: categories -->
+    <string name="home_category_all">همه</string>
+    <!-- Category of tools for reading PDFs -->
+    <string name="home_category_read">خواندن</string>
+    <!-- Category of tools that make new PDFs -->
+    <string name="home_category_create">ساختن</string>
+    <!-- Category of tools that change PDFs -->
+    <string name="home_category_edit">ویرایش</string>
+    <!-- Category of tools that turn PDFs into other files -->
+    <string name="home_category_convert">تبدیل</string>
+
+    <!-- Tools tab: tool names and one line about each -->
+    <string name="home_tool_add_comment">افزودن دیدگاه</string>
+    <string name="home_about_fill_sign">فرم‌ها را پر کنید و امضا کنید</string>
+    <string name="home_about_comment">دیدگاه بگذارید، برجسته کنید و نقاشی کنید</string>
+    <string name="home_about_read_aloud">به یک PDF گوش دهید</string>
+    <string name="home_about_create">عکس‌ها و متن را به PDF تبدیل کنید</string>
+    <string name="home_about_scan">کاغذ را با دوربین اسکن کنید</string>
+    <string name="home_about_combine">چند فایل را در یک PDF به هم وصل کنید</string>
+    <string name="home_about_organize">صفحه‌ها را جابه‌جا، بچرخانید، حذف و اضافه کنید</string>
+    <string name="home_about_crop">حاشیه‌ها را ببرید یا اندازه صفحه را عوض کنید</string>
+    <string name="home_about_edit">متن و عکس‌ها را عوض کنید</string>
+    <string name="home_about_compress">PDF را کوچک‌تر کنید</string>
+    <string name="home_about_export">PDF را به‌صورت سند، صفحه‌گسترده، اسلاید یا عکس ذخیره کنید</string>
+    <string name="home_about_protect">با رمز عبور از PDF محافظت کنید</string>
+
+    <!-- Search tab -->
+    <string name="home_search_your_files">در فایل‌هایتان جست‌وجو کنید</string>
+    <string name="home_search_empty_body">PDFهای روی این گوشی را با نام پیدا کنید.</string>
+    <string name="home_recent_searches">جست‌وجوهای اخیر</string>
+    <!-- Accessibility label; %1$s is a past search -->
+    <string name="home_remove_search">حذف %1$s</string>
+    <plurals name="home_search_results">
+        <item quantity="one">%d نتیجه روی این دستگاه</item>
+        <item quantity="other">%d نتیجه روی این دستگاه</item>
+    </plurals>
+    <!-- Search result order -->
+    <string name="home_sort_relevant">مرتبط‌ترین</string>
+    <string name="home_sort_name_az">نام A→Z</string>
+    <string name="home_sort_name_za">نام Z→A</string>
+    <string name="home_sort_oldest">کمتر تازه تغییر کرده</string>
+    <string name="home_sort_newest">تازه‌تر تغییر کرده</string>
+    <string name="home_no_results">نتیجه‌ای نیست</string>
+    <string name="home_no_results_body">املا را بررسی کنید یا نام کوتاه‌تری را امتحان کنید.</string>
+
+    <!-- Settings -->
+    <string name="home_about_app">درباره PdfCraft</string>
+    <string name="home_preferences">ترجیح‌ها</string>
+    <string name="home_help_support">راهنما و پشتیبانی</string>
+    <string name="home_help">راهنما</string>
+    <string name="home_report_problem">گزارش یک مشکل یا درخواست یک قابلیت</string>
+    <string name="home_leaving_title">خارج شدن از PdfCraft</string>
+    <string name="home_continue">ادامه</string>
+    <string name="home_leaving_body">این کار یک صفحه وب را در مرورگر شما باز می‌کند.</string>
+
+
+    <!-- Settings: Preferences -->
+    <string name="home_section_notifications">اعلان‌ها</string>
+    <string name="home_no_notifications">PdfCraft اعلان نمی‌فرستد.</string>
+    <string name="home_section_suggestions">پیشنهاد خودکار</string>
+    <string name="home_offer_suggestions">هنگام پر کردن فرم‌ها، کلمه‌هایی را که قبلاً استفاده کرده‌ای پیشنهاد بده</string>
+    <string name="home_clear_suggestions">پاک کردن پیشنهادها</string>
+    <!-- Section heading and dialog title (also asked the first time a comment is made) -->
+    <string name="home_author_title">نام تو روی دیدگاه‌ها</string>
+    <string name="home_author_hint">برای وارد کردن نامت بزن تا روی دیدگاه‌هایت نشان داده شود</string>
+    <string name="home_section_screen">تنظیم صفحه</string>
+    <string name="home_keep_screen_on">روشن نگه داشتن صفحه</string>
+    <string name="home_keep_screen_on_body">وقتی می‌خوانی صفحه را روشن نگه می‌دارد، تا ۳۰ دقیقه بدون لمس.</string>
+    <string name="home_eink_mode">حالت E-ink</string>
+    <string name="home_eink_mode_body">برای صفحه‌های کاغذ الکترونیکی: سیاه و سفید بدون پس‌زمینه خاکستری، بدون انیمیشن، و صفحه‌هایی که همان‌جا که انگشتت را برمی‌داری می‌ایستند. تنظیم حذف انیمیشن‌های Android هم انیمیشن‌ها را خاموش می‌کند.</string>
+    <string name="home_section_keyboard">صفحه‌کلید</string>
+    <string name="home_keyboard_shortcuts">میانبرهای صفحه‌کلید</string>
+    <!-- N, P, Page Down, Page Up, Ctrl+P, Ctrl, + and − are keys on the keyboard -->
+    <string name="home_keyboard_shortcuts_body">با صفحه‌کلید وصل‌شده: N یا Page Down برای صفحه بعدی، P یا Page Up برای صفحه قبلی، کلیدهای جهت‌دار برای پیمایش، Ctrl+P برای چاپ، Ctrl و + یا − برای بزرگ‌نمایی.</string>
+    <string name="home_section_extra">قابلیت‌های اضافی</string>
+    <string name="home_extra_body">تغییرهای اختیاری در ظاهر و کارکرد PdfCraft.</string>
+    <string name="home_status_bar_in_documents">نشان دادن نوار وضعیت در سندها</string>
+    <string name="home_status_bar_in_documents_body">نوار وضعیت همراه نوار ابزارها نشان داده می‌شود. وقتی برای پنهان کردنشان بزنی، صفحه کل نمایش را می‌گیرد، دور دوربین هم همین‌طور.</string>
+    <string name="home_search_count">نشان دادن تعداد نتایج جست‌وجو</string>
+    <string name="home_search_count_body">جست‌وجو در سند نشان می‌دهد روی کدام نتیجه هستی و چند نتیجه هست، مثلاً ۳ از ۱۲.</string>
+    <string name="home_two_pages_on_phones">نمایش دوصفحه‌ای در گوشی‌ها</string>
+    <string name="home_two_pages_on_phones_body">تنظیمات نمایش در گوشی هم دو صفحه و دو صفحه با صفحه جلد را پیشنهاد می‌دهد، در حالت افقی به درد می‌خورد. تبلت‌ها همیشه این‌ها را دارند.</string>
+    <string name="home_properties_in_menu">ویژگی‌های سند در منو</string>
+    <string name="home_properties_in_menu_body">منوی ⋮ در یک سند، ویژگی‌های سند را می‌گیرد: نام، اندازه و جای فایل، عنوان، نویسنده و جزئیات دیگرش، نسخه PDF، اندازه صفحه و امنیت.</string>
+    <string name="home_scan_folder">پوشه اسکن‌ها</string>
+    <!-- %1$s: a folder's name, or home_scan_folder_downloads -->
+    <string name="home_scan_folder_body">اسکن‌های جدید در %1$s ذخیره می‌شوند.</string>
+    <string name="home_scan_folder_downloads">دانلودها</string>
+    <string name="home_scan_folder_reset">ذخیره اسکن‌ها در دانلودها</string>
+
+    <!-- Settings: About PdfCraft -->
+    <string name="home_section_about">درباره</string>
+    <!-- %1$s is the app's version, %2$s the engine's version -->
+    <string name="home_version">نسخه %1$s (موتور %2$s)</string>
+    <string name="home_version_copied">نسخه کپی شد</string>
+    <string name="home_section_legal">قانونی</string>
+    <!-- Also the title of the licences screen -->
+    <string name="home_licences">مجوزهای متن‌باز</string>
+    <string name="home_source_code">کد منبع</string>
+    <string name="home_engine">موتور PdfCraft</string>
+    <!-- Keep the licence names (MIT, Apache-2.0) and the trademark notice -->
+    <string name="home_legal_notice">PdfCraft برای Android روی موتور Rust مربوط به PdfCraft ساخته شده است. MIT OR Apache-2.0. PdfCraft وابسته به Adobe نیست؛ Acrobat نشان تجاری Adobe Inc. است.</string>
+
+    <!-- Tool screens: Compress PDF -->
+    <string name="tools_compress_action">فشرده‌سازی</string>
+    <string name="tools_compression_level">سطح فشرده‌سازی:</string>
+    <string name="tools_compress_high">فشرده‌سازی زیاد</string>
+    <string name="tools_compress_high_desc">کوچک‌ترین فایل، تصویرها نرم‌تر</string>
+    <string name="tools_compress_medium">فشرده‌سازی متوسط</string>
+    <string name="tools_compress_medium_desc">اندازه و کیفیت متعادل فایل</string>
+    <string name="tools_compress_low">فشرده‌سازی کم</string>
+    <string name="tools_compress_low_desc">فایل بزرگ‌تر، تصویرها واضح‌تر</string>
+
+    <!-- Tool screens: Set password -->
+    <string name="tools_about_passwords">درباره رمز عبورها</string>
+    <string name="tools_protect_intro">برای محافظت از این فایل یک رمز عبور انتخاب کن.</string>
+    <!-- The * marks a field that must be filled in -->
+    <string name="tools_new_password">رمز عبور جدید *</string>
+    <!-- The * marks a field that must be filled in -->
+    <string name="tools_repeat_password">رمز عبور را دوباره وارد کن *</string>
+    <string name="tools_password_rule">از ۶ تا ۱۲۸ نویسه استفاده کن: حرف، عدد و نشانه، بدون فاصله.</string>
+    <string name="tools_password_mismatch">رمز عبورها یکی نیستند.</string>
+    <!-- "Remove password" is the name of a command in the viewer -->
+    <string name="tools_about_passwords_body">نسخه با AES-256 رمزگذاری می‌شود. رمز عبور را امن نگه دار: قابل بازیابی نیست. برای برداشتن رمز عبور بعداً، نسخه را با آن باز کن و «برداشتن رمز عبور» را انتخاب کن.</string>
+
+    <!-- Tool screens: Export PDF -->
+    <string name="tools_export_action">خروجی گرفتن</string>
+    <!-- Tab: export as an office document -->
+    <string name="tools_export_document">سند</string>
+    <!-- Tab: export each page as a picture -->
+    <string name="tools_export_image">تصویر</string>
+    <string name="tools_export_not_allowed">تنظیمات امنیتی این سند اجازه خروجی گرفتن از متنش را نمی‌دهد. به‌جای آن از صفحه‌هایش تصویر خروجی بگیر.</string>
+    <!-- File formats: product and format names, usually left as they are -->
+    <string name="tools_format_word">Word (docx)</string>
+    <string name="tools_format_rtf">Rich Text Format (rtf)</string>
+    <string name="tools_format_excel">Excel (xlsx)</string>
+    <string name="tools_format_powerpoint">PowerPoint (pptx)</string>
+    <string name="tools_format_jpeg">JPEG (jpeg)</string>
+    <string name="tools_format_png">PNG (png)</string>
+
+    <!-- Tool screens: Create PDF -->
+    <string name="tools_create_title">فایل‌ها را برای ساخت PDF انتخاب کن</string>
+    <string name="tools_browse_files">مرور فایل‌ها</string>
+    <string name="tools_or_make_new">یا یکی جدید بساز</string>
+    <string name="tools_scan_document">اسکن کردن یک سند</string>
+
+    <!-- Tool screens: Combine files -->
+    <!-- Title once two or more files are chosen -->
+    <plurals name="tools_file_count">
+        <item quantity="one">%d فایل</item>
+        <item quantity="other">%d فایل</item>
+    </plurals>
+    <string name="tools_add_files">افزودن فایل‌ها</string>
+    <string name="tools_combine_too_many">چند فایل را حذف کن: حداکثر ۱۲ فایل را می‌شود ترکیب کرد.</string>
+    <string name="tools_drag_to_reorder">برای جابه‌جا کردن بکش</string>
+    <!-- Accessibility label; %1$s is the file name -->
+    <string name="tools_remove_file">حذف %1$s</string>
+    <string name="tools_file_removed">فایل حذف شد</string>
+    <string name="tools_combine_as_pdf">ترکیب به‌صورت PDF</string>
+    <string name="tools_combine_name_title">برای فایل ترکیب‌شده نام بگذار</string>
+
+    <!-- Tool screens: Crop pages and the scan's crop -->
+    <string name="tools_all_pages">همه صفحه‌ها</string>
+    <string name="tools_current_page">صفحه فعلی</string>
+    <string name="tools_previous_page">صفحه قبلی</string>
+    <string name="tools_next_page">صفحه بعدی</string>
+    <!-- %1$d is the page number -->
+    <string name="tools_page_number">صفحه %1$d</string>
+    <!-- Verb: put the crop back to the whole page -->
+    <string name="tools_reset">بازنشانی</string>
+    <!-- Verb (button) and the title of the scan's crop screen -->
+    <string name="tools_crop">برش</string>
+    <string name="tools_auto_detect">تشخیص خودکار</string>
+    <string name="tools_no_crop">بدون برش</string>
+
+    <!-- Tool screens: Scan -->
+    <!-- %1$d is the page shown, %2$d the number of pages -->
+    <string name="tools_page_of">صفحه %1$d از %2$d</string>
+    <string name="tools_save_pdf">ذخیره PDF</string>
+    <!-- Accessibility label of the new file's name; %1$s is the name -->
+    <string name="tools_scan_name_description">نام فایل: %1$s. تغییر</string>
+    <string name="tools_scan_empty">از هر صفحه عکس بگیر</string>
+    <string name="tools_add_page">افزودن صفحه</string>
+    <!-- Verb: take this page's photo again -->
+    <string name="tools_retake">عکس دوباره</string>
+    <!-- Looks a scanned page can have -->
+    <string name="tools_filter_original">اصلی</string>
+    <string name="tools_filter_auto_colour">رنگ خودکار</string>
+    <string name="tools_filter_grayscale">خاکستری</string>
+    <string name="tools_filter_whiteboard">تخته سفید</string>
+    <string name="tools_filter_light_text">متن روشن</string>
+
+    <!-- App dialogs: the first comment's name prompt -->
+    <!-- Verb: go on without entering a name -->
+    <string name="root_skip">رد کردن</string>
+    <string name="root_author_prompt_body">یک نام اضافه کن تا معلوم شود هر دیدگاه را چه کسی نوشته است. بعداً می‌توانی در تنظیمات تغییرش بدهی.</string>
+
+    <!-- App dialogs: a file that can't be written back -->
+    <string name="root_read_only_title">فایل فقط‌خواندنی است</string>
+    <!-- Verb: throw the changes away -->
+    <string name="root_discard">دور انداختن</string>
+    <!-- %1$s is the file name -->
+    <string name="root_read_only_body">تغییرهایت در %1$s جایی که فایل هست ذخیره نمی‌شود. برای نگه داشتنشان یک نسخه ذخیره کن.</string>
+
+    <!-- App dialogs: a link in a document -->
+    <string name="root_open_link_title">باز کردن صفحه وب</string>
+    <!-- %1$s is the web site's address -->
+    <string name="root_open_link_body">می‌خواهی صفحه %1$s را باز کنی؟</string>
+
+    <!-- App dialogs: bookmarks and Reading Mode -->
+    <string name="root_delete_bookmarks_title">همه نشانک‌ها حذف شوند؟</string>
+    <string name="root_delete_all">حذف همه</string>
+    <string name="root_delete_bookmarks_body">همه نشانک‌های این سند حذف می‌شوند.</string>
+    <string name="root_reading_mode_title">حالت خواندن</string>
+    <!-- "Continuous", "Single page" and "View settings" are names shown in the viewer -->
+    <string name="root_reading_mode_body">ابزارها روی خود صفحه کار می‌کنند. برای استفاده از این ابزار، در تنظیمات نمایش «پیوسته» یا «تک‌صفحه» را انتخاب کن.</string>
+
+    <!-- App dialogs: a password-protected file -->
+    <string name="root_enter_password">وارد کردن رمز عبور</string>
+    <!-- %1$s is the file name (shown in italics) -->
+    <string name="root_password_body">%1$s محافظت شده است. لطفاً برای باز کردن سند رمز عبور را وارد کن.</string>
+
+    <!-- Open-source licences: the parts that are not names -->
+    <string name="root_licence_pdfcraft">PdfCraft (موتور و برنامه)</string>
+    <string name="root_licence_pdfcraft_terms">MIT OR Apache-2.0، توسط storytold و مشارکت‌کننده‌ها</string>
+    <string name="root_licence_lucide">نمادهای Lucide</string>
+    <string name="root_licence_inter">فونت Inter</string>
+    <string name="root_licence_dancing_script">فونت Dancing Script (امضاهای تایپ‌شده)</string>
+    <string name="root_licence_foxit">فونت‌های Foxit (برای PDFهایی که فونت‌های استانداردشان را جاسازی نمی‌کنند)</string>
+    <string name="root_licence_cmaps">منابع Adobe CMap (برای خواندن PDFهای چینی، ژاپنی و کره‌ای)</string>
+    <string name="root_licence_ocrs">مدل‌های تشخیص متن (ocrs)</string>
+    <string name="root_licence_ocrs_terms">CC-BY-SA-4.0، Robert Knight؛ آموزش‌دیده روی HierText</string>
+    <string name="root_licence_rust">hayro، lopdf، boa و وابستگی‌های Rust دیگر موتور</string>
+    <string name="root_licence_rust_terms">MIT، Apache-2.0 و مجوزهای سازگار؛ NOTICE در منبع را ببین</string>
+
+    <!-- Shared controls -->
+    <!-- Accessibility label of the area behind a bottom sheet -->
+    <string name="ui_close_sheet">بستن برگه</string>
+    <string name="ui_show_password">نشان دادن رمز عبور</string>
+    <string name="ui_hide_password">پنهان کردن رمز عبور</string>
+
+    <!-- ================================================================== -->
+    <!-- The viewer: bars, page overlays, Read aloud, voice comments, Organize pages -->
+    <!-- ================================================================== -->
+    <!-- Viewer: the bottom quick toolbar's shortcut chips -->
+    <string name="viewer_star_file">ستاره‌دار کردن این فایل</string>
+    <string name="viewer_unstar_file">برداشتن ستاره این فایل</string>
+
+    <!-- Viewer: the top bar and its Undo menu -->
+    <!-- Translator note: what Undo and Redo would take back while drawing; shown after "Undo" / "Redo" (viewer_undo_named). -->
+    <string name="viewer_undo_drawing">طراحی</string>
+    <!-- Translator note: accessibility label of the Undo button that opens a small Undo / Redo menu. -->
+    <string name="viewer_undo_or_redo">واگردانی یا انجام دوباره</string>
+    <!-- Translator note: %1$s is what would be undone, for example "Drawing" or the name of an edit. -->
+    <string name="viewer_undo_named">واگردانی %1$s</string>
+    <!-- Translator note: %1$s is what would be redone, for example "Drawing" or the name of an edit. -->
+    <string name="viewer_redo_named">انجام دوباره %1$s</string>
+    <string name="viewer_find_in_document">جست‌وجو در سند</string>
+
+    <!-- Viewer: Find in the top bar -->
+    <!-- Translator note: accessibility label of the arrow that closes Find. -->
+    <string name="viewer_collapse">بستن</string>
+    <!-- Translator note: go to the previous search result. -->
+    <string name="viewer_find_previous">قبلی</string>
+    <!-- Translator note: go to the next search result. -->
+    <string name="viewer_find_next">بعدی</string>
+
+    <!-- Viewer: the quick toolbar's handle and the tool sub-toolbars -->
+    <string name="viewer_show_shortcuts">نشان دادن میان‌برها</string>
+    <string name="viewer_hide_shortcuts">پنهان کردن میان‌برها</string>
+    <!-- Translator note: accessibility label of the button that picks a tool's colour. -->
+    <string name="viewer_colour">رنگ</string>
+
+    <!-- Viewer: the hint a tool shows when it starts -->
+    <string name="viewer_hint_highlight">برای برجسته‌کردن، روی متن بکشید</string>
+    <string name="viewer_hint_underline">برای زیرخط‌دار کردن، روی متن بکشید</string>
+    <string name="viewer_hint_strikethrough">برای خط زدن روی متن، روی آن بکشید</string>
+    <string name="viewer_hint_draw">با یک انگشت بکشید، با دو انگشت حرکت کنید</string>
+    <string name="viewer_hint_comment">جایی را که دیدگاه باید باشد لمس کنید</string>
+    <string name="viewer_hint_text">برای افزودن متن لمس کنید</string>
+    <string name="viewer_hint_fill_sign">جایی را که می‌خواهید متن بنویسید لمس کنید</string>
+
+    <!-- Viewer: Add image sheet -->
+    <string name="viewer_add_image">افزودن عکس</string>
+    <string name="viewer_image_from_photos">از عکس‌ها</string>
+    <string name="viewer_image_from_camera">از دوربین</string>
+
+    <!-- Viewer: the green banner a finished job leaves -->
+    <!-- Translator note: accessibility label of the X that closes the banner. -->
+    <string name="viewer_close">بستن</string>
+
+    <!-- Viewer: the scrubber and Go to page -->
+    <!-- Translator note: %1$d is the current page number, %2$d the number of pages. -->
+    <string name="viewer_page_of">صفحهٔ %1$d از %2$d</string>
+    <!-- Under the page number in the box shown while the scrubber is dragged: "of 42" -->
+    <string name="viewer_scrub_of">از %1$d</string>
+    <string name="viewer_go_to_page">رفتن به صفحه</string>
+    <!-- Translator note: the range of page numbers that can be entered; %1$d is the last page. -->
+    <string name="viewer_go_to_page_range">۱ - %1$d</string>
+    <string name="viewer_enter_page_number">شمارهٔ صفحه را وارد کنید</string>
+    <!-- Translator note: link back to the page the last jump came from; %1$d is its number. -->
+    <string name="viewer_back_to_page">برگشت به صفحهٔ %1$d</string>
+
+    <!-- Viewer: the menu by selected text -->
+    <string name="viewer_add_comment">افزودن دیدگاه</string>
+    <string name="viewer_strikethrough">خط زدن روی متن</string>
+    <string name="viewer_edit_text">ویرایش متن</string>
+    <string name="viewer_zoom_in">بزرگ‌نمایی</string>
+    <string name="viewer_zoom_out">کوچک‌نمایی</string>
+    <string name="viewer_search_count">%1$d از %2$d</string>
+    <string name="viewer_read_from_here">خواندن از اینجا</string>
+    <string name="viewer_copy_text">کپی کردن متن</string>
+    <!-- Translator note: accessibility labels of the two handles at the ends of selected text. -->
+    <string name="viewer_selection_start">شروع انتخاب</string>
+    <string name="viewer_selection_end">پایان انتخاب</string>
+
+    <!-- Viewer: typing a note, a reply or free text -->
+    <string name="viewer_write_note">یادداشت بنویسید</string>
+    <string name="viewer_write_reply">پاسخ بنویسید</string>
+    <!-- Translator note: placeholder in the box where text is typed onto the page. -->
+    <string name="viewer_add_text">افزودن متن</string>
+
+    <!-- Viewer: Reading Mode -->
+    <string name="viewer_reading_hint">برای بزرگ‌تر شدن متن، دو انگشت را از هم باز کنید یا دوبار لمس کنید.</string>
+    <string name="viewer_reading_no_text">این صفحه متنی برای بازچینی ندارد.</string>
+
+    <!-- Read Aloud: the player -->
+    <string name="read_aloud_no_voice">برای بلند خواندن، این گوشی باید صدای تبدیل متن به گفتار داشته باشد.</string>
+    <string name="read_aloud_open_player">باز کردن پخش‌کننده</string>
+    <string name="read_aloud_close_player">بستن پخش‌کننده</string>
+    <string name="read_aloud_read_again">دوباره بخوان</string>
+    <string name="read_aloud_back_15">۱۵ ثانیه به عقب</string>
+    <string name="read_aloud_forward_15">۱۵ ثانیه به جلو</string>
+    <!-- Translator note: opens the choice of the language the voice reads in. -->
+    <string name="read_aloud_voice">صدا</string>
+    <string name="read_aloud_choose_language">انتخاب زبان</string>
+    <string name="read_aloud_voice_settings">تنظیمات صدا</string>
+
+    <!-- Voice comments: recording -->
+    <string name="voice_record_comment">ضبط دیدگاه صوتی</string>
+    <string name="voice_mic_failed">میکروفون شروع نشد. شاید برنامهٔ دیگری دارد از آن استفاده می‌کند.</string>
+    <string name="voice_nothing_recorded">چیزی ضبط نشد.</string>
+    <string name="voice_limit_warning">ضبط در ۳۰ دقیقه متوقف می‌شود.</string>
+    <string name="voice_recording">در حال ضبط…</string>
+    <string name="voice_playing">در حال پخش…</string>
+    <string name="voice_listen_first">قبل از فرستادن، به ضبطتان گوش بدهید</string>
+    <string name="voice_stop_recording">توقف ضبط</string>
+    <string name="voice_record_again">دوباره ضبط کن</string>
+
+    <!-- Voice comments: playing one back in its panel -->
+    <string name="voice_cannot_play">این ضبط پخش نمی‌شود.</string>
+    <string name="voice_play_audio">پخش صدا</string>
+    <!-- Translator note: the type of a comment as comment lists name it. -->
+    <string name="voice_comment_kind">دیدگاه صوتی</string>
+
+    <!-- Voice comments: the microphone was refused before -->
+    <string name="voice_mic_title">از میکروفون استفاده شود؟</string>
+    <string name="voice_mic_rationale">PdfCraft برای ضبط دیدگاه صوتی به میکروفون نیاز دارد. می‌توانید در تنظیمات برنامه اجازه بدهید.</string>
+    <string name="voice_open_settings">باز کردن تنظیمات</string>
+    <string name="voice_not_now">الآن نه</string>
+
+    <!-- Pages: the grid of pages and organizing -->
+    <string name="pages_title">صفحه‌ها</string>
+    <string name="pages_select">انتخاب صفحه‌ها</string>
+    <!-- Translator note: the title while organizing; %1$d is how many pages are ticked. -->
+    <plurals name="pages_selected_count">
+        <item quantity="one">%1$d انتخاب شد</item>
+        <item quantity="other">%1$d انتخاب شد</item>
+    </plurals>
+    <!-- Translator note: accessibility label of a page's thumbnail; %1$d is its number. -->
+    <string name="pages_page">صفحهٔ %1$d</string>
+    <string name="pages_insert_page">درج صفحه</string>
+    <string name="pages_extract">جدا کردن</string>
+    <!-- Translator note: rotate the selected pages a quarter turn to the left. Keep it short. -->
+    <string name="pages_rotate_left">چپ</string>
+    <!-- Translator note: rotate the selected pages a quarter turn to the right. Keep it short. -->
+    <string name="pages_rotate_right">راست</string>
+
+    <!-- Pages: Insert sheet (where the new pages go, and what they are) -->
+    <string name="pages_insert">درج</string>
+    <string name="pages_at_start">در آغاز</string>
+    <string name="pages_at_end">در پایان</string>
+    <!-- Translator note: %1$d is a page number. -->
+    <string name="pages_after_page">بعد از صفحهٔ %1$d</string>
+    <!-- Translator note: %1$d is a page number. -->
+    <string name="pages_before_page">قبل از صفحهٔ %1$d</string>
+    <string name="pages_blank_page">صفحهٔ خالی</string>
+    <string name="pages_from_file">از فایل دیگر</string>
+    <string name="pages_from_scan">از اسکن</string>
+
+    <!-- ================================================================== -->
+    <!-- The viewer's sheets: More, comments, lists, page menu, digital signatures -->
+    <!-- ================================================================== -->
+    <!-- Digital signatures: placing the signature box on a page -->
+    <string name="sign_place_hint">جایی که امضا باید باشد یک کادر بکشید</string>
+
+    <!-- Digital signatures: the Sign with a digital ID screen -->
+    <string name="sign_section_id">شناسهٔ دیجیتال</string>
+    <!-- Translator note: .p12 and .pfx are file extensions; keep them as they are -->
+    <string name="sign_no_id">هنوز شناسهٔ دیجیتال ندارید. فایل .p12 یا .pfx را که به شما داده‌اند اضافه کنید، یا برای خودتان یکی بسازید.</string>
+    <string name="sign_add_id_file">افزودن فایل شناسهٔ دیجیتال</string>
+    <!-- Translator note: both a button and the title of the screen it opens -->
+    <string name="sign_create_id">ساختن شناسهٔ دیجیتال</string>
+    <string name="sign_section_appearance">ظاهر</string>
+    <!-- Translator note: how the signature looks: only the signer's name and the date -->
+    <string name="sign_look_name">فقط نام</string>
+    <!-- Translator note: how the signature looks: the signer's name typed in a script font -->
+    <string name="sign_look_typed">نام تایپ‌شده</string>
+    <!-- Translator note: how the signature looks: the signature the reader drew in Fill & Sign -->
+    <string name="sign_look_drawn">امضای من</string>
+    <string name="sign_look_name_about">نام و تاریخ شما در کادر.</string>
+    <string name="sign_look_typed_about">نام شما با فونت دست‌نویس، همراه با نام و تاریخ در کنارش.</string>
+    <!-- Translator note: Fill & Sign is the name of a tool in the app -->
+    <string name="sign_look_drawn_about">امضای ذخیره‌شدهٔ شما در پر کردن و امضا، همراه با نام و تاریخ در کنارش.</string>
+    <!-- Translator note: Fill & Sign is the name of a tool in the app -->
+    <string name="sign_look_drawn_missing">اول در پر کردن و امضا یک امضا بسازید.</string>
+    <string name="sign_section_reason">دلیل (اختیاری)</string>
+    <string name="sign_reason_hint">مثلاً: این سند را تأیید می‌کنم</string>
+    <string name="sign_section_location">مکان (اختیاری)</string>
+    <string name="sign_location_hint">شهر یا مکان</string>
+    <!-- Translator note: %1$s is the name on the digital ID -->
+    <string name="sign_section_password">رمز عبور %1$s</string>
+    <!-- Translator note: the hint in the password field, and the title of the dialog asking for the password of a digital ID file being added -->
+    <string name="sign_id_password">رمز عبور شناسهٔ دیجیتال</string>
+    <string name="sign_saves_note">امضا کردن سند را ذخیره می‌کند. هر کسی آن را باز کند می‌تواند ببیند از آن موقع تغییری نکرده است؛ تغییرهایی که بعد از امضا داده شوند کنار امضا نشان داده می‌شوند.</string>
+
+    <!-- Digital signatures: a digital ID in the list -->
+    <!-- Translator note: %1$s is a date -->
+    <string name="sign_id_expired">این شناسهٔ دیجیتال در %1$s منقضی شده است.</string>
+    <!-- Translator note: %1$s is a date -->
+    <string name="sign_id_not_yet_valid">این شناسهٔ دیجیتال تا %1$s معتبر نیست.</string>
+    <string name="sign_id_self_signed">خودامضا</string>
+    <!-- Translator note: %1$s is the name of whoever issued the certificate -->
+    <string name="sign_id_issued_by">صادرشده از طرف %1$s</string>
+    <!-- Translator note: %1$s is a date -->
+    <string name="sign_id_valid_until">معتبر تا %1$s</string>
+    <!-- Translator note: accessibility label of the delete button. %1$s is the person's name on the digital ID -->
+    <string name="sign_remove_id_description">حذف شناسهٔ دیجیتال %1$s</string>
+    <string name="sign_remove_id_title">شناسهٔ دیجیتال حذف شود؟</string>
+    <string name="sign_remove">حذف</string>
+    <!-- Translator note: %1$s is the person's name on the digital ID -->
+    <string name="sign_remove_id_message">شناسهٔ دیجیتال %1$s از PdfCraft حذف می‌شود. سندهایی که قبلاً با آن امضا شده‌اند امضایشان را نگه می‌دارند.</string>
+
+    <!-- Digital signatures: the password of a digital ID file being added -->
+    <string name="sign_add">افزودن</string>
+    <!-- Translator note: %1$s is the file's name -->
+    <string name="sign_id_password_prompt">رمز عبوری را که از %1$s محافظت می‌کند وارد کنید.</string>
+
+    <!-- Digital signatures: the Create a digital ID screen -->
+    <string name="sign_create_about">شناسهٔ دیجیتالی که اینجا ساخته شود خودامضاست: سندی که با آن امضا کنید هر تغییری را که بعد از امضا داده شود نشان می‌دهد، اما کس دیگری تأیید نمی‌کند که این شما هستید. برای آن کار، از فایل شناسه‌ای استفاده کنید که یک سازمان یا مرکز صدور گواهی به شما می‌دهد.</string>
+    <string name="sign_section_name">نام</string>
+    <string name="sign_section_email">ایمیل (اختیاری)</string>
+    <!-- Translator note: an example email address shown in the empty field -->
+    <string name="sign_email_hint">name@example.com</string>
+    <string name="sign_section_organisation">سازمان (اختیاری)</string>
+    <string name="sign_organisation_hint">شرکت یا سازمان</string>
+    <string name="sign_password_hint">دست‌کم ۸ نویسه</string>
+    <string name="sign_password_again">رمز عبور را دوباره وارد کنید</string>
+    <string name="sign_password_short">رمز عبور باید دست‌کم ۸ نویسه داشته باشد.</string>
+    <string name="sign_password_mismatch">رمزهای عبور با هم یکی نیستند.</string>
+    <string name="sign_password_note">PdfCraft رمز عبور را نگه نمی‌دارد و نمی‌تواند آن را برگرداند: هر بار که امضا می‌کنید باید آن را وارد کنید.</string>
+
+    <!-- Digital signatures: tapping an empty signature field -->
+    <string name="sign_add_your_signature">افزودن امضای شما</string>
+
+    <!-- Digital signatures: the Signatures sheet -->
+    <string name="sign_signatures">امضاها</string>
+    <string name="sign_none">این سند هیچ امضایی ندارد.</string>
+    <string name="sign_unknown_signer">امضاکنندهٔ ناشناس</string>
+    <string name="sign_empty_field">جای امضای خالی</string>
+    <!-- Translator note: a certifying signature, one that says which changes the document still allows -->
+    <string name="sign_certified">تأییدشده</string>
+    <string name="sign_add_signature">افزودن امضای دیجیتال</string>
+    <string name="sign_status_unsigned">هنوز امضا نشده</string>
+    <string name="sign_status_valid">معتبر</string>
+    <string name="sign_status_invalid">نامعتبر</string>
+    <!-- Translator note: the signature is intact, but the signer isn't among the trusted ones -->
+    <string name="sign_status_unknown">امضاکننده تأیید نشده</string>
+
+    <!-- Digital signatures: a signature's details -->
+    <!-- Translator note: %1$s is the reason the signer gave -->
+    <string name="sign_detail_reason">دلیل: %1$s</string>
+    <!-- Translator note: %1$s is the place the signer gave -->
+    <string name="sign_detail_location">مکان: %1$s</string>
+    <string name="sign_detail_cert_self_signed">گواهی: خودامضا</string>
+    <!-- Translator note: %1$s is the name of whoever issued the certificate -->
+    <string name="sign_detail_cert_issued_by">گواهی: صادرشده توسط %1$s</string>
+    <!-- Translator note: %1$s is the date the certificate stops being valid -->
+    <string name="sign_detail_valid_until">معتبر تا: %1$s</string>
+    <string name="sign_detail_certified_no_changes">تأییدشده: هیچ تغییری مجاز نیست</string>
+    <string name="sign_detail_certified_forms">تأییدشده: پر کردن فرم مجاز است</string>
+    <string name="sign_detail_certified_comments">تأییدشده: پر کردن فرم و دیدگاه گذاشتن مجاز است</string>
+    <string name="sign_detail_changes_none">تغییرها از زمان امضا: هیچ‌کدام</string>
+    <string name="sign_detail_changes_allowed">تغییرها از زمان امضا: فقط تغییرهای مجاز</string>
+    <!-- Translator note: %1$s lists the changes, as the PDF engine describes them -->
+    <string name="sign_detail_changes_allowed_list">تغییرها از زمان امضا: فقط تغییرهای مجاز (%1$s)</string>
+    <string name="sign_detail_changes_disallowed">تغییرها از زمان امضا: بعضی تغییرهای غیرمجاز</string>
+    <!-- Translator note: %1$s lists the changes, as the PDF engine describes them -->
+    <string name="sign_detail_changes_disallowed_list">تغییرها از زمان امضا: بعضی تغییرهای غیرمجاز (%1$s)</string>
+    <string name="sign_field_unsigned">هنوز کسی این قسمت را امضا نکرده است.</string>
+    <!-- Translator note: a button that shows the signature on its page -->
+    <string name="sign_go_to">رفتن به آن</string>
+    <string name="sign_stop_trusting">قطع اعتماد</string>
+    <string name="sign_trust">اعتماد به این امضاکننده</string>
+
+    <!-- Viewer sheets: More -->
+    <string name="sheet_stored_on_device">روی این دستگاه ذخیره شده</string>
+    <!-- Translator note: the file can't be changed -->
+    <string name="sheet_read_only">فقط خواندنی</string>
+    <string name="sheet_print">چاپ</string>
+    <string name="sheet_add_star">افزودن ستاره</string>
+    <string name="sheet_remove_star">حذف ستاره</string>
+    <string name="sheet_view_settings">تنظیمات نمایش</string>
+    <string name="sheet_pages">صفحه‌ها</string>
+    <string name="sheet_attachments">پیوست‌ها</string>
+    <string name="sheet_bookmarks_contents">نشانک‌ها و فهرست مطالب</string>
+    <string name="sheet_comment_list">فهرست دیدگاه‌ها</string>
+    <string name="sheet_add_bookmark">افزودن نشانک</string>
+    <string name="sheet_remove_bookmark">حذف نشانک</string>
+    <string name="sheet_export_as">خروجی گرفتن به‌صورت...</string>
+    <!-- Translator note: %1$s names the change, as the PDF engine describes it -->
+    <string name="sheet_undo_action">بازگردانی %1$s</string>
+    <!-- Translator note: %1$s names the change, as the PDF engine describes it -->
+    <string name="sheet_redo_action">انجام دوبارهٔ %1$s</string>
+
+    <!-- Viewer sheets: View settings -->
+    <string name="sheet_continuous">پیوسته</string>
+    <string name="sheet_single_page">تک‌صفحه</string>
+    <string name="sheet_two_pages">دو صفحه</string>
+    <string name="sheet_two_pages_cover">دو صفحه با صفحهٔ جلد</string>
+    <string name="sheet_properties">ویژگی‌های سند</string>
+    <string name="props_section_file">فایل</string>
+    <string name="props_section_description">توضیحات</string>
+    <string name="props_section_advanced">پیشرفته</string>
+    <string name="props_section_security">امنیت</string>
+    <string name="props_section_custom">سفارشی</string>
+    <string name="props_name">نام</string>
+    <string name="props_size">اندازه</string>
+    <string name="props_location">مکان</string>
+    <string name="props_modified">آخرین تغییر</string>
+    <string name="props_title">عنوان</string>
+    <string name="props_author">نویسنده</string>
+    <string name="props_subject">موضوع</string>
+    <string name="props_keywords">کلیدواژه‌ها</string>
+    <string name="props_creator">برنامه</string>
+    <string name="props_producer">سازندهٔ PDF</string>
+    <string name="props_pdf_created">ساخت PDF</string>
+    <string name="props_pdf_modified">تغییر PDF</string>
+    <string name="props_version">نسخهٔ PDF</string>
+    <string name="props_pages">صفحه‌ها</string>
+    <string name="props_page_size">اندازهٔ صفحه</string>
+    <!-- %1$s: a page size, such as 210 × 297 mm -->
+    <string name="props_page_size_mixed">%1$s (اندازهٔ صفحه‌ها فرق دارد)</string>
+    <string name="props_tagged">PDF برچسب‌دار</string>
+    <string name="props_password">با رمز عبور محافظت شده</string>
+    <string name="props_printing">چاپ کردن</string>
+    <string name="props_copying">کپی متن و عکس‌ها</string>
+    <string name="props_commenting">دیدگاه گذاشتن</string>
+    <string name="props_form_filling">پر کردن فرم‌ها</string>
+    <string name="props_assembly">مرتب کردن صفحه‌ها</string>
+    <string name="props_yes">بله</string>
+    <string name="props_no">نه</string>
+    <string name="props_allowed">مجاز</string>
+    <string name="props_not_allowed">غیرمجاز</string>
+    <string name="sheet_reading_mode">حالت خواندن</string>
+    <string name="sheet_night_mode">حالت شب</string>
+
+    <!-- Viewer sheets: Bookmarks & Table of Contents -->
+    <!-- Translator note: the tab with the document's table of contents -->
+    <string name="sheet_tab_contents">فهرست مطالب</string>
+    <!-- Translator note: the tab with the reader's own bookmarks -->
+    <string name="sheet_tab_bookmarks">نشانک‌ها</string>
+    <string name="sheet_no_contents">این سند فهرست مطالب ندارد.</string>
+    <string name="sheet_up_level">یک سطح بالاتر</string>
+    <!-- Translator note: accessibility label. %1$s is the title of an entry in the table of contents -->
+    <string name="sheet_expand_entry">باز کردن %1$s</string>
+    <string name="sheet_bookmarks_empty">نشانک‌های شما اینجا نشان داده می‌شوند.</string>
+    <string name="sheet_add_a_bookmark">افزودن نشانک</string>
+    <string name="sheet_bookmark_name_invalid">این نام را نمی‌شود استفاده کرد.</string>
+    <!-- Translator note: %1$s is the bookmark's name -->
+    <string name="sheet_bookmark_removed">نشانک %1$s حذف شد</string>
+    <string name="sheet_delete_all">حذف همه</string>
+    <!-- Translator note: %1$d is a page number -->
+    <string name="sheet_page">صفحهٔ %1$d</string>
+
+    <!-- Viewer sheets: More tools -->
+    <string name="sheet_customize_toolbar">شخصی‌سازی نوار ابزار</string>
+
+    <!-- Viewer sheets: file sizes -->
+    <plurals name="sheet_size_bytes">
+        <item quantity="one">%1$d بایت</item>
+        <item quantity="other">%1$d بایت</item>
+    </plurals>
+    <!-- Translator note: %1$.1f is a number with one decimal; KB is kilobytes -->
+    <string name="sheet_size_kb">%1$.1f KB</string>
+    <!-- Translator note: %1$.1f is a number with one decimal; MB is megabytes -->
+    <string name="sheet_size_mb">%1$.1f MB</string>
+
+    <!-- Comment List -->
+    <string name="comments_title">دیدگاه‌ها</string>
+    <string name="comments_none">دیدگاهی نیست</string>
+    <!-- Translator note: replies aren't counted; a thread is a comment with its replies -->
+    <plurals name="comments_threads">
+        <item quantity="one">%1$d رشتهٔ دیدگاه</item>
+        <item quantity="other">%1$d رشتهٔ دیدگاه</item>
+    </plurals>
+    <!-- Translator note: accessibility labels of a page's fold button -->
+    <string name="comments_expand">باز کردن</string>
+    <string name="comments_collapse">بستن</string>
+    <string name="comments_copy_text">کپی متن</string>
+    <string name="comments_edit">ویرایش دیدگاه</string>
+    <!-- Translator note: adds text to a comment that has none -->
+    <string name="comments_add">افزودن دیدگاه</string>
+    <!-- Translator note: the author shown for a comment without one -->
+    <string name="comments_guest">مهمان</string>
+    <string name="comments_options">گزینه‌های دیدگاه</string>
+    <!-- Translator note: a button under a comment thread -->
+    <string name="comments_reply">پاسخ</string>
+    <!-- Translator note: the hint in the empty reply box -->
+    <string name="comments_reply_hint">پاسخ</string>
+    <!-- Translator note: accessibility label of the commenter's picture -->
+    <string name="comments_avatar">آواتار</string>
+    <string name="comments_empty_title">شروع کنید</string>
+    <string name="comments_empty_body">دیدگاه‌هایی که با ابزارهای دیدگاه گذاشتن اضافه می‌کنید اینجا نشان داده می‌شوند.</string>
+
+    <!-- Comment List: what a comment did, in italics under its author -->
+    <string name="comments_action_highlighted">برجسته کرد</string>
+    <string name="comments_action_underlined">زیرخط کشید</string>
+    <string name="comments_action_struck_out">روی متن خط کشید</string>
+    <string name="comments_action_freehand">با دست کشید</string>
+    <string name="comments_action_arrow">یک پیکان کشید</string>
+    <string name="comments_action_line">یک خط کشید</string>
+    <string name="comments_action_rectangle">یک مستطیل کشید</string>
+    <string name="comments_action_oval">یک بیضی کشید</string>
+    <string name="comments_action_cloud">یک ابر کشید</string>
+    <string name="comments_action_polygon">یک چندضلعی کشید</string>
+    <string name="comments_action_joined_lines">خط‌های به‌هم‌پیوسته کشید</string>
+    <string name="comments_action_stamp">روی صفحه مهر زد</string>
+    <string name="comments_action_note">یک یادداشت اضافه کرد</string>
+    <string name="comments_action_callout">یک حباب توضیح اضافه کرد</string>
+    <string name="comments_action_text_box">یک کادر متن اضافه کرد</string>
+    <string name="comments_action_replacement">جایگزینی پیشنهاد داد</string>
+    <string name="comments_action_insertion">اضافه کردن متن پیشنهاد داد</string>
+    <string name="comments_action_voice">یادداشت صوتی ضبط کرد</string>
+    <string name="comments_action_other">دیدگاه گذاشت</string>
+
+    <!-- Comment panel -->
+    <string name="comments_previous">دیدگاه قبلی</string>
+    <string name="comments_next">دیدگاه بعدی</string>
+    <!-- Translator note: which comment thread is shown: %1$d is its number, %2$d how many there are -->
+    <string name="comments_position">%1$d از %2$d</string>
+    <string name="comments_opacity">ماتی</string>
+    <string name="comments_line_thickness">ضخامت خط</string>
+
+    <!-- Comment panel: moving a selected comment (accessibility labels) -->
+    <string name="comments_move">جابه‌جایی دیدگاه</string>
+    <string name="comments_resize">تغییر اندازهٔ دیدگاه</string>
+
+    <!-- Edit PDF: list styles -->
+    <!-- Translator note: the list style with no bullets or numbers -->
+    <string name="lists_none">هیچ‌کدام</string>
+
+    <!-- Page menu (long press on a page) -->
+    <string name="page_menu_add_comment">افزودن دیدگاه</string>
+    <string name="page_menu_add_text">افزودن متن</string>
+    <string name="page_menu_add_image">افزودن عکس</string>
+
+    <!-- ================================================================== -->
+    <!-- Editing tools: Edit PDF, Fill &amp; Sign, comment tools, the quick toolbar, forms -->
+    <!-- ================================================================== -->
+    <!-- Bottom toolbar: short tool names under the icons (keep them short; two lines at most) -->
+    <!-- Note: the Set password tool's short name on the toolbar -->
+    <string name="toolbar_label_password">رمز عبور</string>
+    <string name="toolbar_label_combine">ادغام</string>
+    <string name="toolbar_label_compress">فشرده‌سازی</string>
+    <string name="toolbar_label_organize">مرتب‌کردن</string>
+    <string name="toolbar_label_crop">برش</string>
+    <!-- Note: the Recognize text tool's short name on the toolbar -->
+    <string name="toolbar_label_recognize">تشخیص</string>
+    <!-- Note: the tool that types text onto the page, as named on the toolbar -->
+    <string name="toolbar_label_add_text">افزودن متن</string>
+    <!-- Note: the same tool's name in More tools, and its one sub-tool (text typed onto the page) -->
+    <string name="toolbar_tool_text">افزودن متن</string>
+
+    <!-- Customize toolbar: moving tools between the bottom toolbar and More tools -->
+    <string name="toolbar_customize">شخصی‌سازی نوار ابزار</string>
+    <string name="toolbar_save">ذخیره نوار ابزار</string>
+    <!-- Note: %1$d is how many tools fit on the toolbar (6 to 8) -->
+    <plurals name="toolbar_customize_hint">
+        <item quantity="one">ابزارها را بین نوار ابزار و ابزارهای بیشتر بکشید. نوار ابزار %1$d ابزار جا می‌دهد.</item>
+        <item quantity="other">ابزارها را بین نوار ابزار و ابزارهای بیشتر بکشید. نوار ابزار %1$d ابزار جا می‌دهد.</item>
+    </plurals>
+    <!-- Note: heading over the tools that are on the bottom toolbar -->
+    <string name="toolbar_section_toolbar">نوار ابزار</string>
+    <!-- Note: spoken for a tool tile; %1$s is the tool's name -->
+    <string name="toolbar_tool_on_bar">%1$s، در نوار ابزار</string>
+    <!-- Note: spoken for a tool tile; %1$s is the tool's name -->
+    <string name="toolbar_tool_in_more_tools">%1$s، در ابزارهای بیشتر</string>
+
+    <!-- Highlight tool: marking text -->
+    <string name="toolbar_strikethrough">خط‌خورده</string>
+    <!-- Note: "More tools" and "Recognize text" are the names of the menu and the tool -->
+    <string name="toolbar_no_text_to_mark">این صفحه متنی برای علامت‌زدن ندارد. اول متن را تشخیص دهید (ابزارهای بیشتر ▸ تشخیص متن).</string>
+
+    <!-- Draw tool -->
+    <string name="toolbar_draw_freeform">نقاشی آزاد</string>
+    <string name="toolbar_eraser">پاک‌کن</string>
+    <string name="toolbar_line_thickness">ضخامت خط</string>
+    <!-- Note: a setting that turns hand-drawn strokes into clean lines, boxes, ovals and polygons -->
+    <string name="toolbar_snap_to_shape">تبدیل خودکار به شکل</string>
+    <string name="toolbar_snap_on">تبدیل خودکار به شکل روشن است</string>
+    <string name="toolbar_snap_off">تبدیل خودکار به شکل خاموش است</string>
+    <!-- Note: spoken for each of the seven line widths; %1$d is 1 (thinnest) to 7 -->
+    <string name="toolbar_stroke_width">ضخامت خط %1$d</string>
+
+    <!-- Comment tool -->
+    <string name="toolbar_text_comment">دیدگاه متنی</string>
+    <string name="toolbar_voice_comment">دیدگاه صوتی</string>
+
+    <!-- Text tool -->
+    <string name="toolbar_text_size">اندازه متن</string>
+    <!-- Note: a text size in points; %1$d is the number -->
+    <string name="toolbar_text_size_pt">%1$d pt</string>
+
+    <!-- Colour picker of the comment tools -->
+    <string name="toolbar_color_highlight">رنگ برجسته‌کردن</string>
+    <string name="toolbar_color_underline">رنگ زیرخط</string>
+    <string name="toolbar_color_strikethrough">رنگ خط‌خورده</string>
+    <string name="toolbar_color_drawing">رنگ نقاشی</string>
+    <string name="toolbar_color_text">رنگ متن</string>
+    <string name="toolbar_color_comment">رنگ دیدگاه</string>
+    <string name="toolbar_opacity">شفافیت</string>
+    <!-- Note: spoken for the opacity slider; %1$d is a percentage from 25 to 100 -->
+    <string name="toolbar_opacity_percent">شفافیت %1$d%%</string>
+
+    <!-- Colour names, spoken for the colour swatches -->
+    <string name="prefs_color_blue">آبی</string>
+    <string name="prefs_color_green">سبز</string>
+    <string name="prefs_color_yellow">زرد</string>
+    <string name="prefs_color_orange">نارنجی</string>
+    <string name="prefs_color_red">قرمز</string>
+    <string name="prefs_color_purple">بنفش</string>
+    <string name="prefs_color_light_blue">آبی روشن</string>
+    <string name="prefs_color_light_green">سبز روشن</string>
+    <string name="prefs_color_light_yellow">زرد روشن</string>
+    <string name="prefs_color_light_orange">نارنجی روشن</string>
+    <string name="prefs_color_pink">صورتی</string>
+    <string name="prefs_color_light_purple">بنفش روشن</string>
+    <string name="prefs_color_white">سفید</string>
+    <string name="prefs_color_pale_grey">خاکستری خیلی روشن</string>
+    <string name="prefs_color_light_grey">خاکستری روشن</string>
+    <string name="prefs_color_medium_grey">خاکستری متوسط</string>
+    <string name="prefs_color_dark_grey">خاکستری تیره</string>
+    <string name="prefs_color_black">مشکی</string>
+    <string name="prefs_color_cyan">فیروزه‌ای</string>
+
+    <!-- Edit PDF: the bottom bar with nothing selected -->
+    <string name="edit_add_text">افزودن متن</string>
+    <string name="edit_add_image">افزودن تصویر</string>
+    <string name="edit_tap_for_text">روی صفحه، جایی که متن باید بیاید بزنید</string>
+    <string name="edit_tap_for_image">روی صفحه، جایی که تصویر باید بیاید بزنید</string>
+
+    <!-- Edit PDF: formatting a paragraph -->
+    <string name="edit_bold">پررنگ</string>
+    <string name="edit_italic">کج</string>
+    <!-- Note: the underline text style, not the Underline comment tool -->
+    <string name="edit_underline">زیرخط</string>
+    <string name="edit_text_size">اندازه متن</string>
+    <!-- Note: %1$d is a text size in points -->
+    <string name="edit_text_size_pt">اندازه متن: %1$d pt</string>
+    <string name="edit_font">فونت</string>
+    <string name="edit_colour">رنگ</string>
+    <string name="edit_align_text">چیدمان متن</string>
+    <!-- Note: bulleted and numbered lists -->
+    <string name="edit_list">فهرست</string>
+
+    <!-- Edit PDF: fonts (generic kinds of typeface, not font names) -->
+    <!-- Note: the paragraph's own font, as it was in the PDF -->
+    <string name="edit_font_original">فونت اصلی</string>
+    <string name="edit_font_sans">سانس‌سریف</string>
+    <string name="edit_font_serif">سریف‌دار</string>
+    <string name="edit_font_mono">تک‌فاصله</string>
+
+    <!-- Edit PDF: list styles -->
+    <!-- Note: spoken for the list style buttons; "None" is no list (plain paragraphs) -->
+    <string name="edit_list_desc_none">فهرست: هیچ‌کدام</string>
+    <string name="edit_list_desc_bullet">فهرست نقطه‌ای</string>
+    <string name="edit_list_desc_dash">فهرست خط‌تیره‌ای</string>
+    <string name="edit_list_desc_number">فهرست شماره‌ای</string>
+    <!-- Note: a list numbered a., b., c. -->
+    <string name="edit_list_desc_lower">فهرست حروف کوچک</string>
+    <!-- Note: a list numbered A., B., C. -->
+    <string name="edit_list_desc_upper">فهرست حروف بزرگ</string>
+    <!-- Note: a list numbered i., ii., iii. -->
+    <string name="edit_list_desc_roman">فهرست رومی</string>
+
+    <!-- Edit PDF: text alignment -->
+    <string name="edit_align_left">چپ‌چین</string>
+    <string name="edit_align_right">راست‌چین</string>
+    <string name="edit_align_center">وسط‌چین</string>
+    <string name="edit_align_justify">هم‌تراز</string>
+
+    <!-- Edit PDF: the menu over a selected paragraph or picture -->
+    <string name="edit_edit_text">ویرایش متن</string>
+    <string name="edit_select_all">انتخاب همه</string>
+    <!-- Note: spoken for the box where a paragraph's text is typed -->
+    <string name="edit_paragraph_text">متن پاراگراف</string>
+    <!-- Note: rotate the picture a quarter turn -->
+    <string name="edit_turn_left">چرخش به چپ</string>
+    <string name="edit_turn_right">چرخش به راست</string>
+
+    <!-- Fill & Sign: what a tap places -->
+    <string name="fill_element_text">متن</string>
+    <!-- Note: an X mark -->
+    <string name="fill_element_cross">ضربدر</string>
+    <string name="fill_element_check">تیک</string>
+    <string name="fill_element_dot">نقطه</string>
+    <string name="fill_element_box">کادر گرد</string>
+    <!-- Note: a straight line (a shape), as on a form to strike something out -->
+    <string name="fill_element_line">خط</string>
+    <string name="fill_element_signature">امضا</string>
+    <string name="fill_element_initials">حروف اول اسم</string>
+
+    <!-- Fill & Sign: the toolbar -->
+    <string name="fill_add_text">افزودن متن</string>
+    <string name="fill_add_cross">افزودن ضربدر</string>
+    <string name="fill_add_check">افزودن تیک</string>
+    <string name="fill_add_dot">افزودن نقطه</string>
+    <string name="fill_add_box">افزودن کادر گرد</string>
+    <!-- Note: a straight line (a shape) -->
+    <string name="fill_add_line">افزودن خط</string>
+    <string name="fill_sign_or_initials">امضا یا افزودن حروف اول اسم</string>
+
+    <!-- Fill & Sign: the Sign panel -->
+    <string name="fill_add_signature">افزودن امضا</string>
+    <string name="fill_add_initials">افزودن حروف اول اسم</string>
+    <string name="fill_your_signature">امضای شما</string>
+    <string name="fill_your_initials">حروف اول اسم شما</string>
+    <string name="fill_clear_signature">پاک‌کردن امضای ذخیره‌شده</string>
+    <string name="fill_clear_initials">پاک‌کردن حروف اول اسم ذخیره‌شده</string>
+    <string name="fill_tap_place_signature">جایی که می‌خواهید امضایتان را بگذارید بزنید</string>
+    <string name="fill_tap_place_initials">جایی که می‌خواهید حروف اول اسمتان را بگذارید بزنید</string>
+
+    <!-- Fill & Sign: making a signature or initials -->
+    <string name="fill_create_signature">ساخت امضا</string>
+    <string name="fill_create_initials">ساخت حروف اول اسم</string>
+    <string name="fill_draw_signature_first">اول امضایتان را بکشید</string>
+    <string name="fill_draw_initials_first">اول حروف اول اسمتان را بکشید</string>
+    <!-- Note: tab: draw the signature with a finger -->
+    <string name="fill_tab_draw">کشیدن</string>
+    <!-- Note: tab: take the signature from a picture -->
+    <string name="fill_tab_image">تصویر</string>
+    <string name="fill_draw_signature_here">امضایتان را اینجا بکشید</string>
+    <string name="fill_draw_initials_here">حروف اول اسمتان را اینجا بکشید</string>
+    <string name="fill_save_to_device">ذخیره در دستگاه</string>
+
+    <!-- Fill & Sign: the menu over a placed element -->
+    <string name="fill_smaller">کوچک‌تر</string>
+    <string name="fill_bigger">بزرگ‌تر</string>
+    <string name="fill_colour">رنگ</string>
+
+    <!-- Form fields: the top bar while a field is filled in -->
+    <!-- Note: empties the field being filled in -->
+    <string name="forms_reset">بازنشانی</string>
+    <string name="forms_previous_field">فیلد قبلی</string>
+    <string name="forms_next_field">فیلد بعدی</string>
+
+    <!-- ================================================================== -->
+    <!-- Messages: notices at the bottom of the screen, progress, errors -->
+    <!-- ================================================================== -->
+    <!-- Messages: opening documents -->
+    <string name="msg_engine_not_started">PdfCraft نتوانست شروع به کار کند.</string>
+    <string name="msg_file_moved">این فایل جابه‌جا یا حذف شده است.</string>
+    <string name="msg_opened_own_copy">نسخهٔ PdfCraft باز شد. برای تغییر دادن اصل فایل، آن را دوباره از برنامه‌ای که در آن است باز کن.</string>
+    <!-- "Open file" is the name of the button on Home that picks a file. -->
+    <string name="msg_file_access_lost">PdfCraft دیگر نمی‌تواند این فایل را باز کند. آن را دوباره از برنامه‌ای که در آن است، یا با «باز کردن فایل» باز کن.</string>
+
+    <!-- Messages: undo and redo. %1$s is the name of the edit, as the engine gives it (for example "Add comment"). -->
+    <string name="msg_undone">%1$s برگردانده شد</string>
+    <string name="msg_redone">%1$s دوباره انجام شد</string>
+
+    <!-- Messages: viewer tools -->
+    <string name="msg_tool_blocked_security">این ابزار به‌خاطر تنظیمات امنیتی سند در دسترس نیست.</string>
+    <!-- Draw tool: lines drawn are turned into neat shapes. -->
+    <string name="msg_snap_to_shape_on">شکل‌سازی خودکار روشن شد</string>
+
+    <!-- Messages: Find. %1$s is the text that was searched for. -->
+    <string name="msg_search_image_only">کلمه‌های این فایل عکس‌اند، پس فعلاً نمی‌شود جست‌وجویشان کرد.</string>
+    <string name="msg_search_no_matches">برای «%1$s» چیزی پیدا نشد</string>
+
+    <!-- Messages: share and print -->
+    <!-- Subject of the email when a document is shared. %1$s is the document's title. -->
+    <string name="msg_share_subject">ارسال %1$s با ایمیل</string>
+    <string name="msg_print_disabled">چاپ در دسترس نیست: نویسنده چاپ این سند را بسته است.</string>
+
+    <!-- Messages: saving. %1$s is a file name; %2$s is its size (for example "1.2 MB"). -->
+    <string name="msg_saved_copy">یک نسخه ذخیره شد</string>
+    <string name="msg_saved_downloads">با نام %1$s در پوشهٔ دانلودها ذخیره شد</string>
+    <!-- %1$s: the file's name; %2$s: the folder's -->
+    <string name="msg_saved_in_folder">با نام %1$s در %2$s ذخیره شد</string>
+    <string name="msg_scan_folder_lost">دیگر نمی‌شود به پوشهٔ اسکن‌ها رسید، پس %1$s در پوشهٔ دانلودها ذخیره شد.</string>
+    <string name="msg_saved_downloads_size">با نام %1$s در پوشهٔ دانلودها ذخیره شد (%2$s)</string>
+
+    <!-- Messages: Read aloud -->
+    <string name="msg_read_aloud_encrypted">بلندخوانی برای سندهای رمزدار در دسترس نیست.</string>
+    <string name="msg_read_aloud_resumed">خواندن از همان جایی که ایستاده بودی ادامه پیدا کرد</string>
+    <!-- Button: read the document from the beginning again. -->
+    <string name="msg_read_aloud_start_over">از اول شروع کن</string>
+
+    <!-- Messages: bookmarks. %1$s is the bookmark's name (for example "Page 3"). -->
+    <string name="msg_bookmark_added">نشانک %1$s اضافه شد</string>
+    <string name="msg_bookmark_removed">نشانک %1$s حذف شد</string>
+    <string name="msg_bookmarks_cleared">نشانک‌ها پاک شدند</string>
+
+    <!-- Messages: voice comments -->
+    <string name="msg_voice_no_storage">فضای خالی کافی برای ضبط نیست. کمی جا خالی کن و دوباره امتحان کن.</string>
+    <string name="msg_voice_no_mic">دیدگاه صوتی به دسترسی به میکروفون نیاز دارد.</string>
+
+    <!-- Messages: copying text -->
+    <!-- Label of a comment's text put on the clipboard (a noun). -->
+    <string name="msg_clip_comment">دیدگاه</string>
+    <!-- Label of text selected in a PDF and put on the clipboard. -->
+    <string name="msg_clip_pdf_text">متن PDF</string>
+    <string name="msg_copied">کپی شد</string>
+    <string name="msg_copy_not_allowed">این سند اجازهٔ کپی کردن متنش را نمی‌دهد.</string>
+
+    <!-- Messages: Recognize text (OCR) -->
+    <string name="msg_busy_preparing_ocr">در حال آماده کردن تشخیص متن…</string>
+    <string name="msg_ocr_not_installed">تشخیص متن در این نسخه نصب نشده است.</string>
+    <string name="msg_busy_recognizing">در حال تشخیص متن…</string>
+    <string name="msg_ocr_done">متن تشخیص داده شد (انگلیسی). حالا می‌شود انتخابش کرد، کپی‌اش کرد، جست‌وجویش کرد و برجسته‌اش کرد.</string>
+    <string name="msg_ocr_nothing">هیچ صفحه‌ای نیاز به تشخیص متن نداشت</string>
+
+    <!-- Messages: Fill & Sign -->
+    <string name="msg_place_signature">جایی که می‌خواهی امضایت را بگذاری، بزن</string>
+    <string name="msg_place_initials">جایی که می‌خواهی حروف اول اسمت را بگذاری، بزن</string>
+    <string name="msg_image_unreadable">آن عکس خوانده نشد.</string>
+
+    <!-- Messages: digital IDs and signing -->
+    <string name="msg_sign_read_only">این سند را نمی‌شود تغییر داد، پس نمی‌شود امضایش کرد.</string>
+    <!-- %1$s is the reason, a sentence. -->
+    <string name="msg_id_cannot_sign">این شناسهٔ دیجیتال نمی‌تواند سندها را امضا کند. %1$s</string>
+    <!-- %1$s is the name of the person the digital ID belongs to. -->
+    <string name="msg_id_added">شناسهٔ دیجیتال %1$s اضافه شد</string>
+    <!-- %1$s is the reason the file was refused. -->
+    <string name="msg_id_unusable">PdfCraft نمی‌تواند از این فایل به‌عنوان شناسهٔ دیجیتال استفاده کند: %1$s</string>
+    <string name="msg_busy_creating_id">در حال ساختن شناسهٔ دیجیتال تو…</string>
+    <string name="msg_id_created">شناسهٔ دیجیتال ساخته شد</string>
+    <string name="msg_busy_signing">در حال امضا کردن…</string>
+    <string name="msg_signed_saved">امضا و ذخیره شد</string>
+    <!-- %1$s is the file name. "Save a copy" is the name of the button shown with this message. -->
+    <string name="msg_signed_not_saved">امضا شد، ولی %1$s را در جایی که هست نمی‌شود تغییر داد. برای نگه داشتن فایل امضاشده، یک نسخه ذخیره کن.</string>
+
+    <!-- Messages: a document's signatures, on opening it. %1$s is the signer's name. -->
+    <string name="msg_sig_invalid">امضای این سند معتبر نیست.</string>
+    <string name="msg_sig_some_invalid">دست‌کم یکی از امضاهای این سند معتبر نیست.</string>
+    <string name="msg_sig_valid">%1$s امضایش کرده است. امضا معتبر است.</string>
+    <string name="msg_sig_valid_unknown">یک امضاکنندهٔ ناشناس امضایش کرده است. امضا معتبر است.</string>
+    <!-- Shown only when the document has two or more signatures. -->
+    <plurals name="msg_sig_all_valid">
+        <item quantity="one">%1$d امضا معتبر است.</item>
+        <item quantity="other">همهٔ %1$d امضا معتبرند.</item>
+    </plurals>
+    <string name="msg_sig_unverified">%1$s امضایش کرده است. سند از آن موقع تغییر نکرده، ولی امضاکننده تأیید نشده است.</string>
+    <string name="msg_sig_unverified_unknown">یک امضاکنندهٔ ناشناس امضایش کرده است. سند از آن موقع تغییر نکرده، ولی امضاکننده تأیید نشده است.</string>
+    <string name="msg_sig_some_unverified">امضا شده است. بعضی از امضاکننده‌ها تأیید نشده‌اند.</string>
+    <!-- Button that opens the signatures' details (a noun). -->
+    <string name="msg_sig_details">جزئیات</string>
+    <string name="msg_signer_trusted">%1$s در این دستگاه مورد اعتماد است</string>
+    <string name="msg_signer_trusted_unknown">این امضاکننده در این دستگاه مورد اعتماد است</string>
+
+    <!-- Messages: Edit PDF, adding a picture -->
+    <string name="msg_picture_unreadable">عکس خوانده نشد.</string>
+    <string name="msg_gif_not_supported">عکس‌های GIF را نمی‌شود اضافه کرد.</string>
+
+    <!-- Messages: forms -->
+    <string name="msg_form_cleared">فرم پاک شد</string>
+    <string name="msg_button_submit">این دکمه فرم را آنلاین می‌فرستد، کاری که PdfCraft انجام نمی‌دهد.</string>
+    <!-- Words remembered from form fields, offered while typing. -->
+    <string name="msg_suggestions_cleared">پیشنهادها پاک شدند</string>
+
+    <!-- Messages: picked files. %1$s is a file name. -->
+    <string name="msg_that_file_unreadable">آن فایل خوانده نشد.</string>
+    <string name="msg_named_file_unreadable">%1$s خوانده نشد.</string>
+    <string name="msg_files_unreadable">فایل‌ها خوانده نشدند.</string>
+
+    <!-- Messages: tool jobs (progress texts and results) -->
+    <string name="msg_busy_compressing">در حال کم کردن حجم…</string>
+    <string name="msg_compress_no_gain">این فایل همین حالا هم تا جایی که می‌شود کوچک است.</string>
+    <string name="msg_busy_combining">در حال یکی کردن…</string>
+    <string name="msg_busy_setting_password">در حال گذاشتن رمز عبور…</string>
+    <string name="msg_password_set">روی %1$s رمز عبور گذاشته شد.</string>
+    <string name="msg_password_removed">رمز عبور %1$s برداشته شد.</string>
+    <string name="msg_crop_all">همهٔ صفحه‌ها برش خوردند.</string>
+    <string name="msg_crop_page">صفحه برش خورد.</string>
+    <!-- %1$s is a file format, for example DOCX. -->
+    <string name="msg_busy_exporting_to">در حال خروجی گرفتن با قالب %1$s…</string>
+    <string name="msg_busy_exporting_images">در حال خروجی گرفتن از عکس‌ها…</string>
+    <!-- %1$d is the page being exported, %2$d how many pages there are. -->
+    <string name="msg_busy_exporting_page">در حال خروجی گرفتن از صفحهٔ %1$d از %2$d…</string>
+    <!-- Pictures/PdfCraft is a folder on the phone: keep it as it is. -->
+    <plurals name="msg_images_saved">
+        <item quantity="one">%1$d عکس در Pictures/PdfCraft ذخیره شد</item>
+        <item quantity="other">%1$d عکس در Pictures/PdfCraft ذخیره شد</item>
+    </plurals>
+    <string name="msg_busy_creating_pdf">در حال ساختن PDF…</string>
+    <!-- Create PDF takes at most this many files at once. -->
+    <plurals name="msg_create_first_files">
+        <item quantity="one">فقط از %1$d فایل اول استفاده شد.</item>
+        <item quantity="other">فقط از %1$d فایل اول استفاده شد.</item>
+    </plurals>
+    <string name="msg_busy_extracting">در حال استخراج…</string>
+
+    <!-- Messages: Scan. %1$d is the page being cleaned up, %2$d how many pages there are. -->
+    <string name="msg_busy_saving_scan">در حال ذخیرهٔ اسکن…</string>
+    <string name="msg_busy_cleaning_page">در حال تمیز کردن صفحهٔ %1$d از %2$d…</string>
+
+    <!-- Messages: Home and files. %1$s is a file name. -->
+    <string name="msg_rename_exists">فایلی با نام %1$s همین حالا هم آنجا هست.</string>
+    <string name="msg_rename_failed">اسم فایل عوض نشد.</string>
+    <string name="msg_rename_not_here">اسم این فایل را اینجا نمی‌شود عوض کرد.</string>
+    <string name="msg_duplicated">نسخهٔ دیگری با نام %1$s در پوشهٔ دانلودها ساخته شد</string>
+    <string name="msg_delete_failed">فایل حذف نشد.</string>
+    <string name="msg_delete_not_allowed">%1$s را از PdfCraft نمی‌شود حذف کرد: برنامه‌ای که از آن بازش کردی اجازه نمی‌دهد. آنجا حذفش کن، یا از بخش اخیرها برش دار.</string>
+    <string name="msg_file_deleted">%1$s حذف شد</string>
+
+    <!-- ================================================================== -->
+    <!-- Files, notifications and errors from the system -->
+    <!-- ================================================================== -->
+    <!-- Files: engine and file failures shown to the reader -->
+    <string name="files_error_needs_password">این سند با رمز عبور محافظت شده است.</string>
+    <string name="files_error_generic">مشکلی پیش آمد.</string>
+    <!-- Translator note: a file handed to the app has no location on the phone -->
+    <string name="files_error_no_path">فایل مسیر ندارد.</string>
+    <string name="files_error_write">فایل نوشته نشد.</string>
+    <string name="files_error_share">فایل اشتراک‌گذاری نشد.</string>
+    <string name="files_error_share_no_space">فضای خالی کافی برای اشتراک‌گذاری نیست. کمی جا خالی کن و دوباره امتحان کن.</string>
+    <!-- Translator note: Downloads is the phone's Downloads folder -->
+    <string name="files_error_save_downloads">فایل در پوشهٔ دانلودها ذخیره نشد.</string>
+    <string name="files_error_save_image">عکس ذخیره نشد.</string>
+
+    <!-- Files: where a document is, as the file details show it -->
+    <!-- Translator note: the phone's own storage; a folder path may follow it, as in "Internal storage/Documents" -->
+    <string name="files_location_internal_storage">حافظهٔ داخلی</string>
+    <!-- Translator note: shown when the folder of a file on the phone isn't known -->
+    <string name="files_location_this_device">این دستگاه</string>
+    <!-- Translator note: the phone's Downloads folder -->
+    <string name="files_location_downloads">دانلودها</string>
+    <!-- Translator note: Android's photos, videos and audio collection, which provided the file -->
+    <string name="files_location_media">رسانه</string>
+    <!-- Translator note: the file came from another app that didn't give its name -->
+    <string name="files_location_another_app">برنامه‌ای دیگر</string>
+
+    <!-- Files: names the app gives -->
+    <!-- Translator note: a chosen folder's name when its storage provider gives none -->
+    <string name="files_folder_unnamed">پوشه</string>
+    <!-- Translator note: the name of a bookmark the reader adds to a page. %1$d is the page number -->
+    <string name="files_bookmark_page">صفحهٔ %1$d</string>
+
+    <!-- Main: messages when Android can't do what was asked -->
+    <string name="main_error_no_app">هیچ برنامه‌ای در این گوشی نمی‌تواند این کار را بکند.</string>
+    <string name="main_error_not_allowed">Android اجازهٔ این کار را نداد.</string>
+    <string name="main_error_print_not_allowed">چاپ این سند مجاز نیست.</string>
+
+    <!-- Service: the Read aloud notification -->
+    <!-- Translator note: the notification's text while the document is being read out -->
+    <string name="service_notification_reading">در حال بلندخوانی</string>
+    <!-- Translator note: the notification's text while reading is paused -->
+    <string name="service_notification_paused">متوقف شده</string>
+    <!-- Translator note: notification button that jumps back 15 seconds in the reading -->
+    <string name="service_action_back">۱۵ ثانیه به عقب</string>
+    <!-- Translator note: notification button that jumps forward 15 seconds in the reading -->
+    <string name="service_action_forward">۱۵ ثانیه به جلو</string>
+    <!-- Translator note: notification button that stops reading aloud -->
+    <string name="service_action_stop">توقف</string>
+
+
+    <!-- Default names for files PdfCraft creates -->
+    <string name="files_default_document_name">سند</string>
+    <string name="files_default_document_pdf_name">سند.pdf</string>
+    <string name="files_default_file_name">فایل</string>
+    <string name="files_name_compressed">%1$s_فشرده.pdf</string>
+    <string name="files_name_unlocked">%1$s_بدون‌قفل.pdf</string>
+    <string name="files_name_protected">%1$s_محافظت‌شده</string>
+    <string name="files_name_pages_from">صفحه‌های %1$s.pdf</string>
+    <string name="files_name_copy">%1$s رونوشت.pdf</string>
+    <string name="tools_scan_default_name">اسکن %1$s</string>
+    <string name="tools_combine_default_name">ترکیب %1$s</string>
+</resources>

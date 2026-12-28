@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.doc
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.xml.Xml
 import com.prempoddar.oaf.xml.descendants
 import com.prempoddar.oaf.xml.kid
@@ -82,7 +84,7 @@ class DocStyles(private val defs: Map<String, StyleDef>, val defaults: RunStyle,
 
     /** The paragraph styles to offer: the document's own heading styles, or Word's standard ones. */
     fun choices(): List<Pair<String?, String>> {
-        val found = mutableListOf<Pair<String?, String>>(null to "Normal text")
+        val found = mutableListOf<Pair<String?, String>>(null to SysText.get(R.string.sys_doc_normal_text, "Normal text"))
         listOf("Title", "Subtitle", "Heading1", "Heading2", "Heading3").forEach { id ->
             val d = defs.values.firstOrNull { it.type == "paragraph" && it.name.equals(BUILTIN.getValue(id).name, true) } ?: BUILTIN.getValue(id)
             found += d.id to d.name.replaceFirstChar { it.uppercase() }
@@ -261,11 +263,11 @@ object Docx {
     fun read(parts: LinkedHashMap<String, ByteArray>): DocxDoc {
         val docPath = parts["_rels/.rels"]?.let { Xml.parse(it) }?.documentElement?.kids("Relationship")
             ?.firstOrNull { it.getAttribute("Type").endsWith("/officeDocument") }?.getAttribute("Target")?.removePrefix("/") ?: "word/document.xml"
-        val dom = Xml.parse(parts[docPath] ?: error("Not a Word document"))
+        val dom = Xml.parse(parts[docPath] ?: error(SysText.get(R.string.sys_not_word_document, "Not a Word document")))
         val rels = rels(parts, docPath)
         val styles = DocStyles.parse(rels.values.firstOrNull { it.first.endsWith("/styles") }?.second?.let { parts[it] }?.let { Xml.parse(it) })
         val numbering = Numbering.parse(rels.values.firstOrNull { it.first.endsWith("/numbering") }?.second?.let { parts[it] }?.let { Xml.parse(it) })
-        val bodyEl = dom.documentElement.kid("body") ?: error("Empty document")
+        val bodyEl = dom.documentElement.kid("body") ?: error(SysText.get(R.string.sys_empty_document, "Empty document"))
         val known = HashSet<Element>()
         val reader = Reader(rels, known)
         val blocks = ArrayList<Block>()

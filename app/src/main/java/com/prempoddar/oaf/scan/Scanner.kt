@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.prempoddar.oaf.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,8 +36,8 @@ object Scanner {
         .build()
 
     /** Copies the scanner's PDF into Documents/Scans; returns where it went. */
-    fun keep(context: Context, pdf: Uri, prefix: String = "Scan"): Uri? = runCatching {
-        val name = "$prefix " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
+    fun keep(context: Context, pdf: Uri, prefix: String? = null): Uri? = runCatching {
+        val name = "${prefix ?: context.getString(R.string.sys_scan_file_name_prefix)} " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")

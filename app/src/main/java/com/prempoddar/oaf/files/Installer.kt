@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.widget.Toast
 import com.prempoddar.oaf.R
 import com.prempoddar.oaf.data.AppLocale
+import com.prempoddar.oaf.data.SysText
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -38,7 +39,7 @@ object Installer {
             val apks = zip.entries().asSequence().filter { !it.isDirectory && it.name.endsWith(".apk", true) }.toList()
             val base = apks.firstOrNull { it.name.substringAfterLast('/').equals("base.apk", true) }
                 ?: apks.firstOrNull { !it.name.contains("split", true) && !it.name.contains("config.", true) }
-                ?: apks.maxByOrNull { it.size } ?: error("There's no app inside this bundle")
+                ?: apks.maxByOrNull { it.size } ?: error(SysText.get(R.string.sys_installer_no_app_in_bundle, "There's no app inside this bundle"))
             val out = File(cacheDir, "open/bundle-base.apk").apply { parentFile?.mkdirs() }
             zip.getInputStream(base).use { i -> out.outputStream().use { i.copyTo(it) } }
             return out

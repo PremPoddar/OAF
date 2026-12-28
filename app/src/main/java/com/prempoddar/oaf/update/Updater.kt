@@ -76,10 +76,10 @@ object Updater {
      */
     suspend fun check(context: Context): Update? = withContext(Dispatchers.IO) {
         val body = http.newCall(Request.Builder().url(MANIFEST).build()).execute().use { r ->
-            if (!r.isSuccessful) error("The website answered ${r.code}")
+            if (!r.isSuccessful) error(context.getString(R.string.core_update_website_answered, r.code))
             r.body?.string().orEmpty()
         }
-        val m = parseManifest(body) ?: error("The update file is not readable")
+        val m = parseManifest(body) ?: error(context.getString(R.string.core_update_file_not_readable))
         if (m.versionCode > installedCode(context)) Update(m.versionCode, m.versionName, m.url, m.size) else null
     }
 
@@ -103,7 +103,7 @@ object Updater {
 
     /** Starts a download that carries on with the screen off. The file lands where FileProvider can share it. */
     fun download(context: Context, update: Update): Download {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error("Storage isn't available")
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error(context.getString(R.string.core_update_storage_unavailable))
         val file = File(dir, "updates/OAF-${update.versionName}.apk")
         file.parentFile?.let { parent -> parent.listFiles()?.forEach { it.delete() }; parent.mkdirs() }
         val request = DownloadManager.Request(Uri.parse(update.url))

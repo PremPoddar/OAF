@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.doc
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.xml.Xml
 import com.prempoddar.oaf.xml.kids
 import org.apache.poi.hwpf.HWPFDocument
@@ -94,7 +96,7 @@ object Converters {
 
     fun odt(file: File): DocBody = ZipFile(file).use { zip ->
         fun part(name: String) = zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
-        val content = Xml.parse(part("content.xml") ?: error("Not an OpenDocument text"))
+        val content = Xml.parse(part("content.xml") ?: error(SysText.get(R.string.sys_not_opendocument_text, "Not an OpenDocument text")))
         val styles = HashMap<String, OdtStyle>()
         listOfNotNull(part("styles.xml")?.let { Xml.parse(it) }, content).forEach { d ->
             val nl = d.getElementsByTagNameNS(STYLE, "style")
@@ -197,7 +199,7 @@ object Converters {
             }
         }
 
-        val text = content.documentElement.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "text").item(0) as? Element ?: error("Empty document")
+        val text = content.documentElement.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:office:1.0", "text").item(0) as? Element ?: error(SysText.get(R.string.sys_empty_document, "Empty document"))
         val out = ArrayList<Block>()
         blocks(text, out, null)
         DocBody(out.ifEmpty { listOf(Block.P(para(emptyList()))) })

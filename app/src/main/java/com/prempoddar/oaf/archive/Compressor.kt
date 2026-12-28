@@ -2,6 +2,7 @@ package com.prempoddar.oaf.archive
 
 import androidx.annotation.StringRes
 import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.files.FileOps
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.AesKeyStrength
@@ -48,7 +49,7 @@ object Compressor {
 
     /** Writes [items] (files and folders) into a new archive in [dir] and returns it. */
     fun compress(items: List<File>, dir: File, o: Options, onFile: (String) -> Unit = {}): File {
-        val out = FileOps.freeName(dir, o.name.trim().ifEmpty { "Archive" } + "." + o.format.ext)
+        val out = FileOps.freeName(dir, o.name.trim().ifEmpty { SysText.get(R.string.browser_archive_default_name, "Archive") } + "." + o.format.ext)
         try {
             when (o.format) {
                 Format.ZIP -> zip(items, out, o, onFile)

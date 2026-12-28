@@ -15,6 +15,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.pdfcraft.R
 
@@ -23,6 +25,14 @@ val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
+)
+
+/** Vazirmatn (SIL OFL), the Persian UI face: Inter has no Persian glyphs. */
+val Vazirmatn = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal),
+    Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
+    Font(R.font.vazirmatn_bold, FontWeight.Bold),
 )
 
 /** The colours the screens use beyond Material's roles (measured from the reference app's screens). */
@@ -210,20 +220,26 @@ fun PdfcraftTheme(choice: ThemeChoice = ThemeChoice.System, eInk: Boolean = fals
             surfaceVariant = c.surfaceRaised, onSurfaceVariant = c.textSecondary, outline = c.divider, error = c.red, surfaceContainer = c.surface,
             surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surfaceRaised, surfaceContainerLow = c.surface)
     }
+    // Persian is set in Vazirmatn with no letter spacing: spacing breaks letter joining.
+    val persian = LocalConfiguration.current.locales[0].language == "fa"
+    val face = if (persian) Vazirmatn else Inter
+    val spacing = if (persian) 0.em else null
+    fun TextStyle.inFace(): TextStyle =
+        if (spacing == null) copy(fontFamily = face) else copy(fontFamily = face, letterSpacing = spacing)
     val base = Typography()
     val typography = Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = Inter),
-        headlineMedium = base.headlineMedium.copy(fontFamily = Inter),
-        headlineSmall = base.headlineSmall.copy(fontFamily = Inter),
-        titleLarge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
-        titleMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-        titleSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-        bodyLarge = TextStyle(fontFamily = Inter, fontSize = 16.sp, lineHeight = 22.sp),
-        bodyMedium = TextStyle(fontFamily = Inter, fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontFamily = Inter, fontSize = 12.sp, lineHeight = 16.sp),
-        labelLarge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-        labelMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-        labelSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp),
+        displayLarge = base.displayLarge.inFace(),
+        headlineMedium = base.headlineMedium.inFace(),
+        headlineSmall = base.headlineSmall.inFace(),
+        titleLarge = TextStyle(fontFamily = face, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        titleMedium = TextStyle(fontFamily = face, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        titleSmall = TextStyle(fontFamily = face, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        bodyLarge = TextStyle(fontFamily = face, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        bodyMedium = TextStyle(fontFamily = face, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        bodySmall = TextStyle(fontFamily = face, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        labelLarge = TextStyle(fontFamily = face, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        labelMedium = TextStyle(fontFamily = face, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+        labelSmall = TextStyle(fontFamily = face, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
     )
     CompositionLocalProvider(LocalPdfColors provides c) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)

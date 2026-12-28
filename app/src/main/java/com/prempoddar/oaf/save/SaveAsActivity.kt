@@ -60,7 +60,7 @@ class SaveAsActivity : ComponentActivity() {
 
     private fun nameOf(uri: Uri): String = runCatching {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.sys_fallback_file_name)
 
     private fun copy(pairs: List<Pair<Uri, Uri>>) {
         lifecycleScope.launch {

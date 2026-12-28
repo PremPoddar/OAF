@@ -283,7 +283,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         busy = true
         scope.launch {
             runCatching { op(b) }.onSuccess { next -> push(b, next); Haptics.confirm() }
-                .onFailure { Haptics.reject(); Toast.makeText(context, context.getString(R.string.editor_smart_failed, label, Smart.explain(it)), Toast.LENGTH_LONG).show() }
+                .onFailure { Haptics.reject(); Toast.makeText(context, context.getString(R.string.editor_smart_failed, label, Smart.explain(context, it)), Toast.LENGTH_LONG).show() }
             busy = false
         }
     }
@@ -637,7 +637,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                             busy = true
                             scope.launch {
                                 runCatching { Smart.readText(pic) }.onSuccess { readText = it }
-                                    .onFailure { Toast.makeText(context, Smart.explain(it), Toast.LENGTH_LONG).show() }
+                                    .onFailure { Toast.makeText(context, Smart.explain(context, it), Toast.LENGTH_LONG).show() }
                                 busy = false
                             }
                         }

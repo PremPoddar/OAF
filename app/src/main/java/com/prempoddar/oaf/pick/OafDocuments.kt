@@ -106,7 +106,7 @@ class OafDocuments : DocumentsProvider() {
             roots().forEach { r ->
                 addRow(c, r.dir)
             }
-            return relabel(c, roots().associate { it.dir.absolutePath to it.label })
+            return relabel(c, roots().associate { r -> r.dir.absolutePath to (r.labelRes?.let { res -> context?.let { AppLocale.wrap(it).getString(res) } } ?: r.label) })
         }
         fileFor(parentDocumentId).listFiles()?.filter { !it.name.startsWith(".") }?.forEach { addRow(c, it) }
         return c

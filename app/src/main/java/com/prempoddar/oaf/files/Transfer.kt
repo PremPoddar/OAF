@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.files
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -27,7 +29,7 @@ class Transfer(
         clip.files.forEach { src ->
             val c = src.canonicalFile
             if (c.isDirectory && (dest == c || dest.path.startsWith(c.path + File.separator))) {
-                throw FileOps.Conflict("“${src.name}” can't go inside itself", com.prempoddar.oaf.R.string.sys_cant_go_inside_itself, listOf(src.name))
+                throw FileOps.Conflict(SysText.get(R.string.sys_cant_go_inside_itself, "“%1$s” can't go inside itself", src.name), R.string.sys_cant_go_inside_itself, listOf(src.name))
             }
         }
         val total = clip.files.sumOf { FileOps.size(it) }

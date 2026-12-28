@@ -1234,4 +1234,16 @@
     <string name="service_action_forward">Forward 15 seconds</string>
     <!-- Translator note: notification button that stops reading aloud -->
     <string name="service_action_stop">Stop</string>
+
+    <!-- Default names for files PdfCraft creates -->
+    <string name="files_default_document_name">Document</string>
+    <string name="files_default_document_pdf_name">Document.pdf</string>
+    <string name="files_default_file_name">File</string>
+    <string name="files_name_compressed">%1$s_compressed.pdf</string>
+    <string name="files_name_unlocked">%1$s_unlocked.pdf</string>
+    <string name="files_name_protected">%1$s_protected</string>
+    <string name="files_name_pages_from">Pages from %1$s.pdf</string>
+    <string name="files_name_copy">%1$s copy.pdf</string>
+    <string name="tools_scan_default_name">Scan %1$s</string>
+    <string name="tools_combine_default_name">Combine %1$s</string>
 </resources>

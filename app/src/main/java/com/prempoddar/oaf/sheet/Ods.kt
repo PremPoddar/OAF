@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.sheet
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 import java.io.File
@@ -13,7 +15,7 @@ object Ods {
     private const val TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
     fun read(file: File): Workbook = ZipFile(file).use { zip ->
-        val entry = zip.getEntry("content.xml") ?: error("Not an OpenDocument spreadsheet")
+        val entry = zip.getEntry("content.xml") ?: error(SysText.get(R.string.sys_not_opendocument_spreadsheet, "Not an OpenDocument spreadsheet"))
         val wb = Workbook(mutableListOf())
         val f = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
         runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }

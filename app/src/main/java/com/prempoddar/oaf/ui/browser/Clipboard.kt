@@ -65,9 +65,9 @@ class Clipboard {
 
     /** Runs [block] off the main thread with the shared progress bar. [onDone] runs on the main
      *  thread after a successful job, once the bar is clear, so it can start another job. */
-    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, context: Context? = null, block: suspend () -> Unit) {
+    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, context: Context, block: suspend () -> Unit) {
         if (running?.isActive == true) {
-            onError(context?.getString(R.string.browser_wait_for_job, _job.value?.label.orEmpty()) ?: "Wait for “${_job.value?.label}” to finish")
+            onError(context.getString(R.string.browser_wait_for_job, _job.value?.label.orEmpty()))
             return
         }
         _job.value = Job(label)
@@ -84,8 +84,8 @@ class Clipboard {
                     is com.prempoddar.oaf.archive.ArchiveException -> e.messageRes to e.messageArgs
                     else -> 0 to emptyList<Any>()
                 }
-                val message = if (context != null && res.first != 0) context.getString(res.first, *res.second.toTypedArray())
-                    else e.message ?: context?.getString(R.string.browser_that_didnt_work) ?: "That didn't work"
+                val message = if (res.first != 0) context.getString(res.first, *res.second.toTypedArray())
+                    else e.message ?: context.getString(R.string.browser_that_didnt_work)
                 launch(Dispatchers.Main) { onError(message) }
             } finally {
                 _job.value = null

@@ -185,7 +185,8 @@ fun AppRoot(
                 }
             }
             namingProtectedCopy?.let { choice ->
-                var name by remember(choice) { mutableStateOf("${choice.doc.title}_protected") }
+                val defaultName = stringResource(R.string.files_name_protected, choice.doc.title)
+                var name by remember(choice) { mutableStateOf(defaultName) }
                 PdfDialog(
                     onDismiss = { namingProtectedCopy = null },
                     title = stringResource(R.string.password_copy_name_title),

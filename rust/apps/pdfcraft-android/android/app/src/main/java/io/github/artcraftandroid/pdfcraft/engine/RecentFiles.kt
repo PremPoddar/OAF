@@ -1,5 +1,7 @@
 package io.github.artcraftandroid.pdfcraft.engine
 
+import io.github.artcraftandroid.pdfcraft.R
+import io.github.artcraftandroid.pdfcraft.text
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,7 +60,7 @@ class RecentFiles(private val file: File) {
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 RecentFile(
                     uri = o.optString("uri").ifEmpty { return@mapNotNull null },
-                    name = o.optString("name", "Document.pdf"),
+                    name = o.optString("name", text(R.string.files_default_document_pdf_name)),
                     opened = o.optLong("opened"),
                     pages = o.optInt("pages"),
                     size = o.optLong("size"),

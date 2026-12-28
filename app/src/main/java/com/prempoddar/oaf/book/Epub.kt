@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.book
 
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.archive.Archives
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.xml.Xml
 import com.prempoddar.oaf.xml.descendants
 import com.prempoddar.oaf.xml.kids
@@ -21,8 +23,8 @@ class EpubBook(val title: String, val author: String?, val root: File, val chapt
 object Epub {
     fun open(epub: File, dir: File): EpubBook {
         unpack(epub, dir)
-        val container = Xml.parse(File(dir, "META-INF/container.xml").takeIf { it.exists() }?.readBytes() ?: error("Not an EPUB (no container)"))
-        val opfPath = container.documentElement.descendants("rootfile").firstOrNull()?.getAttribute("full-path") ?: error("Not an EPUB (no package)")
+        val container = Xml.parse(File(dir, "META-INF/container.xml").takeIf { it.exists() }?.readBytes() ?: error(SysText.get(R.string.sys_not_epub_container, "Not an EPUB (no container)")))
+        val opfPath = container.documentElement.descendants("rootfile").firstOrNull()?.getAttribute("full-path") ?: error(SysText.get(R.string.sys_not_epub_package, "Not an EPUB (no package)"))
         val opfFile = File(dir, opfPath)
         val opf = Xml.parse(opfFile.readBytes()).documentElement
         val base = opfFile.parentFile!!
@@ -80,7 +82,7 @@ object Epub {
             if (i < 0) null else EpubBook.TocItem(t.ifEmpty { "Chapter ${i + 1}" }, i, href.substringAfter('#', "").ifEmpty { null }, level)
         }
         val chapters = spine.mapIndexed { i, f -> EpubBook.Chapter(f, toc.firstOrNull { it.chapter == i && it.fragment == null }?.title ?: toc.firstOrNull { it.chapter == i }?.title) }
-        if (chapters.isEmpty()) error("This EPUB has no readable chapters")
+        if (chapters.isEmpty()) error(SysText.get(R.string.sys_epub_no_chapters, "This EPUB has no readable chapters"))
         return EpubBook(title, author, dir, chapters, toc)
     }
 

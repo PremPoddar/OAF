@@ -221,7 +221,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
         onDismiss = { sheet = false },
     )
     renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) }) selected.clear() } }
-    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, p, n) }) selected.clear() } } }
+    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, p, n) }) selected.clear() } }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }
 }
 

@@ -52,8 +52,8 @@ object Xml {
                 f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
             }.isSuccess
         if (!hardened) error(SysText.get(R.string.sys_doc_part_too_large, "This document is too large to open safely."))
-        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { f.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+        runCatching { f.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+        runCatching { f.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
         return f.newDocumentBuilder().parse(InputSource(ByteArrayInputStream(data)))
     }
 
@@ -62,8 +62,8 @@ object Xml {
     fun bytes(doc: Document): ByteArray {
         val t = TransformerFactory.newInstance().apply {
             runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-            runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-            runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "") }
         }.newTransformer()
         t.setOutputProperty(OutputKeys.ENCODING, "UTF-8")
         t.setOutputProperty(OutputKeys.STANDALONE, "yes")

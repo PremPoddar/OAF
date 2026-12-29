@@ -3,7 +3,7 @@ package com.prempoddar.oaf.data
 import androidx.annotation.StringRes
 import com.prempoddar.oaf.R
 import com.prempoddar.oaf.ui.design.Appearance
-import androidx.datastore.core.ReplaceFileCorruptionHandler
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import android.content.Context

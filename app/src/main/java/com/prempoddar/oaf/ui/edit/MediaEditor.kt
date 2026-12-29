@@ -172,23 +172,6 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
     val startMs = (range.start * duration).toLong()
     val endMs = (range.endInclusive * duration).toLong()
 
-    fun export() {
-        if (exporting) return
-        exporting = true; saved = null; error = null; progress = null; liveSaved[0] = false
-        // Cover art is decoded off the main thread, then the export starts back on it.
-        scope.launch {
-            val cover = if (output == MediaOutput.PICTURE_VIDEO && picture == null) {
-                withContext(Dispatchers.IO) { runCatching { coverPicture(context, source) }.getOrNull() }
-            } else picture
-            if (output == MediaOutput.PICTURE_VIDEO && cover == null) {
-                exporting = false
-                error = context.getString(R.string.editor_couldnt_convert)
-                return@launch
-            }
-            startExport(cover)
-        }
-    }
-
     fun startExport(cover: Uri?) {
         val out = outputFor(source, output.ext).also { outFile = it; liveOut[0] = it }
         val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).apply { if (endMs < duration) setEndPositionMs(endMs) }.build()
@@ -229,6 +212,23 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
         player.pause()
         transformer = t; liveTransformer[0] = t
         t.start(composition, out.path)
+    }
+
+    fun export() {
+        if (exporting) return
+        exporting = true; saved = null; error = null; progress = null; liveSaved[0] = false
+        // Cover art is decoded off the main thread, then the export starts back on it.
+        scope.launch {
+            val cover = if (output == MediaOutput.PICTURE_VIDEO && picture == null) {
+                withContext(Dispatchers.IO) { runCatching { coverPicture(context, source) }.getOrNull() }
+            } else picture
+            if (output == MediaOutput.PICTURE_VIDEO && cover == null) {
+                exporting = false
+                error = context.getString(R.string.editor_couldnt_convert)
+                return@launch
+            }
+            startExport(cover)
+        }
     }
     LaunchedEffect(transformer) {
         val t = transformer ?: return@LaunchedEffect

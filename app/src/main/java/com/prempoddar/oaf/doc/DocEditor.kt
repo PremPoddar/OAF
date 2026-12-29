@@ -23,6 +23,9 @@ class DocEditor(start: DocBody) {
     /** After saving: carry on from the saved body (it knows its new XML) without an undo step. */
     fun saved(as_: DocBody) { body = as_; unsaved = 0; version++ }
 
+    /** Puts the unsaved count back after a save-a-copy, which leaves the original dirty. */
+    fun restoreUnsaved(count: Int) { unsaved = count }
+
     private fun commit(next: DocBody, typing: Long? = null) {
         if (next === body) return
         if (typing == null || typing != typingIn) {

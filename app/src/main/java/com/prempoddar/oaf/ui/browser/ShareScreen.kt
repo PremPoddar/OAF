@@ -264,9 +264,10 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                     val qr by produceState<ImageBitmap?>(null, address.url) {
                         value = withContext(Dispatchers.Default) { qrBitmap(address.url) }
                     }
-                    if (qr != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val qrBitmap = qr
+                    if (qrBitmap != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                            Image(qr, contentDescription = stringResource(R.string.browser_qr_code_for, address.url), modifier = Modifier.padding(10.dp).size(180.dp))
+                            Image(qrBitmap, contentDescription = stringResource(R.string.browser_qr_code_for, address.url), modifier = Modifier.padding(10.dp).size(180.dp))
                         }
                         Text(stringResource(R.string.browser_scan_to_connect), style = MaterialTheme.typography.bodySmall, color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                     }

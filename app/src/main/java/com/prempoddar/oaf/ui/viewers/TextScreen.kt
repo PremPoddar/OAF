@@ -69,7 +69,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.mutableStateSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -177,9 +176,9 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     var rendered by rememberSaveable(source.uri.toString()) { mutableStateOf(source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML) }
     var pretty by rememberSaveable(source.uri.toString()) { mutableStateOf(source.kind == FileKind.JSON || source.kind == FileKind.XML) }
     var wrap by rememberSaveable(source.uri.toString()) { mutableStateOf(!isCode) }
-    var value by rememberSaveable(source.uri.toString(), stateSaver = mutableStateSaver(TextFieldValue.Saver)) { mutableStateOf(TextFieldValue("")) }
-    var saved by rememberSaveable(source.uri.toString()) { mutableStateOf("") }
-    var initialized by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
+    var value by remember { mutableStateOf(TextFieldValue("")) }
+    var saved by remember { mutableStateOf("") }
+    var initialized by remember { mutableStateOf(false) }
     val undo = remember { mutableStateListOf<TextFieldValue>() }
     val redo = remember { mutableStateListOf<TextFieldValue>() }
     var findOpen by remember { mutableStateOf(false) }

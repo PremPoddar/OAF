@@ -445,7 +445,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
             }
             saving = false
             // A copy elsewhere doesn't write the original, so it stays dirty.
-            result.onSuccess { saved -> if (saved != null) { val was = editor.unsaved; act { saved(saved) }; editor.unsaved = was } else tick = editor.version }
+            result.onSuccess { saved -> if (saved != null) { val was = editor.unsaved; act { saved(saved) }; editor.restoreUnsaved(was) } else tick = editor.version }
             Toast.makeText(context, if (result.isSuccess) R.string.viewer_saved_as_word else R.string.viewer_couldnt_save, Toast.LENGTH_SHORT).show()
         }
     }

@@ -1,6 +1,9 @@
 package com.prempoddar.oaf.ui.viewers
 
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import com.prempoddar.oaf.export.PrintHtml
@@ -164,7 +167,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                 val format = TextLoad.format(file.inputStream().use { it.readNBytesCompat(8192) })
                 if (file.length() <= EDIT_LIMIT) TextLoaded.Small(TextLoad.read(file, format), format, position)
                 else TextLoaded.Big(LineIndex(file, format), position)
-            }.getOrElse { TextLoaded.Failed(it.message ?: "Couldn't read this file") }
+            }.getOrElse { TextLoaded.Failed(it.message ?: context.getString(R.string.viewer_couldnt_read_file)) }
         }
     }
 
@@ -191,7 +194,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
         scope.launch {
             withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TextLoad.encode(value.text, l.format)) } }
             saved = value.text
-            Toast.makeText(context, "Saved a copy", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.viewer_saved_a_copy, Toast.LENGTH_SHORT).show()
         }
     }
     fun save() {
@@ -200,7 +203,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             val ok = withContext(Dispatchers.IO) {
                 runCatching { if (!source.canWrite(context)) error("read-only"); source.openOutput(context).use { it.write(TextLoad.encode(value.text, l.format)) } }.isSuccess
             }
-            if (ok) { saved = value.text; Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show() } else saveCopy.launch(source.name)
+            if (ok) { saved = value.text; Toast.makeText(context, R.string.viewer_saved, Toast.LENGTH_SHORT).show() } else saveCopy.launch(source.name)
         }
     }
     fun readAloud() {
@@ -229,46 +232,50 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     ViewerScaffold(
         title = (if (dirty) "• " else "") + source.name,
         subtitle = when (val l = loaded) {
-            is TextLoaded.Small -> "${source.kind.label} · ${l.format.charset.displayName()}${if (l.format.crlf) " · CRLF" else ""} · ${l.text.count { it == '\n' } + 1} lines"
-            is TextLoaded.Big -> "${source.kind.label} · ${l.index.count} lines · read-only (large file)"
-            else -> source.kind.label
+            is TextLoaded.Small -> {
+                val lines = l.text.count { it == '\n' } + 1
+                if (l.format.crlf) stringResource(R.string.viewer_text_subtitle_crlf, stringResource(source.kind.labelRes), l.format.charset.displayName(), pluralStringResource(R.plurals.viewer_lines_count, lines, lines))
+                else stringResource(R.string.viewer_text_subtitle, stringResource(source.kind.labelRes), l.format.charset.displayName(), pluralStringResource(R.plurals.viewer_lines_count, lines, lines))
+            }
+            is TextLoaded.Big -> stringResource(R.string.viewer_text_subtitle_big, stringResource(source.kind.labelRes), pluralStringResource(R.plurals.viewer_lines_count, l.index.count, l.index.count))
+            else -> stringResource(source.kind.labelRes)
         },
         chrome = chrome, autoHide = !editing, onBack = { if (dirty) confirmLeave = true else onBack() },
         actions = {
             val twoModes = loaded is TextLoaded.Small && (source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML)
             if (editing) {
-                IconButton(enabled = undo.isNotEmpty(), onClick = tap { redo += value; value = undo.removeAt(undo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
-                IconButton(enabled = redo.isNotEmpty(), onClick = tap { undo += value; value = redo.removeAt(redo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
-                IconButton(onClick = tap { findOpen = !findOpen }) { Icon(Icons.Rounded.Search, "Find and replace") }
-                IconButton(enabled = dirty, onClick = tap(::save)) { Icon(Icons.Rounded.Save, "Save") }
+                IconButton(enabled = undo.isNotEmpty(), onClick = tap { redo += value; value = undo.removeAt(undo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.common_undo)) }
+                IconButton(enabled = redo.isNotEmpty(), onClick = tap { undo += value; value = redo.removeAt(redo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.viewer_redo)) }
+                IconButton(onClick = tap { findOpen = !findOpen }) { Icon(Icons.Rounded.Search, stringResource(R.string.viewer_find_and_replace)) }
+                IconButton(enabled = dirty, onClick = tap(::save)) { Icon(Icons.Rounded.Save, stringResource(R.string.common_save)) }
             } else if (loaded is TextLoaded.Small && !twoModes) {
-                IconButton(onClick = tap { editing = true; rendered = false; pretty = false; chrome.show() }) { Icon(Icons.Rounded.Edit, "Edit") }
+                IconButton(onClick = tap { editing = true; rendered = false; pretty = false; chrome.show() }) { Icon(Icons.Rounded.Edit, stringResource(R.string.common_edit)) }
             }
             // Placed after the edit-only icons: those grow leftwards, so View | Edit stays put.
             if (twoModes) ModeSwitch(editing, onView = { editing = false; rendered = true; findOpen = false }, onEdit = { editing = true; rendered = false; chrome.show() })
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     if (!editing && (source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML)) {
-                        DropdownMenuItem(text = { Text(if (rendered) "Show source" else "Show formatted") }, onClick = tap { menu = false; rendered = !rendered })
+                        DropdownMenuItem(text = { Text(if (rendered) stringResource(R.string.viewer_show_source) else stringResource(R.string.viewer_show_formatted)) }, onClick = tap { menu = false; rendered = !rendered })
                     }
                     if (!editing && (source.kind == FileKind.JSON || source.kind == FileKind.XML)) {
-                        DropdownMenuItem(text = { Text(if (pretty) "Show as saved" else "Format nicely") }, onClick = tap { menu = false; pretty = !pretty })
+                        DropdownMenuItem(text = { Text(if (pretty) stringResource(R.string.viewer_show_as_saved) else stringResource(R.string.viewer_format_nicely)) }, onClick = tap { menu = false; pretty = !pretty })
                     }
-                    DropdownMenuItem(text = { Text(if (wrap) "Don't wrap lines" else "Wrap lines") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.WrapText, null) }, onClick = tap { menu = false; wrap = !wrap })
-                    DropdownMenuItem(text = { Text("Larger text") }, onClick = tap { menu = false; fontScale = (fontScale + 0.15f).coerceAtMost(2.5f) })
-                    DropdownMenuItem(text = { Text("Smaller text") }, onClick = tap { menu = false; fontScale = (fontScale - 0.15f).coerceAtLeast(0.6f) })
-                    if (editing) DropdownMenuItem(text = { Text("Save a copy…") }, onClick = tap { menu = false; saveCopy.launch(source.name) })
+                    DropdownMenuItem(text = { Text(if (wrap) stringResource(R.string.viewer_dont_wrap_lines) else stringResource(R.string.viewer_wrap_lines)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.WrapText, null) }, onClick = tap { menu = false; wrap = !wrap })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_larger_text)) }, onClick = tap { menu = false; fontScale = (fontScale + 0.15f).coerceAtMost(2.5f) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_smaller_text)) }, onClick = tap { menu = false; fontScale = (fontScale - 0.15f).coerceAtLeast(0.6f) })
+                    if (editing) DropdownMenuItem(text = { Text(stringResource(R.string.viewer_save_a_copy_ellipsis)) }, onClick = tap { menu = false; saveCopy.launch(source.name) })
                     if (loaded is TextLoaded.Small || loaded is TextLoaded.Big) {
                         DropdownMenuItem(
-                            text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
+                            text = { Text(if (speaker.speaking) stringResource(R.string.viewer_stop_reading) else stringResource(R.string.viewer_read_aloud)) },
                             leadingIcon = { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null) },
                             onClick = tap { menu = false; readAloud() },
                         )
                     }
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; (loaded as? TextLoaded.Small)?.let { l -> Printing.printHtml(context, source.name, PrintHtml.text(source.name, if (editing) value.text else l.text, markdown = source.kind == FileKind.MARKDOWN)) } })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_print_or_save_pdf)) }, onClick = tap { menu = false; (loaded as? TextLoaded.Small)?.let { l -> Printing.printHtml(context, source.name, PrintHtml.text(source.name, if (editing) value.text else l.text, markdown = source.kind == FileKind.MARKDOWN)) } })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_open_with_ellipsis)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -315,10 +322,10 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Save changes?") },
-            text = { Text("You've edited ${source.name}.") },
-            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(); onBack() }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text("Discard") } },
+            title = { Text(stringResource(R.string.viewer_save_changes_title)) },
+            text = { Text(stringResource(R.string.viewer_edited_file, source.name)) },
+            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(); onBack() }) { Text(stringResource(R.string.common_save)) } },
+            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text(stringResource(R.string.viewer_discard)) } },
         )
     }
 }
@@ -404,26 +411,26 @@ private fun FindBar(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, o
     Surface(color = paper.chrome) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextField(find, { find = it; current = 0 }, placeholder = { Text("Find") }, singleLine = true, modifier = Modifier.weight(1f),
+                TextField(find, { find = it; current = 0 }, placeholder = { Text(stringResource(R.string.viewer_find)) }, singleLine = true, modifier = Modifier.weight(1f),
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                Text(if (hits.isEmpty()) "0" else "${current + 1}/${hits.size}", style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 6.dp))
-                IconButton(onClick = tap { select(current - 1) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous") }
-                IconButton(onClick = tap { select(current + 1) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next") }
-                IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, "Close") }
+                Text(if (hits.isEmpty()) "0" else stringResource(R.string.viewer_match_counter, current + 1, hits.size), style = MaterialTheme.typography.labelMedium, color = paper.muted, modifier = Modifier.padding(horizontal = 6.dp))
+                IconButton(onClick = tap { select(current - 1) }) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.common_previous)) }
+                IconButton(onClick = tap { select(current + 1) }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.common_next)) }
+                IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, stringResource(R.string.common_close)) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextField(replace, { replace = it }, placeholder = { Text("Replace with") }, singleLine = true, modifier = Modifier.weight(1f),
+                TextField(replace, { replace = it }, placeholder = { Text(stringResource(R.string.viewer_replace_with)) }, singleLine = true, modifier = Modifier.weight(1f),
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 TextButton(onClick = tap { matchCase = !matchCase }) { Text(if (matchCase) "Aa ✓" else "Aa", fontSize = 13.sp) }
                 TextButton(enabled = hits.isNotEmpty(), onClick = tap {
                     val r = hits[current.coerceIn(hits.indices)]
                     val t = value.text.replaceRange(r, replace)
                     onChange(TextFieldValue(t, TextRange(r.first + replace.length)))
-                }) { Text("Replace") }
+                }) { Text(stringResource(R.string.common_replace)) }
                 TextButton(enabled = hits.isNotEmpty(), onClick = tap {
                     val t = value.text.replace(find, replace, ignoreCase = !matchCase)
                     onChange(TextFieldValue(t, TextRange(0)))
-                }) { Text("All") }
+                }) { Text(stringResource(R.string.common_all)) }
             }
         }
     }
@@ -434,7 +441,7 @@ private fun FindBar(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, o
 private fun HtmlView(html: String, top: androidx.compose.ui.unit.Dp, onTap: () -> Unit, page: Boolean = false, base: String? = null) {
     AndroidView(
         factory = { ctx ->
-            WebView(ctx).apply {
+            WebView(ctx).also { com.prempoddar.oaf.data.AppLocale.reapply(ctx) }.apply {
                 // A web page runs as it would in a browser, with its scripts, saved state and the
                 // pictures and styles beside it. Markdown we render ourselves needs none of that.
                 settings.javaScriptEnabled = page
@@ -509,7 +516,9 @@ private fun ModeSwitch(editing: Boolean, onView: () -> Unit, onEdit: () -> Unit)
     androidx.compose.foundation.layout.Row(
         Modifier.padding(end = 4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surfaceContainerHighest).padding(3.dp),
     ) {
-        listOf(false to "View", true to "Edit").forEach { (mode, label) ->
+        val viewLabel = stringResource(R.string.viewer_view)
+        val editLabel = stringResource(R.string.common_edit)
+        listOf(false to viewLabel, true to editLabel).forEach { (mode, label) ->
             val on = editing == mode
             Text(
                 label, style = MaterialTheme.typography.labelLarge, color = if (on) c.onSecondaryContainer else c.onSurfaceVariant,

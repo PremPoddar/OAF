@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.ui.viewers.pdf
 
+import com.prempoddar.oaf.R
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
@@ -50,6 +52,7 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
         // the engine works on real paths, and some providers stop handing their URI out later.
         val ready = withContext(Dispatchers.IO) { DocSource.received(activity, source.uri, source.mime) }
         if (ready.size == 0L || ready.file?.length() == 0L) {
+            // English sentinel: ViewerError matches it and shows the localized reason.
             vm.reportOpenError("This file is empty (0 B)")
             return@LaunchedEffect
         }

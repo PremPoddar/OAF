@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.ui.viewers
 
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.ui.design.toggled
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.rounded.FindReplace
@@ -54,8 +56,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FormatAlignCenter
-import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.FormatAlignRight
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatClear
 import androidx.compose.material.icons.rounded.FormatColorFill
@@ -97,6 +99,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -160,14 +164,15 @@ private fun loadSheet(context: Context, source: DocSource): SheetLoaded {
 private val FILL_COLOURS = listOf(0xFFFFF2CC, 0xFFE2EFDA, 0xFFDDEBF7, 0xFFFCE4D6, 0xFFEDEDED, 0xFFFFC000, 0xFF70AD47, 0xFF5B9BD5, 0xFFC00000, 0xFF7030A0).map { it.toInt() }
 private val TEXT_COLOURS = listOf(0xFFC00000, 0xFFED7D31, 0xFFBF9000, 0xFF548235, 0xFF2F5D8C, 0xFF7030A0, 0xFF7F7F7F).map { it.toInt() }
 
-private val NUMBER_FORMATS: List<Pair<String, String?>> by lazy {
-    val symbol = runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).symbol }.getOrDefault("$")
-    listOf(
-        "General" to null, "Number  1,234.56" to "#,##0.00", "Whole  1234" to "0", "Percent  12.5%" to "0.0%",
-        "Currency  ${symbol}1,234.56" to "$symbol#,##0.00", "Date  2026-10-05" to "yyyy-mm-dd", "Long date  5 October 2026" to "d mmmm yyyy",
-        "Time  13:30" to "h:mm", "Text" to "@",
-    )
-}
+// Labels are string resources; the currency label takes the currency symbol as its argument,
+// and its format code is built from the same symbol at the display site.
+private val NUMBER_FORMATS: List<Pair<Int, String?>> = listOf(
+    R.string.viewer_numfmt_general to null, R.string.viewer_numfmt_number to "#,##0.00",
+    R.string.viewer_numfmt_whole to "0", R.string.viewer_numfmt_percent to "0.0%",
+    R.string.viewer_numfmt_currency to null, R.string.viewer_numfmt_date to "yyyy-mm-dd",
+    R.string.viewer_numfmt_long_date to "d mmmm yyyy", R.string.viewer_numfmt_time to "h:mm",
+    R.string.viewer_numfmt_text to "@",
+)
 
 @Composable
 fun SheetScreen(source: DocSource, onBack: () -> Unit) {
@@ -178,12 +183,12 @@ fun SheetScreen(source: DocSource, onBack: () -> Unit) {
             runCatching {
                 val position = runCatching { AppGraph.prefs.position(source.uri.toString()) }.getOrDefault(0)
                 loadSheet(context, source).also { if (it is SheetLoaded.Ready) it.position = position }
-            }.getOrElse { SheetLoaded.Failed(it.message ?: "Couldn't read this spreadsheet") }
+            }.getOrElse { SheetLoaded.Failed(it.message ?: context.getString(R.string.viewer_couldnt_read_spreadsheet)) }
         }
     }
     when (val l = loaded) {
         is SheetLoaded.Ready -> SheetBody(source, l, onBack)
-        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        else -> ViewerScaffold(title = source.name, subtitle = stringResource(source.kind.labelRes), chrome = rememberChrome(), autoHide = false, onBack = onBack) {
             if (l is SheetLoaded.Failed) ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
@@ -292,7 +297,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
             val ok = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { encode(it, asXlsx = true) } }.isSuccess }
             saving = false
             if (ok) { editor.markSaved(); tick++ }
-            Toast.makeText(context, if (ok) "Saved as Excel workbook" else "Couldn't save", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (ok) R.string.viewer_saved_as_excel else R.string.viewer_couldnt_save, Toast.LENGTH_SHORT).show()
         }
     }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -301,7 +306,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
             val ok = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Csv.write(editor.sheet, ',').toByteArray()) } }.isSuccess
             }
-            Toast.makeText(context, if (ok) "Exported ${editor.sheet.name}" else "Couldn't export", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (ok) context.getString(R.string.viewer_exported_sheet, editor.sheet.name) else context.getString(R.string.viewer_couldnt_export), Toast.LENGTH_SHORT).show()
         }
     }
     val baseName = source.name.substringBeforeLast('.')
@@ -317,7 +322,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
             saving = false
             if (ok) {
                 editor.markSaved(); tick++
-                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.viewer_saved, Toast.LENGTH_SHORT).show()
                 then()
             } else saveAsXlsx.launch(if (l.csv != null) source.name else "$baseName.xlsx")
         }
@@ -328,7 +333,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
         val c = editor.copy(cut)
         clip = c
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("cells", c.text))
-        Toast.makeText(context, if (cut) "Cut — tap where to put it, then paste" else "Copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, if (cut) R.string.viewer_cut_hint else R.string.viewer_copied, Toast.LENGTH_SHORT).show()
     }
 
     fun paste() {
@@ -353,27 +358,27 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
 
     ViewerScaffold(
         title = (if (dirty) "• " else "") + source.name,
-        subtitle = source.kind.label + if (readOnlyFormat) " · saves as .xlsx" else "",
+        subtitle = if (readOnlyFormat) stringResource(R.string.viewer_kind_saves_xlsx, stringResource(source.kind.labelRes)) else stringResource(source.kind.labelRes),
         chrome = rememberChrome(), autoHide = false,
         onBack = { if (dirty) confirmLeave = true else onBack() },
         actions = {
-            IconButton(enabled = editor.canUndo && !editing, onClick = tap { act { undo() } }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
-            IconButton(enabled = editor.canRedo && !editing, onClick = tap { act { redo() } }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
+            IconButton(enabled = editor.canUndo && !editing, onClick = tap { act { undo() } }) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.common_undo)) }
+            IconButton(enabled = editor.canRedo && !editing, onClick = tap { act { redo() } }) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.viewer_redo)) }
             IconButton(enabled = dirty && !saving, onClick = tap { save() }) {
-                if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Save, "Save")
+                if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Save, stringResource(R.string.common_save))
             }
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Find…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true })
-                    DropdownMenuItem(text = { Text("Go to cell…") }, onClick = tap { menu = false; goTo = true })
-                    DropdownMenuItem(text = { Text("Reset zoom") }, onClick = tap { menu = false; grid.zoom = 1f })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_find_ellipsis)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_go_to_cell_ellipsis)) }, onClick = tap { menu = false; goTo = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_reset_zoom)) }, onClick = tap { menu = false; grid.zoom = 1f })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Save as Excel workbook…") }, onClick = tap { menu = false; saveAsXlsx.launch("$baseName.xlsx") })
-                    DropdownMenuItem(text = { Text("Export this sheet as CSV…") }, onClick = tap { menu = false; exportCsv.launch("$baseName - ${editor.sheet.name}.csv") })
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.sheet(source.name, editor.sheet)) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_save_as_excel_ellipsis)) }, onClick = tap { menu = false; saveAsXlsx.launch("$baseName.xlsx") })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_export_sheet_csv_ellipsis)) }, onClick = tap { menu = false; exportCsv.launch("$baseName - ${editor.sheet.name}.csv") })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_print_or_save_pdf)) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.sheet(source.name, editor.sheet)) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.viewer_open_with_ellipsis)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -428,26 +433,26 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
         var text by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { goTo = false },
-            title = { Text("Go to cell") },
-            text = { OutlinedTextField(text, { text = it }, placeholder = { Text("For example B12") }, singleLine = true) },
+            title = { Text(stringResource(R.string.viewer_go_to_cell)) },
+            text = { OutlinedTextField(text, { text = it }, placeholder = { Text(stringResource(R.string.viewer_cell_example)) }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = tap {
                     val target = A1.parse(text.trim())
                     if (target != null) { act { select(target.first, target.second) }; grid.reveal(target.first, target.second); goTo = false }
-                    else Toast.makeText(context, "That isn't a cell address", Toast.LENGTH_SHORT).show()
-                }) { Text("Go") }
+                    else Toast.makeText(context, R.string.viewer_not_cell_address, Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.viewer_go)) }
             },
-            dismissButton = { TextButton(onClick = tap { goTo = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = tap { goTo = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Save changes?") },
-            text = { Text(if (readOnlyFormat) "${source.kind.label} files are saved as a new Excel workbook." else "You've edited ${source.name}.") },
-            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(then = onBack) }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text("Discard") } },
+            title = { Text(stringResource(R.string.viewer_save_changes_title)) },
+            text = { Text(if (readOnlyFormat) stringResource(R.string.viewer_kind_files_saved_excel, stringResource(source.kind.labelRes)) else stringResource(R.string.viewer_edited_file, source.name)) },
+            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(then = onBack) }) { Text(stringResource(R.string.common_save)) } },
+            dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text(stringResource(R.string.viewer_discard)) } },
         )
     }
 }
@@ -478,8 +483,8 @@ private fun FormulaBar(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
             if (editing) {
-                IconButton(onClick = tap(onCancel), modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Cancel") }
-                IconButton(onClick = tap(onDone), modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Check, "Enter", tint = paper.accent) }
+                IconButton(onClick = tap(onCancel), modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.common_cancel)) }
+                IconButton(onClick = tap(onDone), modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Check, stringResource(R.string.viewer_enter), tint = paper.accent) }
             }
         }
     }
@@ -523,12 +528,13 @@ private fun SelectionStats(editor: SheetEditor, tick: Int, modifier: Modifier) {
             val nums = values.mapNotNull { (it as? Value.Num)?.v }
             val count = values.count { it != Value.Empty }
             if (count == 0) null
-            else if (nums.isEmpty()) "Count $count"
-            else "Sum ${Value.formatNumber(nums.sum())} · Average ${Value.formatNumber(nums.average())} · Count $count"
+            else count to if (nums.isEmpty()) null else nums.sum() to nums.average()
         }
     } ?: return
+    val sums = stats.second
     Text(
-        stats, style = MaterialTheme.typography.labelMedium, color = paper.ink,
+        if (sums != null) stringResource(R.string.viewer_selection_stats, Value.formatNumber(sums.first), Value.formatNumber(sums.second), stats.first)
+        else stringResource(R.string.viewer_selection_count, stats.first), style = MaterialTheme.typography.labelMedium, color = paper.ink,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)).padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
@@ -557,59 +563,66 @@ private fun FormatBar(editor: SheetEditor, tick: Int, act: (SheetEditor.() -> Un
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Toggle(style.bold, Icons.Rounded.FormatBold, "Bold") { it.copy(bold = !style.bold) }
-            Toggle(style.italic, Icons.Rounded.FormatItalic, "Italic") { it.copy(italic = !style.italic) }
-            Toggle(style.underline, Icons.Rounded.FormatUnderlined, "Underline") { it.copy(underline = !style.underline) }
-            Toggle(style.strike, Icons.Rounded.FormatStrikethrough, "Strikethrough") { it.copy(strike = !style.strike) }
-            val alignIcon = when (style.align) { CellStyle.Align.CENTER -> Icons.Rounded.FormatAlignCenter; CellStyle.Align.RIGHT -> Icons.AutoMirrored.Rounded.FormatAlignRight; else -> Icons.AutoMirrored.Rounded.FormatAlignLeft }
+            Toggle(style.bold, Icons.Rounded.FormatBold, stringResource(R.string.viewer_bold)) { it.copy(bold = !style.bold) }
+            Toggle(style.italic, Icons.Rounded.FormatItalic, stringResource(R.string.viewer_italic)) { it.copy(italic = !style.italic) }
+            Toggle(style.underline, Icons.Rounded.FormatUnderlined, stringResource(R.string.viewer_underline)) { it.copy(underline = !style.underline) }
+            Toggle(style.strike, Icons.Rounded.FormatStrikethrough, stringResource(R.string.viewer_strikethrough)) { it.copy(strike = !style.strike) }
+            val alignIcon = when (style.align) { CellStyle.Align.CENTER -> Icons.Rounded.FormatAlignCenter; CellStyle.Align.RIGHT -> Icons.Rounded.FormatAlignRight; else -> Icons.Rounded.FormatAlignLeft }
             IconButton(onClick = tap {
                 val next = when (style.align) { CellStyle.Align.GENERAL, CellStyle.Align.LEFT -> CellStyle.Align.CENTER; CellStyle.Align.CENTER -> CellStyle.Align.RIGHT; CellStyle.Align.RIGHT -> CellStyle.Align.GENERAL }
                 act { style { it.copy(align = next) } }
-            }) { Icon(alignIcon, "Alignment", tint = if (style.align != CellStyle.Align.GENERAL) paper.accent else paper.ink) }
-            Menu("fill", Icons.Rounded.FormatColorFill, "Fill colour") {
+            }) { Icon(alignIcon, stringResource(R.string.viewer_alignment), tint = if (style.align != CellStyle.Align.GENERAL) paper.accent else paper.ink) }
+            Menu("fill", Icons.Rounded.FormatColorFill, stringResource(R.string.viewer_fill_colour)) {
                 Swatches(FILL_COLOURS, style.fill) { c -> open = null; act { style { it.copy(fill = c) } } }
             }
-            Menu("text", Icons.Rounded.FormatColorText, "Text colour") {
+            Menu("text", Icons.Rounded.FormatColorText, stringResource(R.string.viewer_text_colour)) {
                 Swatches(TEXT_COLOURS, style.color) { c -> open = null; act { style { it.copy(color = c) } } }
             }
             Box {
                 TextButton(onClick = tap { open = "fmt" }) { Text("123", style = MaterialTheme.typography.labelLarge, color = if (style.numFmt != null) paper.accent else paper.ink) }
                 DropdownMenu(open == "fmt", onDismissRequest = { open = null }) {
-                    NUMBER_FORMATS.forEach { (label, code) ->
+                    val currencySymbol = remember { runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).symbol }.getOrDefault("$") }
+                    NUMBER_FORMATS.forEach { (labelRes, code) ->
+                        val fmtCode = if (labelRes == R.string.viewer_numfmt_currency) "$currencySymbol#,##0.00" else code
                         DropdownMenuItem(
-                            text = { Text(label, fontWeight = if (style.numFmt == code) FontWeight.SemiBold else FontWeight.Normal) },
-                            onClick = tap { open = null; act { style { it.copy(numFmt = code) } } },
+                            text = {
+                                Text(
+                                    if (labelRes == R.string.viewer_numfmt_currency) stringResource(labelRes, currencySymbol) else stringResource(labelRes),
+                                    fontWeight = if (style.numFmt == fmtCode) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = tap { open = null; act { style { it.copy(numFmt = fmtCode) } } },
                         )
                     }
                 }
             }
-            IconButton(onClick = tap { act { style { CellStyle.DEFAULT } } }) { Icon(Icons.Rounded.FormatClear, "Clear formatting") }
+            IconButton(onClick = tap { act { style { CellStyle.DEFAULT } } }) { Icon(Icons.Rounded.FormatClear, stringResource(R.string.viewer_clear_formatting)) }
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
-            IconButton(onClick = tap { onCopy(false) }) { Icon(Icons.Rounded.ContentCopy, "Copy") }
-            IconButton(onClick = tap { onCopy(true) }) { Icon(Icons.Rounded.ContentCut, "Cut") }
-            IconButton(enabled = canPaste, onClick = tap(onPaste)) { Icon(Icons.Rounded.ContentPaste, "Paste") }
+            IconButton(onClick = tap { onCopy(false) }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.common_copy)) }
+            IconButton(onClick = tap { onCopy(true) }) { Icon(Icons.Rounded.ContentCut, stringResource(R.string.viewer_cut)) }
+            IconButton(enabled = canPaste, onClick = tap(onPaste)) { Icon(Icons.Rounded.ContentPaste, stringResource(R.string.viewer_paste)) }
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
-            Menu("rows", Icons.Rounded.TableRows, "Rows and columns") {
-                item("Insert row above") { insertRows(below = false) }()
-                item("Insert row below") { insertRows(below = true) }()
-                item("Delete row") { deleteRows() }()
+            Menu("rows", Icons.Rounded.TableRows, stringResource(R.string.viewer_rows_and_columns)) {
+                item(stringResource(R.string.viewer_insert_row_above)) { insertRows(below = false) }()
+                item(stringResource(R.string.viewer_insert_row_below)) { insertRows(below = true) }()
+                item(stringResource(R.string.viewer_delete_row)) { deleteRows() }()
                 HorizontalDivider()
-                item("Insert column left") { insertCols(right = false) }()
-                item("Insert column right") { insertCols(right = true) }()
-                item("Delete column") { deleteCols() }()
+                item(stringResource(R.string.viewer_insert_column_left)) { insertCols(right = false) }()
+                item(stringResource(R.string.viewer_insert_column_right)) { insertCols(right = true) }()
+                item(stringResource(R.string.viewer_delete_column)) { deleteCols() }()
                 HorizontalDivider()
-                item("Fill down") { fill(down = true) }()
-                item("Fill right") { fill(down = false) }()
-                item("Clear contents") { clear() }()
-                item(if (editor.sheet.merges.any { m -> m.r1 <= editor.selection.r2 && m.r2 >= editor.selection.r1 && m.c1 <= editor.selection.c2 && m.c2 >= editor.selection.c1 }) "Unmerge cells" else "Merge cells") { toggleMerge() }()
-                item(if (editor.sheet.frozenRows + editor.sheet.frozenCols > 0) "Unfreeze panes" else "Freeze above and left of cursor") { toggleFreeze() }()
+                item(stringResource(R.string.viewer_fill_down)) { fill(down = true) }()
+                item(stringResource(R.string.viewer_fill_right)) { fill(down = false) }()
+                item(stringResource(R.string.viewer_clear_contents)) { clear() }()
+                item(if (editor.sheet.merges.any { m -> m.r1 <= editor.selection.r2 && m.r2 >= editor.selection.r1 && m.c1 <= editor.selection.c2 && m.c2 >= editor.selection.c1 }) stringResource(R.string.viewer_unmerge_cells) else stringResource(R.string.viewer_merge_cells)) { toggleMerge() }()
+                item(if (editor.sheet.frozenRows + editor.sheet.frozenCols > 0) stringResource(R.string.viewer_unfreeze_panes) else stringResource(R.string.viewer_freeze_panes)) { toggleFreeze() }()
             }
-            Menu("sort", Icons.AutoMirrored.Rounded.Sort, "Sort") {
-                item("Sort A → Z by this column") { sort(ascending = true) }()
-                item("Sort Z → A by this column") { sort(ascending = false) }()
+            Menu("sort", Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.common_sort)) {
+                item(stringResource(R.string.viewer_sort_ascending)) { sort(ascending = true) }()
+                item(stringResource(R.string.viewer_sort_descending)) { sort(ascending = false) }()
             }
             TextButton(onClick = tap { act { autoSum() } }) { Text("Σ", style = MaterialTheme.typography.titleMedium, color = paper.ink) }
-            IconButton(onClick = tap { open = "replace" }) { Icon(Icons.Rounded.FindReplace, "Replace") }
+            IconButton(onClick = tap { open = "replace" }) { Icon(Icons.Rounded.FindReplace, stringResource(R.string.common_replace)) }
         }
     }
     if (open == "replace") ReplaceDialog(onDismiss = { open = null }) { find, with, matchCase ->
@@ -627,25 +640,25 @@ private fun ReplaceDialog(onDismiss: () -> Unit, onReplace: (String, String, Boo
     var matchCase by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Replace in this sheet") },
+        title = { Text(stringResource(R.string.viewer_replace_in_sheet)) },
         text = {
             Column {
-                OutlinedTextField(find, { find = it }, label = { Text("Find") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(with, { with = it }, label = { Text("Replace with") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                OutlinedTextField(find, { find = it }, label = { Text(stringResource(R.string.viewer_find)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(with, { with = it }, label = { Text(stringResource(R.string.viewer_replace_with)) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { matchCase = !matchCase }.padding(top = 8.dp)) {
                     Checkbox(matchCase, { matchCase = it })
-                    Text("Match case")
+                    Text(stringResource(R.string.viewer_match_case))
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = find.isNotEmpty(), onClick = tap {
                 val n = onReplace(find, with, matchCase)
-                Toast.makeText(context, if (n == 0) "Nothing found" else "Replaced in $n cell${if (n == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (n == 0) context.getString(R.string.viewer_nothing_found) else context.resources.getQuantityString(R.plurals.viewer_replaced_in_cells, n, n), Toast.LENGTH_SHORT).show()
                 onDismiss()
-            }) { Text("Replace all") }
+            }) { Text(stringResource(R.string.viewer_replace_all)) }
         },
-        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = tap(onDismiss)) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -664,7 +677,7 @@ private fun Swatches(colours: List<Int>, selected: Int?, onPick: (Int?) -> Unit)
                 }
             }
         }
-        TextButton(onClick = tap { onPick(null) }) { Text("None") }
+        TextButton(onClick = tap { onPick(null) }) { Text(stringResource(R.string.common_none)) }
     }
 }
 
@@ -687,14 +700,14 @@ private fun FindBar(editor: SheetEditor, onGo: (Int, Int) -> Unit, onClose: () -
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                query, { query = it; index = -1 }, singleLine = true, placeholder = { Text("Find in sheet") },
+                query, { query = it; index = -1 }, singleLine = true, placeholder = { Text(stringResource(R.string.viewer_find_in_sheet)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go(1) }),
                 modifier = Modifier.weight(1f),
             )
-            Text(if (hits.isEmpty()) "0" else "${index + 1}/${hits.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
-            IconButton(onClick = tap { go(-1) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous") }
-            IconButton(onClick = tap { go(1) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Next") }
-            IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, "Close") }
+            Text(if (hits.isEmpty()) "0" else stringResource(R.string.viewer_match_counter, index + 1, hits.size), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
+            IconButton(onClick = tap { go(-1) }) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.common_previous)) }
+            IconButton(onClick = tap { go(1) }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.common_next)) }
+            IconButton(onClick = tap(onClose)) { Icon(Icons.Rounded.Close, stringResource(R.string.common_close)) }
         }
     }
 }
@@ -707,6 +720,7 @@ private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (S
     var menuFor by remember { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf<Int?>(null) }
     val names = remember(tick, editor.wb.sheets.size) { editor.wb.sheets.map { it.name } }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
@@ -721,15 +735,15 @@ private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (S
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                         DropdownMenu(menuFor == i, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menuFor = null; renaming = i })
-                            if (i > 0) DropdownMenuItem(text = { Text("Move left") }, onClick = tap { menuFor = null; act { moveSheet(i, i - 1) } })
-                            if (i < names.lastIndex) DropdownMenuItem(text = { Text("Move right") }, onClick = tap { menuFor = null; act { moveSheet(i, i + 1) } })
-                            if (names.size > 1) DropdownMenuItem(text = { Text("Delete") }, onClick = tap { menuFor = null; act { deleteSheet(i) } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.common_rename)) }, onClick = tap { menuFor = null; renaming = i })
+                            if (i > 0) DropdownMenuItem(text = { Text(stringResource(if (rtl) R.string.viewer_move_right else R.string.viewer_move_left)) }, onClick = tap { menuFor = null; act { moveSheet(i, i - 1) } })
+                            if (i < names.lastIndex) DropdownMenuItem(text = { Text(stringResource(if (rtl) R.string.viewer_move_left else R.string.viewer_move_right)) }, onClick = tap { menuFor = null; act { moveSheet(i, i + 1) } })
+                            if (names.size > 1) DropdownMenuItem(text = { Text(stringResource(R.string.common_delete)) }, onClick = tap { menuFor = null; act { deleteSheet(i) } })
                         }
                     }
                 }
             }
-            if (allowAdd) IconButton(onClick = tap { act { addSheet() } }) { Icon(Icons.Rounded.Add, "Add sheet") }
+            if (allowAdd) IconButton(onClick = tap { act { addSheet() } }) { Icon(Icons.Rounded.Add, stringResource(R.string.viewer_add_sheet)) }
             Spacer(Modifier.width(4.dp))
         }
     }
@@ -737,16 +751,16 @@ private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (S
         var text by remember(i) { mutableStateOf(names.getOrElse(i) { "" }) }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Rename sheet") },
+            title = { Text(stringResource(R.string.viewer_rename_sheet)) },
             text = { OutlinedTextField(text, { text = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = tap {
                     var ok = false
                     act { ok = renameSheet(i, text) }
-                    if (ok) renaming = null else Toast.makeText(context, "Use a new name without [ ] : * ? / \\", Toast.LENGTH_SHORT).show()
-                }) { Text("Rename") }
+                    if (ok) renaming = null else Toast.makeText(context, R.string.viewer_invalid_sheet_name, Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.common_rename)) }
             },
-            dismissButton = { TextButton(onClick = tap { renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = tap { renaming = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

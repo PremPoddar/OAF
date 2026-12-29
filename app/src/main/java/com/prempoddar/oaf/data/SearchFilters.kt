@@ -1,30 +1,32 @@
 package com.prempoddar.oaf.data
 
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.format.FileKind
 
-enum class SearchType(val label: String) {
-    DOCUMENTS("Documents"),
-    SPREADSHEETS("Spreadsheets"),
-    SLIDES("Slides"),
-    IMAGES("Images"),
-    AUDIO("Audio"),
-    VIDEO("Video"),
-    ARCHIVES("Archives"),
-    OTHER("Other"),
+enum class SearchType(val label: String, @StringRes val labelRes: Int) {
+    DOCUMENTS("Documents", R.string.core_search_type_documents),
+    SPREADSHEETS("Spreadsheets", R.string.core_thumb_sheets),
+    SLIDES("Slides", R.string.core_search_type_slides),
+    IMAGES("Images", R.string.core_search_type_images),
+    AUDIO("Audio", R.string.core_kind_audio),
+    VIDEO("Video", R.string.core_kind_video),
+    ARCHIVES("Archives", R.string.core_search_type_archives),
+    OTHER("Other", R.string.core_search_type_other),
 }
 
-enum class SearchDate(val label: String, val within: Long) {
-    ANY("Any time", Long.MAX_VALUE),
-    DAY("Today", 86_400_000L),
-    WEEK("This week", 7 * 86_400_000L),
-    MONTH("This month", 30 * 86_400_000L),
+enum class SearchDate(val label: String, @StringRes val labelRes: Int, val within: Long) {
+    ANY("Any time", R.string.core_search_date_any, Long.MAX_VALUE),
+    DAY("Today", R.string.core_search_date_today, 86_400_000L),
+    WEEK("This week", R.string.core_search_date_week, 7 * 86_400_000L),
+    MONTH("This month", R.string.core_search_date_month, 30 * 86_400_000L),
 }
 
-enum class SearchSize(val label: String) {
-    ANY("Any size"),
-    SMALL("Under 1 MB"),
-    MEDIUM("1 to 10 MB"),
-    LARGE("Over 10 MB"),
+enum class SearchSize(val label: String, @StringRes val labelRes: Int) {
+    ANY("Any size", R.string.core_search_size_any),
+    SMALL("Under 1 MB", R.string.core_search_size_small),
+    MEDIUM("1 to 10 MB", R.string.core_search_size_medium),
+    LARGE("Over 10 MB", R.string.core_search_size_large),
 }
 
 data class SearchFilter(

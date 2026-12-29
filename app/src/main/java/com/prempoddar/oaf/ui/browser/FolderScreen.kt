@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import com.prempoddar.oaf.R
 
 import com.prempoddar.oaf.data.sortFor
 import com.prempoddar.oaf.data.sortedAt
@@ -31,7 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
@@ -165,11 +168,12 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val undoLabel = stringResource(R.string.common_undo)
     fun tell(message: String, undo: (() -> Unit)? = null) {
         scope.launch {
             val result = snackbar.showSnackbar(
                 message,
-                actionLabel = if (undo != null) "Undo" else null,
+                actionLabel = if (undo != null) undoLabel else null,
                 duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
@@ -375,51 +379,51 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             // Top bar: selection mode or folder title.
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, "Clear selection") }
-                    Text("${selected.size} selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = tap { list?.forEach { if (it.file !in selected) selected.add(it.file) } }) { Icon(Icons.Rounded.SelectAll, "Select all") }
+                    IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_clear_selection)) }
+                    Text(pluralStringResource(R.plurals.browser_selected_count, selected.size, selected.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = tap { list?.forEach { if (it.file !in selected) selected.add(it.file) } }) { Icon(Icons.Rounded.SelectAll, stringResource(R.string.browser_select_all)) }
                 } else {
-                    IconButton(onClick = tap { if (dir.path == start.path || !up()) onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                    IconButton(onClick = tap { if (dir.path == start.path || !up()) onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                     Column(Modifier.weight(1f)) {
-                        Text(if (root?.dir?.path == dir.path) root.label else dir.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        list?.let { Text(if (query.isNullOrBlank()) "${it.size} item${if (it.size == 1) "" else "s"}" else "${it.size} found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(if (root?.dir?.path == dir.path) (root.labelRes?.let { stringResource(it) } ?: root.label) else dir.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        list?.let { Text(if (query.isNullOrBlank()) pluralStringResource(R.plurals.browser_items_count, it.size, it.size) else pluralStringResource(R.plurals.browser_found_count, it.size, it.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, if (query == null) "Search" else "Stop searching") }
-                    IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort and view") }
+                    IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, if (query == null) stringResource(R.string.common_search) else stringResource(R.string.browser_stop_searching)) }
+                    IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.browser_sort_and_view)) }
                     Box {
-                        IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                        IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             // Every item carries an icon, so the labels all line up.
-                            DropdownMenuItem(text = { Text("New folder or file") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; newItem = true })
-                            DropdownMenuItem(text = { Text("Select all") }, leadingIcon = { Icon(Icons.Rounded.SelectAll, null) }, onClick = tap { menu = false; list?.forEach { selected.add(it.file) } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.browser_new_folder_or_file)) }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; newItem = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.browser_select_all)) }, leadingIcon = { Icon(Icons.Rounded.SelectAll, null) }, onClick = tap { menu = false; list?.forEach { selected.add(it.file) } })
                             DropdownMenuItem(
-                                text = { Text(if (isFav) "Remove from favourites" else "Add to favourites") },
+                                text = { Text(if (isFav) stringResource(R.string.browser_remove_favourites) else stringResource(R.string.browser_add_favourites)) },
                                 leadingIcon = { Icon(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) },
                                 onClick = tap { menu = false; scope.launch { AppGraph.prefs.update { s -> s.copy(favourites = if (isFav) s.favourites - path else s.favourites + path) } } },
                             )
                             DropdownMenuItem(
-                                text = { Text(if (settings.showHidden) "Hide hidden files" else "Show hidden files") },
+                                text = { Text(if (settings.showHidden) stringResource(R.string.browser_hide_hidden) else stringResource(R.string.browser_show_hidden)) },
                                 leadingIcon = { Icon(if (settings.showHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null) },
                                 onClick = tap {
                                     menu = false; scope.launch { AppGraph.prefs.update { it.copy(showHidden = !it.showHidden) } }
                                 },
                             )
-                            DropdownMenuItem(text = { Text("Folder details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = tap { menu = false; details = dir })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.browser_folder_details)) }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = tap { menu = false; details = dir })
                         }
                     }
                 }
             }
             if (query != null && !selecting) {
-                val searchIn = if (root != null && root.dir.path == dir.path) root.label else dir.name.ifEmpty { "storage" }
-                PillTextField(query!!, { query = it }, "Search in $searchIn", Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
-                com.prempoddar.oaf.ui.design.ChoiceChips(listOf(false to "Names", true to "Inside files"), inside, { inside = it }, Modifier.padding(horizontal = 16.dp))
+                val searchIn = if (root != null && root.dir.path == dir.path) (root.labelRes?.let { stringResource(it) } ?: root.label) else dir.name.ifEmpty { stringResource(R.string.browser_storage_fallback) }
+                PillTextField(query!!, { query = it }, stringResource(R.string.browser_search_in, searchIn), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus), leading = Icons.Rounded.Search)
+                com.prempoddar.oaf.ui.design.ChoiceChips(listOf(false to stringResource(R.string.browser_names_label), true to stringResource(R.string.browser_inside_files)), inside, { inside = it }, Modifier.padding(horizontal = 16.dp))
                 SearchFilterBar(filter, { filter = it })
                 if (query.isNullOrBlank() && settings.recentSearches.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Recent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.browser_recent_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         settings.recentSearches.forEach { q ->
                             AssistChip(onClick = tap { query = q }, label = { Text(q, maxLines = 1) })
                         }
@@ -431,7 +435,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (p == null) "Looking in files…" else "Looking in ${p.first} of ${p.second} files",
+                                    if (p == null) stringResource(R.string.browser_looking_in_files) else stringResource(R.string.browser_looking_in_count, p.first, p.second),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 androidx.compose.material3.LinearProgressIndicator(
@@ -439,7 +443,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 )
                             }
-                            androidx.compose.material3.TextButton(onClick = tap { searchJob?.cancel(); searchingFor = null; searchProgress = null }) { Text("Stop") }
+                            androidx.compose.material3.TextButton(onClick = tap { searchJob?.cancel(); searchingFor = null; searchProgress = null }) { Text(stringResource(R.string.common_stop)) }
                         }
                     } else {
                         androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -454,12 +458,12 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     val filteredOut = querying && filter.active && found?.entries?.isNotEmpty() == true
                     EmptyState(
                         if (query.isNullOrBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
-                        if (query.isNullOrBlank()) "This folder is empty" else if (filteredOut) "No results fit these filters" else "Nothing matches “$query”",
+                        if (query.isNullOrBlank()) stringResource(R.string.browser_empty_folder) else if (filteredOut) stringResource(R.string.browser_no_filter_results) else stringResource(R.string.browser_nothing_matches, query.orEmpty()),
                         when {
-                            query.isNullOrBlank() -> "Paste something here or create a new folder."
-                            filteredOut -> "Try another type, date or size, or clear the filters."
-                            inside -> "Looked inside documents, sheets, slides, PDFs and text in this folder and below."
-                            else -> "Search looks in this folder and every folder inside it."
+                            query.isNullOrBlank() -> stringResource(R.string.browser_empty_folder_subtitle)
+                            filteredOut -> stringResource(R.string.browser_filtered_subtitle)
+                            inside -> stringResource(R.string.browser_inside_subtitle)
+                            else -> stringResource(R.string.browser_search_subtitle)
                         },
                         Modifier.weight(1f).fillMaxWidth(),
                     )
@@ -482,7 +486,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                         val long: () -> Unit = { if (isSel) selected.remove(e.file) else selected.add(e.file) }
                         if (grid) FileCell(e, isSel, click, long)
                         else FileRow(e, isSel, selecting, click, long, extra = snippets[e.file.path] ?: if (!query.isNullOrBlank()) e.file.parentFile?.name else null) {
-                            if (e.isDir) Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (e.isDir) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -505,7 +509,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             val job by AppGraph.clipboard.job.collectAsStateWithLifecycle()
             if (clip == null && job == null) {
                 ExtendedFloatingActionButton(
-                    onClick = tap { newItem = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("New") },
+                    onClick = tap { newItem = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.browser_new_action)) },
                     modifier = Modifier.navigationBarsPadding().padding(20.dp),
                 )
             }
@@ -523,20 +527,20 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     )
     if (newItem) NewItemDialog(dir, onDismiss = { newItem = false }) { name, folder ->
         newItem = false
-        AppGraph.clipboard.run(if (folder) "Creating folder" else "Creating file", toast(context)) {
+        AppGraph.clipboard.run(context.getString(if (folder) R.string.browser_creating_folder else R.string.browser_creating_file), toast(context), context = context) {
             if (folder) FileOps.newFolder(dir, name) else FileOps.newFile(dir, name)
         }
     }
     renaming?.let { f ->
         RenameDialog(f, onDismiss = { renaming = null }) { name ->
             renaming = null; selected.clear()
-            AppGraph.clipboard.run("Renaming", toast(context)) { FileOps.rename(f, name) }
+            AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) }
         }
     }
     batch?.let { files ->
         BatchRenameDialog(files, onDismiss = { batch = null }) { pattern, first ->
             batch = null; selected.clear()
-            AppGraph.clipboard.run("Renaming", toast(context)) { FileOps.batchRename(files, pattern, first) }
+            AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, pattern, first) }
         }
     }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }
@@ -544,15 +548,20 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
 
 @Composable
 private fun SearchFilterBar(filter: SearchFilter, onChange: (SearchFilter) -> Unit) {
-    val types: List<Pair<String, SearchType?>> = listOf<Pair<String, SearchType?>>("Any type" to null) + SearchType.entries.map { it.label to (it as SearchType?) }
+    val types = mutableListOf<Pair<String, SearchType?>>(stringResource(R.string.browser_any_type) to null)
+    for (t in SearchType.entries) types += stringResource(t.labelRes) to t
+    val dates = mutableListOf<Pair<String, SearchDate>>()
+    for (d in SearchDate.entries) dates += stringResource(d.labelRes) to d
+    val sizes = mutableListOf<Pair<String, SearchSize>>()
+    for (s in SearchSize.entries) sizes += stringResource(s.labelRes) to s
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterMenuChip(if (filter.type != null) filter.type!!.label else "Type", filter.type != null, types) { t -> onChange(filter.copy(type = t)) }
-        FilterMenuChip(if (filter.date != SearchDate.ANY) filter.date.label else "Date", filter.date != SearchDate.ANY, SearchDate.entries.map { it.label to it }) { d -> onChange(filter.copy(date = d)) }
-        FilterMenuChip(if (filter.size != SearchSize.ANY) filter.size.label else "Size", filter.size != SearchSize.ANY, SearchSize.entries.map { it.label to it }) { s -> onChange(filter.copy(size = s)) }
-        if (filter.active) AssistChip(onClick = tap { onChange(SearchFilter()) }, label = { Text("Clear") })
+        FilterMenuChip(if (filter.type != null) stringResource(filter.type!!.labelRes) else stringResource(R.string.common_type), filter.type != null, types) { t -> onChange(filter.copy(type = t)) }
+        FilterMenuChip(if (filter.date != SearchDate.ANY) stringResource(filter.date.labelRes) else stringResource(R.string.common_date), filter.date != SearchDate.ANY, dates) { d -> onChange(filter.copy(date = d)) }
+        FilterMenuChip(if (filter.size != SearchSize.ANY) stringResource(filter.size.labelRes) else stringResource(R.string.common_size), filter.size != SearchSize.ANY, sizes) { s -> onChange(filter.copy(size = s)) }
+        if (filter.active) AssistChip(onClick = tap { onChange(SearchFilter()) }, label = { Text(stringResource(R.string.browser_clear_action)) })
     }
 }
 
@@ -579,8 +588,8 @@ private fun Breadcrumbs(dir: File, root: Root, onGo: (File) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         parts.forEachIndexed { i, f ->
-            if (i > 0) Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            AssistChip(onClick = tap { onGo(f) }, label = { Text(if (f == root.dir) root.label else f.name, maxLines = 1) })
+            if (i > 0) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            AssistChip(onClick = tap { onGo(f) }, label = { Text(if (f == root.dir) (root.labelRes?.let { stringResource(it) } ?: root.label) else f.name, maxLines = 1) })
         }
     }
 }

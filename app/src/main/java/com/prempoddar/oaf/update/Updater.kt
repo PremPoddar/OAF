@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import com.prempoddar.oaf.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -75,10 +76,10 @@ object Updater {
      */
     suspend fun check(context: Context): Update? = withContext(Dispatchers.IO) {
         val body = http.newCall(Request.Builder().url(MANIFEST).build()).execute().use { r ->
-            if (!r.isSuccessful) error("The website answered ${r.code}")
+            if (!r.isSuccessful) error(context.getString(R.string.core_update_website_answered, r.code))
             r.body?.string().orEmpty()
         }
-        val m = parseManifest(body) ?: error("The update file is not readable")
+        val m = parseManifest(body) ?: error(context.getString(R.string.core_update_file_not_readable))
         if (m.versionCode > installedCode(context)) Update(m.versionCode, m.versionName, m.url, m.size) else null
     }
 
@@ -102,12 +103,12 @@ object Updater {
 
     /** Starts a download that carries on with the screen off. The file lands where FileProvider can share it. */
     fun download(context: Context, update: Update): Download {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error("Storage isn't available")
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error(context.getString(R.string.core_update_storage_unavailable))
         val file = File(dir, "updates/OAF-${update.versionName}.apk")
         file.parentFile?.let { parent -> parent.listFiles()?.forEach { it.delete() }; parent.mkdirs() }
         val request = DownloadManager.Request(Uri.parse(update.url))
             .setTitle("OAF ${update.versionName}")
-            .setDescription("Downloading the update")
+            .setDescription(context.getString(R.string.core_update_downloading))
             .setMimeType("application/vnd.android.package-archive")
             .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "updates/${file.name}")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -136,18 +137,18 @@ object Updater {
 
     /** Null when the file is a newer OAF signed with the same key; otherwise what is wrong with it. */
     fun verify(context: Context, file: File, update: Update): String? {
-        if (!file.exists() || file.length() == 0L) return "The download didn't finish."
+        if (!file.exists() || file.length() == 0L) return context.getString(R.string.core_update_download_incomplete)
         val pm = context.packageManager
         val info = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
-            ?: return "The downloaded file isn't an app."
-        if (info.packageName != context.packageName) return "The downloaded file is a different app."
-        if (info.longVersionCode <= installedCode(context)) return "That release is not newer than the one you have."
+            ?: return context.getString(R.string.core_update_not_an_app)
+        if (info.packageName != context.packageName) return context.getString(R.string.core_update_different_app)
+        if (info.longVersionCode <= installedCode(context)) return context.getString(R.string.core_update_not_newer)
         val theirs = info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
         val mine = runCatching {
             pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
                 .signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
         }.getOrDefault(emptySet())
-        if (theirs.isEmpty() || theirs != mine) return "This copy of OAF was signed with a different key, so it can't update in place."
+        if (theirs.isEmpty() || theirs != mine) return context.getString(R.string.core_update_different_key)
         return null
     }
 

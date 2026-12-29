@@ -43,7 +43,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.prempoddar.oaf.R
 
 /*
  * Pieces for task sheets (compress, add a server, batch pictures…), in the same language as
@@ -188,7 +190,7 @@ fun CardSection(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun SheetActions(action: String, icon: ImageVector?, enabled: Boolean, onCancel: () -> Unit, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedBigButton("Cancel", onCancel, Modifier.weight(1f))
+        OutlinedBigButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f))
         BigButton(action, onAction, Modifier.weight(1.6f), icon = icon, enabled = enabled)
     }
 }

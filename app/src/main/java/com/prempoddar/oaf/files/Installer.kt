@@ -8,6 +8,9 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.AppLocale
+import com.prempoddar.oaf.data.SysText
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -36,7 +39,7 @@ object Installer {
             val apks = zip.entries().asSequence().filter { !it.isDirectory && it.name.endsWith(".apk", true) }.toList()
             val base = apks.firstOrNull { it.name.substringAfterLast('/').equals("base.apk", true) }
                 ?: apks.firstOrNull { !it.name.contains("split", true) && !it.name.contains("config.", true) }
-                ?: apks.maxByOrNull { it.size } ?: error("There's no app inside this bundle")
+                ?: apks.maxByOrNull { it.size } ?: error(SysText.get(R.string.sys_installer_no_app_in_bundle, "There's no app inside this bundle"))
             val out = File(cacheDir, "open/bundle-base.apk").apply { parentFile?.mkdirs() }
             zip.getInputStream(base).use { i -> out.outputStream().use { i.copyTo(it) } }
             return out
@@ -90,9 +93,15 @@ object Installer {
                     val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, "Installed", Toast.LENGTH_SHORT).show()
+                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(context, AppLocale.wrap(context).getString(R.string.sys_installed), Toast.LENGTH_SHORT).show()
                 PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-                else -> Toast.makeText(context, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { "Couldn't install: $it" } ?: "Couldn't install this app", Toast.LENGTH_LONG).show()
+                else -> {
+                    val localized = AppLocale.wrap(context)
+                    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                        ?.let { localized.getString(R.string.sys_install_failed_detail, it) }
+                        ?: localized.getString(R.string.sys_install_failed)
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

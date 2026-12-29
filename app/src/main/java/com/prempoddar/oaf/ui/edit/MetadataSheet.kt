@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,35 +98,35 @@ fun MetadataSheet(
 ) {
     val s = MaterialTheme.colorScheme
     ToolSheet(onDone) {
-        SheetHeader(Icons.Rounded.EditAttributes, "Details", "Date, location and caption")
-        SheetLabel("Date and time")
+        SheetHeader(Icons.Rounded.EditAttributes, stringResource(R.string.common_details), stringResource(R.string.editor_details_subtitle))
+        SheetLabel(stringResource(R.string.editor_date_and_time))
         CardGroup {
             CardSection {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarMonth, null, tint = s.primary, modifier = Modifier.size(22.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("Taken", style = MaterialTheme.typography.labelMedium, color = s.onSurfaceVariant)
+                        Text(stringResource(R.string.editor_taken), style = MaterialTheme.typography.labelMedium, color = s.onSurfaceVariant)
                         Text(
-                            metadata.taken?.let(::formatTaken) ?: "Not set",
+                            metadata.taken?.let(::formatTaken) ?: stringResource(R.string.editor_not_set),
                             style = MaterialTheme.typography.titleMedium,
                             color = if (metadata.taken != null) s.onSurface else s.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = tap(onPickDateTime)) { Text(if (metadata.taken == null) "Set" else "Change") }
-                    if (metadata.taken != null) IconButton(onClick = tap(onClearDateTime)) { Icon(Icons.Rounded.Close, "Clear date and time") }
+                    TextButton(onClick = tap(onPickDateTime)) { Text(if (metadata.taken == null) stringResource(R.string.editor_set) else stringResource(R.string.editor_change)) }
+                    if (metadata.taken != null) IconButton(onClick = tap(onClearDateTime)) { Icon(Icons.Rounded.Close, stringResource(R.string.editor_clear_date_time)) }
                 }
             }
         }
-        SheetLabel("Location")
+        SheetLabel(stringResource(R.string.editor_location))
         CardGroup {
             CardSection {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillTextField(
-                        latText, onLat, "Latitude", Modifier.weight(1f), isError = locationError != null,
+                        latText, onLat, stringResource(R.string.editor_latitude), Modifier.weight(1f), isError = locationError != null,
                         clearable = latText.isNotEmpty(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     )
                     PillTextField(
-                        lonText, onLon, "Longitude", Modifier.weight(1f), isError = locationError != null,
+                        lonText, onLon, stringResource(R.string.editor_longitude), Modifier.weight(1f), isError = locationError != null,
                         clearable = lonText.isNotEmpty(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     )
                 }
@@ -135,35 +137,35 @@ fun MetadataSheet(
                     val lon = metadata.longitude
                     Text(
                         if (lat != null && lon != null) "${formatCoordinate(lat, true)}, ${formatCoordinate(lon, false)}"
-                        else "Decimal degrees. South and west are negative.",
+                        else stringResource(R.string.editor_decimal_degrees),
                         style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant,
                     )
                 }
                 if (latText.isNotEmpty() || lonText.isNotEmpty()) {
                     TextButton(onClick = tap(onClearLocation), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                        Text("Clear location")
+                        Text(stringResource(R.string.editor_clear_location))
                     }
                 }
             }
         }
-        SheetLabel("Caption")
+        SheetLabel(stringResource(R.string.editor_caption))
         PillTextField(
-            caption, onCaption, "Caption", singleLine = false, minLines = 2,
-            supporting = "Saved as the picture's description",
+            caption, onCaption, stringResource(R.string.editor_caption), singleLine = false, minLines = 2,
+            supporting = stringResource(R.string.editor_caption_supporting),
         )
-        SheetLabel("Copy from a file")
+        SheetLabel(stringResource(R.string.editor_copy_from_file))
         TonalBigButton(
-            if (copying) "Reading the file..." else "Copy date, time and location from a file",
+            if (copying) stringResource(R.string.editor_reading_file) else stringResource(R.string.editor_copy_details_from_file),
             onPickFile, icon = Icons.Rounded.ContentCopy, enabled = !copying,
         )
         if (message != null) {
             Text(message, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
         }
         Text(
-            "Reads the date, time and location stored in another picture or video. Nothing else is copied.",
+            stringResource(R.string.editor_copy_details_note),
             style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp),
         )
-        SheetLabel("File")
+        SheetLabel(stringResource(R.string.editor_file))
         CardGroup {
             CardSection {
                 info.forEach { (label, value) ->
@@ -178,8 +180,8 @@ fun MetadataSheet(
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedBigButton("Reset", onReset, Modifier.weight(1f), enabled = dirty)
-            BigButton("Done", onDone, Modifier.weight(1.6f), icon = Icons.Rounded.Check)
+            OutlinedBigButton(stringResource(R.string.common_reset), onReset, Modifier.weight(1f), enabled = dirty)
+            BigButton(stringResource(R.string.common_done), onDone, Modifier.weight(1.6f), icon = Icons.Rounded.Check)
         }
     }
 }
@@ -210,49 +212,49 @@ fun SaveImageSheet(
         return
     }
     ToolSheet(onDismiss) {
-        SheetHeader(Icons.Rounded.Save, "Save a copy", "A new file; the original stays as it is")
-        SheetLabel("Format")
+        SheetHeader(Icons.Rounded.Save, stringResource(R.string.editor_save_copy), stringResource(R.string.editor_save_copy_subtitle))
+        SheetLabel(stringResource(R.string.editor_format))
         SegmentedBar(ImageOps.Format.entries.map { it to it.label }, format) { format = it }
         Text(
             when (format) {
-                ImageOps.Format.PNG -> "Lossless and keeps transparency; files are larger."
-                ImageOps.Format.JPEG -> "Smaller files. Transparent areas become white."
-                ImageOps.Format.WEBP -> "Smaller files and keeps transparency."
+                ImageOps.Format.PNG -> stringResource(R.string.editor_png_note)
+                ImageOps.Format.JPEG -> stringResource(R.string.editor_jpeg_note)
+                ImageOps.Format.WEBP -> stringResource(R.string.editor_webp_note)
             },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
         if (format.lossy) {
-            SheetLabel("Largest file size")
+            SheetLabel(stringResource(R.string.editor_largest_file_size))
             SegmentedBar(
-                listOf(0 to "Any", 200 to "200 KB", 500 to "500 KB", 1024 to "1 MB", 2048 to "2 MB"),
+                listOf(0 to stringResource(R.string.editor_any), 200 to "200 KB", 500 to "500 KB", 1024 to "1 MB", 2048 to "2 MB"),
                 limitKb, onPick = { limitKb = it },
             )
             if (limitKb == 0) {
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Quality", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.editor_quality), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                     Text("${quality.toInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Slider(quality, sliding(40f..100f) { quality = it }, valueRange = 40f..100f, modifier = Modifier.fillMaxWidth())
             } else {
                 Text(
-                    "OAF picks the highest quality that fits.",
+                    stringResource(R.string.editor_highest_quality_fits),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
         }
-        SheetLabel("Details")
+        SheetLabel(stringResource(R.string.common_details))
         CardGroup {
-            ToggleCard(Icons.Rounded.Info, "Keep original details", "Date, camera and location from the original", keepDetails) { keepDetails = it }
+            ToggleCard(Icons.Rounded.Info, stringResource(R.string.editor_keep_original_details), stringResource(R.string.editor_keep_original_details_desc), keepDetails) { keepDetails = it }
         }
         Text(
-            if (metadataTouched) "Your edited date, location and caption are always saved."
-            else "Re-encoding drops the original details unless they are kept.",
+            if (metadataTouched) stringResource(R.string.editor_edited_details_saved)
+            else stringResource(R.string.editor_reencode_drops_details),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
-        SheetActions("Save", Icons.Rounded.Check, true, onCancel = onDismiss) {
+        SheetActions(stringResource(R.string.common_save), Icons.Rounded.Check, true, onCancel = onDismiss) {
             saving = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
@@ -274,7 +276,7 @@ fun SaveImageSheet(
                     }
                 }
                 saving = false
-                result.onSuccess { saved = it; AppGraph.clipboard.changed() }.onFailure { error = it.message ?: "Couldn't save the picture" }
+                result.onSuccess { saved = it; AppGraph.clipboard.changed() }.onFailure { error = it.message ?: context.getString(R.string.editor_couldnt_save_picture) }
             }
         }
     }

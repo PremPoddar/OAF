@@ -1,5 +1,8 @@
 package com.prempoddar.oaf.files.remote
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
 import kotlinx.serialization.Serializable
 import java.io.Closeable
 import java.io.InputStream
@@ -20,7 +23,12 @@ data class Server(
     /** The password, encrypted with a key only this phone holds; empty for none. */
     val secret: String = "",
 ) {
-    enum class Type(val label: String, val port: Int) { SMB("Windows / SMB", 445), SFTP("SFTP (SSH)", 22), FTP("FTP", 21), WEBDAV("WebDAV", 443) }
+    enum class Type(val label: String, @StringRes val labelRes: Int, val port: Int) {
+        SMB("Windows / SMB", R.string.sys_server_type_smb, 445),
+        SFTP("SFTP (SSH)", R.string.sys_server_type_sftp, 22),
+        FTP("FTP", R.string.sys_server_type_ftp, 21),
+        WEBDAV("WebDAV", R.string.sys_server_type_webdav, 443),
+    }
 
     /** "smb://nas.local/Media" and the like, for showing where it is. */
     val address: String get() {
@@ -74,6 +82,21 @@ object Remotes {
 
     /** Folders first, then by name, as the phone's own folders are shown. */
     fun sorted(list: List<RemoteEntry>) = list.sortedWith(compareBy<RemoteEntry> { !it.dir }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+    /** [explain] in the app's language. */
+    fun explain(context: Context, t: Throwable): String {
+        val m = (t.message ?: "").lowercase()
+        return when {
+            t is java.net.UnknownHostException || "unknownhost" in m || "unable to resolve" in m -> context.getString(R.string.sys_remote_not_found)
+            t is java.net.ConnectException || "refused" in m -> context.getString(R.string.sys_remote_no_answer)
+            t is java.net.SocketTimeoutException || "timed out" in m || "timeout" in m -> context.getString(R.string.sys_remote_timeout)
+            "auth" in m || "login" in m || "logon" in m || "password" in m || "401" in m || "530" in m -> context.getString(R.string.sys_remote_auth_failed)
+            "host key" in m || "hostkey" in m -> context.getString(R.string.sys_remote_host_key_changed)
+            "bad_network_name" in m || "network_name" in m -> context.getString(R.string.sys_remote_no_shared_folder)
+            "access" in m && "denied" in m || "403" in m || "permission" in m -> context.getString(R.string.sys_remote_no_permission)
+            else -> t.message ?: context.getString(R.string.sys_remote_something_wrong)
+        }
+    }
 
     /** A clear sentence for what went wrong, rather than a library's exception text. */
     fun explain(t: Throwable): String {

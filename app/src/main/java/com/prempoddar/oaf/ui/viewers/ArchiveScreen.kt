@@ -1,5 +1,9 @@
 package com.prempoddar.oaf.ui.viewers
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import com.prempoddar.oaf.ui.design.tap
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Visibility
@@ -59,13 +63,13 @@ import com.prempoddar.oaf.io.readNBytesCompat
 import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.browser.KindMark
+import com.prempoddar.oaf.ui.browser.dateMedium
 import com.prempoddar.oaf.ui.browser.humanSize
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DateFormat
 import java.util.Date
 
 private sealed interface ArchiveState {
@@ -84,14 +88,18 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
     val context = LocalContext.current
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
+    // Read here because the loading and unpacking callbacks aren't composable.
+    val archiveReadFailed = stringResource(R.string.archive_read_failed)
+    val cantWriteThere = stringResource(R.string.archive_cant_write)
+    val extractedFolderName = stringResource(R.string.archive_extracted_folder_name)
     var password by remember { mutableStateOf<String?>(null) }
     val state by produceState<ArchiveState?>(null, source, password) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val file = source.local(context)
-                val type = Archives.typeOf(source.name, file.inputStream().use { it.readNBytesCompat(512) }) ?: error("OAF doesn't know this kind of archive")
+                val type = Archives.typeOf(source.name, file.inputStream().use { it.readNBytesCompat(512) }) ?: error("OAF doesn't know this kind of archive") // English sentinel: ViewerError localizes it
                 ArchiveState.Ready(file, type, Archives.list(file, type, password))
-            }.getOrElse { if (it is Archives.PasswordNeeded) ArchiveState.Locked(it.wrong) else ArchiveState.Failed(it.message ?: "Couldn't read this archive") }
+            }.getOrElse { if (it is Archives.PasswordNeeded) ArchiveState.Locked(it.wrong) else ArchiveState.Failed(it.message ?: archiveReadFailed) }
         }
     }
     var folder by remember { mutableStateOf("") }
@@ -104,7 +112,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
         val f = File(cache, e.path)
         val ok = withContext(Dispatchers.IO) { runCatching { if (!f.exists() || f.length() != e.size) Archives.extract(s.file, s.type, e.path, f, password) } }
         working = false
-        ok.onSuccess { onOpen(DocSource.fromFile(f)) }.onFailure { Toast.makeText(context, it.message ?: "Couldn't open ${e.name}", Toast.LENGTH_SHORT).show() }
+        ok.onSuccess { onOpen(DocSource.fromFile(f)) }.onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.archive_couldnt_open, e.name), Toast.LENGTH_SHORT).show() }
     }
 
     val extractTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
@@ -117,15 +125,15 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                     // Unpacked into the cache first, then copied into the chosen folder.
                     val temp = File(context.cacheDir, "unpack").apply { deleteRecursively(); mkdirs() }
                     val count = Archives.extractAll(s.file, s.type, temp, folder, password = password)
-                    val root = DocumentFile.fromTreeUri(context, tree) ?: error("Can't write there")
-                    val base = root.createDirectory(source.name.substringBefore('.').ifBlank { "Extracted" }) ?: root
+                    val root = DocumentFile.fromTreeUri(context, tree) ?: error(cantWriteThere)
+                    val base = root.createDirectory(source.name.substringBefore('.').ifBlank { extractedFolderName }) ?: root
                     copyInto(context, temp, base)
                     temp.deleteRecursively()
                     count
                 }
             }
             working = false
-            Toast.makeText(context, n.fold({ "Extracted $it file${if (it == 1) "" else "s"}" }, { it.message ?: "Couldn't extract" }), Toast.LENGTH_LONG).show()
+            Toast.makeText(context, n.fold({ context.resources.getQuantityString(R.plurals.archive_extracted_files, it, it) }, { it.message ?: context.getString(R.string.archive_extract_failed) }), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -134,12 +142,12 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val parent = source.file!!.parentFile!!
-                val dir = FileOps.freeName(parent, source.name.substringBefore('.').ifBlank { "Extracted" }).apply { mkdirs() }
+                val dir = FileOps.freeName(parent, source.name.substringBefore('.').ifBlank { extractedFolderName }).apply { mkdirs() }
                 Archives.extractAll(s.file, s.type, dir, folder, password = password) to dir
             }
         }
         working = false
-        Toast.makeText(context, result.fold({ (n, dir) -> "Extracted $n file${if (n == 1) "" else "s"} to ${dir.name}" }, { it.message ?: "Couldn't extract" }), Toast.LENGTH_LONG).show()
+        Toast.makeText(context, result.fold({ (n, dir) -> context.resources.getQuantityString(R.plurals.archive_extracted_files_to, n, n, dir.name) }, { it.message ?: context.getString(R.string.archive_extract_failed) }), Toast.LENGTH_LONG).show()
     }
 
     BackHandler(enabled = folder.isNotEmpty()) { folder = folder.trimEnd('/').substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } }
@@ -147,22 +155,26 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
     ViewerScaffold(
         title = source.name,
         subtitle = when (val s = state) {
-            is ArchiveState.Ready -> (if (folder.isEmpty()) "" else "/${folder.trimEnd('/')} · ") + "${s.entries.count { !it.isDirectory }} files · ${s.type.name.replace('_', ' ').lowercase()}"
-            else -> "Archive"
+            is ArchiveState.Ready -> {
+                val fileCount = s.entries.count { !it.isDirectory }
+                (if (folder.isEmpty()) "" else "/${folder.trimEnd('/')} · ") +
+                    pluralStringResource(R.plurals.archive_file_count, fileCount, fileCount) +
+                    " · ${s.type.name.replace('_', ' ').lowercase()}"
+            }
+            else -> stringResource(R.string.archive_subtitle)
         },
         chrome = rememberChrome(), autoHide = false, onBack = onBack,
         actions = {
             val s = state as? ArchiveState.Ready
             if (working) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
             if (s != null) Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    val what = if (folder.isEmpty()) "everything" else "this folder"
                     val parentWritable = source.file?.parentFile?.canWrite() == true
-                    if (parentWritable) DropdownMenuItem(text = { Text("Extract $what here") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extractHere(s) })
-                    DropdownMenuItem(text = { Text("Extract $what to…") }, onClick = tap { menu = false; extractTree.launch(null) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (parentWritable) DropdownMenuItem(text = { Text(stringResource(if (folder.isEmpty()) R.string.archive_extract_everything_here else R.string.archive_extract_folder_here)) }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extractHere(s) })
+                    DropdownMenuItem(text = { Text(stringResource(if (folder.isEmpty()) R.string.archive_extract_everything_to else R.string.archive_extract_folder_to)) }, onClick = tap { menu = false; extractTree.launch(null) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.archive_open_with)) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -177,7 +189,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                     s.entries.filter { it.parent == folder.trimEnd('/') && it.path != folder }
                         .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
                 }
-                if (here.isEmpty()) Text("Nothing in here", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
+                if (here.isEmpty()) Text(stringResource(R.string.archive_nothing_here), color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 4.dp, bottom = 24.dp)) {
                     items(here, key = { it.path }) { e ->
                         Row(
@@ -190,9 +202,10 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val itemCount = s.entries.count { it.parent == e.path.trimEnd('/') }
                                 val bits = listOfNotNull(
-                                    if (e.isDirectory) "${s.entries.count { it.parent == e.path.trimEnd('/') }} items" else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
-                                    e.modified?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) },
+                                    if (e.isDirectory) pluralStringResource(R.plurals.archive_item_count, itemCount, itemCount) else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
+                                    e.modified?.let { dateMedium(java.util.Locale.getDefault(), it) },
                                 )
                                 Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = paper.muted)
                             }
@@ -222,19 +235,19 @@ private fun ArchivePassword(wrong: Boolean, onCancel: () -> Unit, onUnlock: (Str
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onCancel,
         icon = { Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null) },
-        title = { Text("Password protected") },
+        title = { Text(stringResource(R.string.archive_password_protected)) },
         text = {
             androidx.compose.foundation.layout.Column {
-                Text(if (wrong) "That password didn't work. Try again." else "Enter the password to open this archive.")
+                Text(if (wrong) stringResource(R.string.archive_password_wrong) else stringResource(R.string.archive_password_prompt))
                 com.prempoddar.oaf.ui.design.PillTextField(
-                    value, { value = it }, "Password", Modifier.padding(top = 12.dp), isError = wrong, clearable = false,
+                    value, { value = it }, stringResource(R.string.archive_password), Modifier.padding(top = 12.dp), isError = wrong, clearable = false,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
                     visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    trailing = { androidx.compose.material3.IconButton(onClick = tap { show = !show }) { Icon(if (show) androidx.compose.material.icons.Icons.Rounded.VisibilityOff else androidx.compose.material.icons.Icons.Rounded.Visibility, if (show) "Hide password" else "Show password") } },
+                    trailing = { androidx.compose.material3.IconButton(onClick = tap { show = !show }) { Icon(if (show) androidx.compose.material.icons.Icons.Rounded.VisibilityOff else androidx.compose.material.icons.Icons.Rounded.Visibility, if (show) stringResource(R.string.archive_hide_password) else stringResource(R.string.archive_show_password)) } },
                 )
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(enabled = value.isNotEmpty(), onClick = tap { onUnlock(value) }) { Text("Open") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = tap(onCancel)) { Text("Cancel") } },
+        confirmButton = { androidx.compose.material3.TextButton(enabled = value.isNotEmpty(), onClick = tap { onUnlock(value) }) { Text(stringResource(R.string.common_open)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = tap(onCancel)) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

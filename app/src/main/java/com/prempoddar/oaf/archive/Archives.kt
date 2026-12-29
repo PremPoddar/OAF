@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.archive
 
 import com.github.junrar.Archive
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -22,7 +24,12 @@ data class ArchiveEntry(val path: String, val size: Long, val isDirectory: Boole
 
 enum class ArchiveType { ZIP, SEVEN_Z, TAR, TAR_GZ, TAR_BZ2, TAR_XZ, GZ, BZ2, XZ, RAR }
 
-open class ArchiveException(message: String) : IOException(message)
+/**
+ * [message] is already in the app's language (see SysText); [messageRes] (a string
+ * resource, 0 for none) with [messageArgs] lets a display site with a Context resolve
+ * the same words itself.
+ */
+open class ArchiveException(message: String, val messageRes: Int = 0, val messageArgs: List<Any> = emptyList()) : IOException(message)
 
 /**
  * Reads ZIP, 7z, TAR (plain or compressed), single compressed files and RAR. Names that would
@@ -30,7 +37,11 @@ open class ArchiveException(message: String) : IOException(message)
  */
 object Archives {
     /** The archive is locked: no password was given, or [wrong] the one given didn't open it. */
-    class PasswordNeeded(val wrong: Boolean) : ArchiveException(if (wrong) "That password didn't work" else "This archive is password protected")
+    class PasswordNeeded(val wrong: Boolean) : ArchiveException(
+        if (wrong) SysText.get(R.string.sys_archive_password_wrong, "That password didn't work")
+        else SysText.get(R.string.sys_archive_password_protected, "This archive is password protected"),
+        if (wrong) R.string.sys_archive_password_wrong else R.string.sys_archive_password_protected,
+    )
     fun typeOf(name: String, head: ByteArray): ArchiveType? {
         val n = name.lowercase()
         fun starts(vararg b: Int) = head.size >= b.size && b.indices.all { head[it] == b[it].toByte() }
@@ -106,7 +117,7 @@ object Archives {
         val zip = net.lingala.zip4j.ZipFile(file, password?.toCharArray())
         zip.charset = Charsets.UTF_8
         zip.use {
-            val headers = try { zip.fileHeaders } catch (e: net.lingala.zip4j.exception.ZipException) { throw ArchiveException("Couldn't read this ZIP") }
+            val headers = try { zip.fileHeaders } catch (e: net.lingala.zip4j.exception.ZipException) { throw ArchiveException(SysText.get(R.string.sys_archive_couldnt_read_zip, "Couldn't read this ZIP"), R.string.sys_archive_couldnt_read_zip) }
             if (headers.any { it.isEncrypted } && password == null) throw PasswordNeeded(false)
             var checked = false
             for (h in headers) {
@@ -120,7 +131,8 @@ object Archives {
                             if (listing) { checked = true; s.read(ByteArray(1)); visit(e, null) } else visit(e, s)
                         }
                     } catch (x: net.lingala.zip4j.exception.ZipException) {
-                        if (x.type == net.lingala.zip4j.exception.ZipException.Type.WRONG_PASSWORD) throw PasswordNeeded(true) else throw ArchiveException(x.message ?: "Couldn't read this ZIP")
+                        if (x.type == net.lingala.zip4j.exception.ZipException.Type.WRONG_PASSWORD) throw PasswordNeeded(true)
+                        else throw ArchiveException(x.message ?: SysText.get(R.string.sys_archive_couldnt_read_zip, "Couldn't read this ZIP"), if (x.message == null) R.string.sys_archive_couldnt_read_zip else 0)
                     } catch (x: IOException) {
                         if (h.isEncrypted) throw PasswordNeeded(true) else throw x
                     }
@@ -145,9 +157,9 @@ object Archives {
     private fun walkRar(file: File, password: String?, visit: (ArchiveEntry, InputStream?) -> Boolean) {
         val archive = try { if (password != null) Archive(file, password) else Archive(file) } catch (e: Exception) {
             throw when {
-                e.javaClass.simpleName.contains("UnsupportedRarV5") -> ArchiveException("This RAR uses the RAR5 format, which OAF can't open yet")
+                e.javaClass.simpleName.contains("UnsupportedRarV5") -> ArchiveException(SysText.get(R.string.sys_archive_rar5, "This RAR uses the RAR5 format, which OAF can't open yet"), R.string.sys_archive_rar5)
                 e.javaClass.simpleName.contains("Encrypted") || e.javaClass.simpleName.contains("Decipher") -> if (password == null) PasswordNeeded(false) else PasswordNeeded(true)
-                else -> ArchiveException("Couldn't read this RAR")
+                else -> ArchiveException(SysText.get(R.string.sys_archive_couldnt_read_rar, "Couldn't read this RAR"), R.string.sys_archive_couldnt_read_rar)
             }
         }
         archive.use { a ->
@@ -185,7 +197,7 @@ object Archives {
             found = true
             true
         }
-        if (!found) throw ArchiveException("$path isn't in the archive")
+        if (!found) throw ArchiveException(SysText.get(R.string.sys_archive_entry_missing, "%1\$s isn't in the archive", path), R.string.sys_archive_entry_missing, listOf(path))
     }
 
     /** Extracts everything (or the entries under [prefix]) into [dir]. Returns the number of files written. */

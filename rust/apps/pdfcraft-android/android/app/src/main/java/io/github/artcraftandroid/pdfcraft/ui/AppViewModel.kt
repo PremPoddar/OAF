@@ -2304,7 +2304,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             tell(text(R.string.msg_compress_no_gain))
             return@job
         }
-        deliver(out, "${doc.title}_compressed.pdf")
+        deliver(out, text(R.string.files_name_compressed, doc.title))
     }
 
     /** Make the document at most [target] bytes: the best result that fits is kept, or none. */
@@ -2328,7 +2328,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             if (size < smallest) smallest = size
             if (size <= target) {
                 toolScreen = null
-                deliver(out, "${doc.title}_compressed.pdf")
+                deliver(out, text(R.string.files_name_compressed, doc.title))
                 return@job
             }
             out.delete()
@@ -2449,7 +2449,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             open(src)
             tell(text(R.string.msg_password_removed, doc.name))
         } else {
-            deliver(out, "${doc.title}_unlocked.pdf")
+            deliver(out, text(R.string.files_name_unlocked, doc.title))
         }
     }
 
@@ -2486,7 +2486,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             open(src, password)
             tell(text(R.string.msg_password_set, doc.name))
         } else {
-            deliver(out, DocumentFiles.safeName(name ?: "${doc.title}_protected.pdf"))
+            deliver(out, DocumentFiles.safeName(name ?: text(R.string.files_name_protected, doc.title) + ".pdf"))
         }
     }
 
@@ -2596,7 +2596,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun extractPages(doc: OpenDocument, pages: List<Int>) = job(text(R.string.msg_busy_extracting)) { eng ->
         val out = tempFile("pdf")
         eng.tool("page_extract", mapOf("doc" to doc.id, "pages" to pages.map { it + 1 }, "out" to out.absolutePath))
-        deliver(out, "Pages from ${doc.title}.pdf")
+        deliver(out, text(R.string.files_name_pages_from, doc.title))
     }
 
     // ---- Scan ---------------------------------------------------------------------------------
@@ -2653,7 +2653,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             val r = retakeIndex
             retakeIndex = null
             if (r != null && r in scanPages.indices) scanPages[r] = page else scanPages.add(page)
-            if (scanName.isBlank()) scanName = "Scan " + java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
+            if (scanName.isBlank()) scanName = text(R.string.tools_scan_default_name, java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date()))
             if (toolScreen != ToolScreen.Scan) toolScreen = ToolScreen.Scan
             // the document's edges in the photo, shown on the page and moved in Crop; the whole
             // photo is kept when none are found
@@ -2732,7 +2732,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun saveScan(filter: ScanFilter) = job(text(R.string.msg_busy_saving_scan)) { eng ->
         val pages = scanPages.toList()
         val paths = pages.map { it.file.absolutePath }
-        val created = eng.tool("doc_create", mapOf("from" to "images", "paths" to paths, "name" to "Scan"))
+        val created = eng.tool("doc_create", mapOf("from" to "images", "paths" to paths, "name" to text(R.string.common_tool_scan)))
         val id = created.optLong("doc")
         try {
             // each page keeps the part inside its corners, straightened, with the look; a whole
@@ -2765,7 +2765,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 runTool(target.first, "page_insert_file", mapOf("path" to out.absolutePath, "at" to target.second))
             } else {
                 val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
-                val name = DocumentFiles.safeName(chosen.ifEmpty { "Scan $stamp" })
+                val name = DocumentFiles.safeName(chosen.ifEmpty { text(R.string.tools_scan_default_name, stamp) })
                 // the folder chosen for scans (#60), or Downloads; Downloads too if that folder is gone
                 val folder = scanFolder
                 val folderName = scanFolderName
@@ -3106,8 +3106,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             val f = localFileOf(row) ?: return@launch tell(text(R.string.common_file_unreadable))
             val copy = withContext(Dispatchers.IO) { File(getApplication<Application>().cacheDir, "dup-${System.nanoTime()}.pdf").also { f.copyTo(it, overwrite = true) } }
             val base = row.name.removeSuffix(".pdf")
-            val uri = withContext(Dispatchers.IO) { files.saveToDownloads(copy, "$base copy.pdf").also { copy.delete() } }
-            tell(text(R.string.msg_duplicated, "$base copy.pdf"), text(R.string.common_open)) { open(uri) }
+            val copyName = text(R.string.files_name_copy, base)
+            val uri = withContext(Dispatchers.IO) { files.saveToDownloads(copy, copyName).also { copy.delete() } }
+            tell(text(R.string.msg_duplicated, copyName), text(R.string.common_open)) { open(uri) }
             scanLocal(force = true)
         }
     }

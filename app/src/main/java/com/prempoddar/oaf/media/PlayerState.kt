@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
@@ -97,12 +99,13 @@ class PlayerState(val player: Player) {
 
 @Composable
 fun rememberPlayerState(player: Player): PlayerState {
+    val cantPlay = stringResource(R.string.sys_cant_play_file)
     val state = remember(player) { PlayerState(player) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = state.refresh()
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                state.error = error.localizedMessage ?: "This file can't be played"
+                state.error = error.localizedMessage ?: cantPlay
             }
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { state.metadata = mediaMetadata }
             override fun onVideoSizeChanged(videoSize: VideoSize) { state.video = videoSize }

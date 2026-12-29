@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.sheet
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node as XNode
@@ -64,7 +66,7 @@ object Xlsx {
     internal fun read(part: (String) -> ByteArray?): XlsxDoc {
         val wbPath = workbookPath(part)
         val rels = rels(part, wbPath)
-        val wbDoc = dom(part(wbPath) ?: error("Not a spreadsheet"))
+        val wbDoc = dom(part(wbPath) ?: error(SysText.get(R.string.sys_not_spreadsheet, "Not a spreadsheet")))
         val strings = rels.values.firstOrNull { it.first == T_STRINGS }?.let { part(it.second) }?.let { readStrings(it) } ?: emptyList()
         val styles = rels.values.firstOrNull { it.first == T_STYLES }?.let { part(it.second) }?.let { readStyles(it) } ?: emptyList()
         val wb = Workbook(mutableListOf())

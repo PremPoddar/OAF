@@ -1,5 +1,9 @@
 package com.prempoddar.oaf.ui.pdf
 
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.MergeType
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Layers
@@ -48,7 +51,7 @@ fun PdfToolsScreen(onOpen: (DocSource) -> Unit, onTool: (PdfTool) -> Unit, onBac
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scan = com.prempoddar.oaf.scan.Scanner.rememberScan { uri ->
-        if (uri == null) Toast.makeText(context, "The scanner isn't available on this phone", Toast.LENGTH_LONG).show()
+        if (uri == null) Toast.makeText(context, R.string.pdf_scanner_unavailable, Toast.LENGTH_LONG).show()
         else onOpen(DocSource.fromUri(context, uri, "application/pdf"))
     }
     val pictures = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(100)) { uris ->
@@ -58,41 +61,41 @@ fun PdfToolsScreen(onOpen: (DocSource) -> Unit, onTool: (PdfTool) -> Unit, onBac
                 runCatching {
                     val tmp = File.createTempFile("pictures", ".pdf", context.cacheDir)
                     com.prempoddar.oaf.pdf.ImagesToPdf.make(context, uris, tmp)
-                    com.prempoddar.oaf.scan.Scanner.keep(context, Uri.fromFile(tmp), "Pictures").also { tmp.delete() }
+                    com.prempoddar.oaf.scan.Scanner.keep(context, Uri.fromFile(tmp), context.getString(R.string.pdf_pictures_name)).also { tmp.delete() }
                 }.getOrNull()
             }
-            if (saved == null) Toast.makeText(context, "Couldn't make the PDF", Toast.LENGTH_LONG).show()
+            if (saved == null) Toast.makeText(context, R.string.pdf_make_failed, Toast.LENGTH_LONG).show()
             else onOpen(DocSource.fromUri(context, saved, "application/pdf"))
         }
     }
-    ExpressiveScaffold("PDF tools", onBack = onBack) { pad ->
+    ExpressiveScaffold(stringResource(R.string.pdf_tools_title), onBack = onBack) { pad ->
         LazyColumn(
             contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                SettingsGroup("Make a PDF") {
-                    SettingsRow("Scan to PDF", "Pages from the camera, straightened and cleaned", Icons.Rounded.DocumentScanner, onClick = scan) { Chevron() }
+                SettingsGroup(stringResource(R.string.pdf_make_group)) {
+                    SettingsRow(stringResource(R.string.pdf_scan_to_pdf), stringResource(R.string.pdf_scan_summary), Icons.Rounded.DocumentScanner, onClick = scan) { Chevron() }
                     SettingsRow(
-                        "Pictures to PDF", "Choose photos; each becomes a page", Icons.Rounded.PictureAsPdf,
+                        stringResource(R.string.pdf_pictures_to_pdf), stringResource(R.string.pdf_pictures_summary), Icons.Rounded.PictureAsPdf,
                         onClick = { pictures.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     ) { Chevron() }
                 }
             }
             item {
-                SettingsGroup("Change a PDF") {
-                    toolRow("Compress", "Make a PDF smaller, or hit a size", Icons.Rounded.Compress, PdfTool.Compress, onTool)
-                    toolRow("Set password", "Lock a PDF with a password", Icons.Rounded.Lock, PdfTool.Protect, onTool)
-                    toolRow("Remove password", "Save an unlocked copy", Icons.Rounded.LockOpen, PdfTool.Unprotect, onTool)
-                    toolRow("Combine", "Join PDFs into one", Icons.AutoMirrored.Rounded.MergeType, PdfTool.Combine, onTool)
-                    toolRow("Split", "One file per page", Icons.AutoMirrored.Rounded.CallSplit, PdfTool.Split, onTool)
-                    toolRow("Watermark", "Stamp text over the pages", Icons.AutoMirrored.Rounded.BrandingWatermark, PdfTool.Watermark, onTool)
-                    toolRow("Flatten", "Bake forms and comments into the page", Icons.Rounded.Layers, PdfTool.Flatten, onTool)
+                SettingsGroup(stringResource(R.string.pdf_change_group)) {
+                    toolRow(stringResource(R.string.pdf_tool_compress), stringResource(R.string.pdf_tool_compress_summary), Icons.Rounded.Compress, PdfTool.Compress, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_set_password), stringResource(R.string.pdf_tool_set_password_summary), Icons.Rounded.Lock, PdfTool.Protect, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_remove_password), stringResource(R.string.pdf_tool_remove_password_summary), Icons.Rounded.LockOpen, PdfTool.Unprotect, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_combine), stringResource(R.string.pdf_tool_combine_summary), Icons.AutoMirrored.Rounded.MergeType, PdfTool.Combine, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_split), stringResource(R.string.pdf_tool_split_summary), Icons.AutoMirrored.Rounded.CallSplit, PdfTool.Split, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_watermark), stringResource(R.string.pdf_tool_watermark_summary), Icons.AutoMirrored.Rounded.BrandingWatermark, PdfTool.Watermark, onTool)
+                    toolRow(stringResource(R.string.pdf_tool_flatten), stringResource(R.string.pdf_tool_flatten_summary), Icons.Rounded.Layers, PdfTool.Flatten, onTool)
                 }
             }
             item {
                 Text(
-                    "Results are saved in ${PdfToolRunner.outputDir(context).absolutePath}",
+                    stringResource(R.string.pdf_results_saved_in, PdfToolRunner.outputDir(context).absolutePath),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
@@ -107,4 +110,4 @@ private fun toolRow(title: String, summary: String, icon: androidx.compose.ui.gr
 }
 
 @Composable
-private fun Chevron() = Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Chevron() = Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

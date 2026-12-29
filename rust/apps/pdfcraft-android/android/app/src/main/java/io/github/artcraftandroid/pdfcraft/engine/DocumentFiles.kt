@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import io.github.artcraftandroid.pdfcraft.R
+import io.github.artcraftandroid.pdfcraft.text
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -112,7 +113,7 @@ class DocumentFiles(private val context: Context) {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: text(R.string.files_default_document_pdf_name)
         return safeName(name)
     }
 
@@ -120,8 +121,8 @@ class DocumentFiles(private val context: Context) {
     fun displayNameRaw(uri: Uri): String {
         val name = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File"
-        return name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifEmpty { "File" }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: text(R.string.files_default_file_name)
+        return name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifEmpty { text(R.string.files_default_file_name) }
     }
 
     /** The size of [uri] in bytes, when its provider says. */
@@ -226,10 +227,10 @@ class DocumentFiles(private val context: Context) {
      */
     fun saveToFolder(tree: Uri, file: File, name: String, mime: String = "application/pdf"): Uri {
         val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
-        val uri = requireNotNull(android.provider.DocumentsContract.createDocument(resolver, parent, mime, name)) { "no document was made in $tree" }
+        val uri = requireNotNull(android.provider.DocumentsContract.createDocument(resolver, parent, mime, name)) { context.getString(R.string.files_error_write) }
         try {
             resolver.openOutputStream(uri, "w").use { out ->
-                requireNotNull(out) { "$uri can't be written" }
+                requireNotNull(out) { context.getString(R.string.files_error_write) }
                 file.inputStream().use { it.copyTo(out) }
             }
         } catch (e: Exception) {
@@ -271,7 +272,7 @@ class DocumentFiles(private val context: Context) {
     companion object {
         /** A file name without path separators or control characters, ending in `.pdf`. */
         fun safeName(name: String): String {
-            val clean = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').ifEmpty { "Document" }
+            val clean = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').ifEmpty { text(R.string.files_default_document_name) }
             return if (clean.lowercase().endsWith(".pdf")) clean else "$clean.pdf"
         }
 

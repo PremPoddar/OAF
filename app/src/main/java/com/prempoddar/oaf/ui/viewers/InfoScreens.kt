@@ -1,5 +1,8 @@
 package com.prempoddar.oaf.ui.viewers
 
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+
 import com.prempoddar.oaf.ui.design.tap
 import kotlinx.coroutines.launch
 import com.prempoddar.oaf.files.Installer
@@ -99,6 +102,8 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
     val paper = LocalPaper.current
     var browsing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    val apkUnreadable = stringResource(R.string.info_apk_unreadable)
+    val apkReadFailed = stringResource(R.string.info_apk_read_failed)
     if (browsing) { ArchiveScreen(source, onBack = { browsing = false }, onOpen = {}); return }
     val info by produceState(known?.let { Result.success(it) }, source) {
         if (known != null) return@produceState
@@ -107,7 +112,7 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
                 val file = Installer.baseApk(source.local(context), context.cacheDir)
                 val pm = context.packageManager
                 val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES
-                val p: PackageInfo = pm.getPackageArchiveInfo(file.path, flags) ?: error("This isn't a readable app package")
+                val p: PackageInfo = pm.getPackageArchiveInfo(file.path, flags) ?: error(apkUnreadable)
                 val app = p.applicationInfo!!.apply { sourceDir = file.path; publicSourceDir = file.path }
                 val cert = p.signingInfo?.apkContentsSigners?.firstOrNull()
                 val installed = runCatching { pm.getPackageInfo(p.packageName, 0).versionName }.getOrNull()
@@ -122,14 +127,14 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
         }
     }
     ViewerScaffold(
-        title = source.name, subtitle = "Android app", chrome = rememberChrome(), autoHide = false, onBack = onBack,
+        title = source.name, subtitle = stringResource(R.string.info_android_app), chrome = rememberChrome(), autoHide = false, onBack = onBack,
         actions = {
-            IconButton(onClick = tap { browsing = true }) { Icon(Icons.Rounded.FolderZip, "Browse files inside") }
+            IconButton(onClick = tap { browsing = true }) { Icon(Icons.Rounded.FolderZip, stringResource(R.string.info_browse_inside)) }
             Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Install with another app…") }, onClick = tap { menu = false; openElsewhere(context, source) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.info_install_with_other)) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, onClick = tap { menu = false; shareSource(context, source) })
                 }
             }
         },
@@ -138,7 +143,7 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
         when (val r = info) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else -> r.fold(
-                onFailure = { Text(it.message ?: "Couldn't read this app", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top)) },
+                onFailure = { Text(it.message ?: apkReadFailed, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top)) },
                 onSuccess = { a ->
                     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = 32.dp)) {
                         item {
@@ -153,14 +158,14 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
                             Spacer(Modifier.height(16.dp))
                             InstallButton(source, a)
                             Spacer(Modifier.height(16.dp))
-                            InfoRow("Version", "${a.version} (${a.code})")
-                            a.installed?.let { InfoRow("Installed", "version $it") }
-                            a.minSdk?.let { InfoRow("Needs", sdkName(it) + " or newer") }
-                            a.targetSdk?.let { InfoRow("Built for", sdkName(it)) }
-                            InfoRow("Size", humanSize(a.size))
-                            a.signer?.let { InfoRow("Signed by", "SHA-256 $it", mono = true) }
+                            InfoRow(stringResource(R.string.info_version), "${a.version} (${a.code})")
+                            a.installed?.let { InfoRow(stringResource(R.string.info_installed), stringResource(R.string.info_installed_version, it)) }
+                            a.minSdk?.let { InfoRow(stringResource(R.string.info_needs), stringResource(R.string.info_sdk_or_newer, sdkName(it))) }
+                            a.targetSdk?.let { InfoRow(stringResource(R.string.info_built_for), sdkName(it)) }
+                            InfoRow(stringResource(R.string.common_size), humanSize(a.size))
+                            a.signer?.let { InfoRow(stringResource(R.string.info_signed_by), "SHA-256 $it", mono = true) }
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                            Text("Permissions (${a.permissions.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+                            Text(stringResource(R.string.info_permissions_count, a.permissions.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
                         }
                         items(a.permissions) { perm ->
                             Text(perm.removePrefix("android.permission."), style = CodeStyle, modifier = Modifier.padding(vertical = 4.dp))
@@ -230,7 +235,7 @@ fun NoticesScreen(onBack: () -> Unit) {
                 }
         }
     }
-    ViewerScaffold(title = "PdfCraft notices", subtitle = "Licences", chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+    ViewerScaffold(title = stringResource(R.string.info_pdfcraft_notices), subtitle = stringResource(R.string.info_licences), chrome = rememberChrome(), autoHide = false, onBack = onBack) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when (val f = files) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -251,31 +256,34 @@ fun NoticesScreen(onBack: () -> Unit) {
 fun FontScreen(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
-    var sample by remember { mutableStateOf("The quick brown fox jumps over the lazy dog") }
+    val sampleDefault = stringResource(R.string.info_font_sample_text)
+    var sample by remember(sampleDefault) { mutableStateOf(sampleDefault) }
+    val fontUnsupported = stringResource(R.string.info_font_unsupported)
+    val fontReadFailed = stringResource(R.string.info_font_read_failed)
     val info by produceState<Result<FontInfo>?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val file = source.local(context)
                 val typeface = runCatching { Typeface.createFromFile(file) }.getOrNull()
                 val fields = runCatching { fontFields(file) }.getOrDefault(emptyList())
-                if (typeface == null && fields.isEmpty()) error("This font format isn't supported")
+                if (typeface == null && fields.isEmpty()) error(fontUnsupported)
                 FontInfo(typeface, fields + ("Size" to humanSize(file.length())))
             }
         }
     }
-    ViewerScaffold(title = source.name, subtitle = "Font", chrome = rememberChrome(), autoHide = false, onBack = onBack, actions = {
-        IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, "Share") }
+    ViewerScaffold(title = source.name, subtitle = stringResource(R.string.info_font), chrome = rememberChrome(), autoHide = false, onBack = onBack, actions = {
+        IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, stringResource(R.string.common_share)) }
     }) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when (val r = info) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else -> r.fold(
-                onFailure = { Text(it.message ?: "Couldn't read this font", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top)) },
+                onFailure = { Text(it.message ?: fontReadFailed, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top)) },
                 onSuccess = { f ->
                     val family = f.typeface?.let { FontFamily(it) }
                     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
-                            OutlinedTextField(sample, { sample = it }, label = { Text("Sample text") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(sample, { sample = it }, label = { Text(stringResource(R.string.info_sample_text)) }, modifier = Modifier.fillMaxWidth())
                             Spacer(Modifier.height(12.dp))
                         }
                         if (family != null) items(listOf(48, 32, 24, 18, 14, 11)) { size ->
@@ -292,7 +300,23 @@ fun FontScreen(source: DocSource, onBack: () -> Unit) {
                                 )
                             }
                         }
-                        items(f.fields) { (k, v) -> InfoRow(k, v) }
+                        items(f.fields) { (k, v) ->
+                            // Field names come from fontFields in English; show them in the app's language.
+                            val label = when (k) {
+                                "Family" -> stringResource(R.string.info_font_family)
+                                "Style" -> stringResource(R.string.info_font_style)
+                                "Version" -> stringResource(R.string.info_version)
+                                "PostScript" -> stringResource(R.string.info_font_postscript)
+                                "Designer" -> stringResource(R.string.info_font_designer)
+                                "Maker" -> stringResource(R.string.info_font_maker)
+                                "Copyright" -> stringResource(R.string.info_font_copyright)
+                                "Licence" -> stringResource(R.string.info_font_licence)
+                                "Glyphs" -> stringResource(R.string.info_font_glyphs)
+                                "Size" -> stringResource(R.string.common_size)
+                                else -> k
+                            }
+                            InfoRow(label, v)
+                        }
                     }
                 },
             )
@@ -309,13 +333,13 @@ private fun InstallButton(source: DocSource, a: ApkInfo) {
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { allowed = Installer.allowed(context); onPauseOrDispose { } }
     var working by remember { mutableStateOf(false) }
     val label = when {
-        a.installedCode == null -> "Install"
-        a.installedCode < a.code -> "Update"
-        a.installedCode == a.code -> "Reinstall"
-        else -> "Install older version"
+        a.installedCode == null -> stringResource(R.string.common_install)
+        a.installedCode < a.code -> stringResource(R.string.info_update)
+        a.installedCode == a.code -> stringResource(R.string.info_reinstall)
+        else -> stringResource(R.string.info_install_older)
     }
     com.prempoddar.oaf.ui.design.BigButton(
-        if (working) "Preparing…" else label,
+        if (working) stringResource(R.string.info_preparing) else label,
         onClick = {
             val bundle = source.file?.let(Installer::isBundle) ?: (source.name.substringAfterLast('.').lowercase() in Installer.BUNDLES)
             if (!bundle) {
@@ -323,7 +347,7 @@ private fun InstallButton(source: DocSource, a: ApkInfo) {
                 scope.launch {
                     val error = withContext(Dispatchers.IO) { runCatching { source.local(context) } }.fold({ f -> runCatching { Installer.openInstaller(context, f) }.exceptionOrNull() }, { it })
                     working = false
-                    error?.let { android.widget.Toast.makeText(context, it.message ?: "Couldn't install this app", android.widget.Toast.LENGTH_LONG).show() }
+                    error?.let { android.widget.Toast.makeText(context, it.message ?: context.getString(R.string.info_install_failed), android.widget.Toast.LENGTH_LONG).show() }
                 }
                 return@BigButton
             }
@@ -332,14 +356,14 @@ private fun InstallButton(source: DocSource, a: ApkInfo) {
             scope.launch {
                 val error = withContext(Dispatchers.IO) { runCatching { Installer.install(context, source.local(context)) }.exceptionOrNull() }
                 working = false
-                error?.let { android.widget.Toast.makeText(context, it.message ?: "Couldn't install this app", android.widget.Toast.LENGTH_LONG).show() }
+                error?.let { android.widget.Toast.makeText(context, it.message ?: context.getString(R.string.info_install_failed), android.widget.Toast.LENGTH_LONG).show() }
             }
         },
         modifier = Modifier.fillMaxWidth(),
         enabled = !working,
     )
     if (!allowed && (source.name.substringAfterLast('.').lowercase() in Installer.BUNDLES)) Text(
-        "Android will ask you to let OAF install apps the first time.",
+        stringResource(R.string.info_install_permission_note),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
     )
 }

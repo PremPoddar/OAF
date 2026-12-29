@@ -21,6 +21,8 @@ import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPReply
 import org.apache.commons.net.ftp.FTPSClient
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -36,9 +38,9 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         c.connectTimeout = 15_000
         c.controlEncoding = "UTF-8"
         c.connect(server.host, server.port)
-        if (!FTPReply.isPositiveCompletion(c.replyCode)) { c.disconnect(); throw IOException("The FTP server refused the connection") }
+        if (!FTPReply.isPositiveCompletion(c.replyCode)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_server_refused, "The FTP server refused the connection")) }
         val user = server.user.ifEmpty { "anonymous" }
-        if (!c.login(user, if (server.user.isEmpty()) "oaf@" else password)) { c.disconnect(); throw IOException("Login refused (530)") }
+        if (!c.login(user, if (server.user.isEmpty()) "oaf@" else password)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_login_refused, "Login refused (530)")) }
         (c as? FTPSClient)?.let { it.execPBSZ(0); it.execPROT("P") }
         c.enterLocalPassiveMode()
         c.setFileType(FTP.BINARY_FILE_TYPE)
@@ -50,24 +52,24 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         .map { RemoteEntry(it.name, RemotePath.join(path, it.name), it.isDirectory, it.size, it.timestamp?.timeInMillis ?: 0) }
 
     @Synchronized override fun read(path: String): InputStream {
-        val s = c.retrieveFileStream(RemotePath.normal(path)) ?: throw IOException("Couldn't read ${RemotePath.name(path)} (${c.replyString.trim()})")
+        val s = c.retrieveFileStream(RemotePath.normal(path)) ?: throw IOException(SysText.get(R.string.sys_remote_couldnt_read_detail, "Couldn't read %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
         // The transfer only finishes once the server confirms it, after the stream is closed.
         return object : FilterInputStream(s) { override fun close() { super.close(); synchronized(this@FtpFs) { c.completePendingCommand() } } }
     }
 
     @Synchronized override fun write(path: String, input: InputStream, size: Long) {
-        if (!c.storeFile(RemotePath.normal(path), input)) throw IOException("Couldn't save ${RemotePath.name(path)} (${c.replyString.trim()})")
+        if (!c.storeFile(RemotePath.normal(path), input)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
     }
 
     @Synchronized override fun delete(entry: RemoteEntry) {
         if (entry.dir) {
             list(entry.path).forEach { delete(it) }
-            if (!c.removeDirectory(entry.path)) throw IOException("Couldn't delete ${entry.name}")
-        } else if (!c.deleteFile(entry.path)) throw IOException("Couldn't delete ${entry.name}")
+            if (!c.removeDirectory(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", entry.name))
+        } else if (!c.deleteFile(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", entry.name))
     }
 
-    @Synchronized override fun rename(from: String, to: String) { if (!c.rename(RemotePath.normal(from), RemotePath.normal(to))) throw IOException("Couldn't rename") }
-    @Synchronized override fun mkdir(path: String) { if (!c.makeDirectory(RemotePath.normal(path))) throw IOException("Couldn't make the folder") }
+    @Synchronized override fun rename(from: String, to: String) { if (!c.rename(RemotePath.normal(from), RemotePath.normal(to))) throw IOException(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename")) }
+    @Synchronized override fun mkdir(path: String) { if (!c.makeDirectory(RemotePath.normal(path))) throw IOException(SysText.get(R.string.sys_remote_couldnt_make_folder, "Couldn't make the folder")) }
     override fun close() { runCatching { c.logout() }; runCatching { c.disconnect() } }
 }
 
@@ -126,7 +128,7 @@ internal class SmbFs(server: Server, password: String) : RemoteFs {
     )
     /** The share is the first part of every path: "/Media/Films" is Films in the Media share. */
     private val shareName = RemotePath.normal(server.path).split('/').getOrNull(1)?.takeIf { it.isNotEmpty() }
-        ?: throw IOException("Add the shared folder's name to the path, like /Media (bad_network_name)")
+        ?: throw IOException(SysText.get(R.string.sys_smb_share_name_hint, "Add the shared folder's name to the path, like /Media (bad_network_name)"))
     private val share = session.connectShare(shareName) as DiskShare
 
     /** The path inside the share, in SMB's backslash form. */
@@ -180,7 +182,7 @@ internal class WebDavFs(private val server: Server, password: String) : RemoteFs
     private fun call(b: Request.Builder): okhttp3.Response {
         auth?.let { b.header("Authorization", it) }
         val r = http.newCall(b.build()).execute()
-        if (!r.isSuccessful) { r.close(); throw IOException("The server said ${r.code} ${r.message}") }
+        if (!r.isSuccessful) { r.close(); throw IOException(SysText.get(R.string.sys_webdav_server_said, "The server said %1\$d %2\$s", r.code, r.message)) }
         return r
     }
 

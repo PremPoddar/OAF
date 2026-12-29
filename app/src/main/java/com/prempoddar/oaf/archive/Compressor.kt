@@ -1,5 +1,8 @@
 package com.prempoddar.oaf.archive
 
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.files.FileOps
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.AesKeyStrength
@@ -24,7 +27,12 @@ object Compressor {
         ZIP("ZIP", "zip", true), SEVEN_Z("7z", "7z", false), TAR_GZ("TAR.GZ", "tar.gz", false), TAR_XZ("TAR.XZ", "tar.xz", false), TAR("TAR", "tar", false),
     }
 
-    enum class Level(val label: String) { STORE("None"), FAST("Fast"), NORMAL("Normal"), MAXIMUM("Smallest") }
+    enum class Level(val label: String, @StringRes val labelRes: Int) {
+        STORE("None", R.string.common_none),
+        FAST("Fast", R.string.sys_compress_level_fast),
+        NORMAL("Normal", R.string.sys_compress_level_normal),
+        MAXIMUM("Smallest", R.string.sys_compress_level_smallest),
+    }
 
     data class Options(val name: String, val format: Format, val level: Level, val password: String?)
 
@@ -41,7 +49,7 @@ object Compressor {
 
     /** Writes [items] (files and folders) into a new archive in [dir] and returns it. */
     fun compress(items: List<File>, dir: File, o: Options, onFile: (String) -> Unit = {}): File {
-        val out = FileOps.freeName(dir, o.name.trim().ifEmpty { "Archive" } + "." + o.format.ext)
+        val out = FileOps.freeName(dir, o.name.trim().ifEmpty { SysText.get(R.string.browser_archive_default_name, "Archive") } + "." + o.format.ext)
         try {
             when (o.format) {
                 Format.ZIP -> zip(items, out, o, onFile)

@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -91,13 +93,13 @@ fun ViewerScaffold(
         AnimatedVisibility(chrome.visible.value, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             Surface(color = paper.chrome, shadowElevation = 2.dp) {
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                    IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = paper.muted, maxLines = 1)
                     }
                     LocalEngineSwitch.current?.let { sw ->
-                        IconButton(onClick = tap(sw.toggle)) { Icon(Icons.Rounded.SwapHoriz, "Open with ${sw.label}") }
+                        IconButton(onClick = tap(sw.toggle)) { Icon(Icons.Rounded.SwapHoriz, stringResource(R.string.core_chrome_open_with, sw.label)) }
                     }
                     if (themeToggle) {
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -108,7 +110,7 @@ fun ViewerScaffold(
                         }) {
                             Icon(
                                 if (paper.dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                if (paper.dark) "Light pages" else "Dark pages",
+                                stringResource(if (paper.dark) R.string.core_chrome_light_pages else R.string.core_chrome_dark_pages),
                             )
                         }
                     }

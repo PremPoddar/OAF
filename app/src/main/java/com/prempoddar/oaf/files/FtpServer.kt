@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.files
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -179,13 +181,13 @@ class FtpServer(private val config: Config, private val listener: Listener = obj
             if (ok) {
                 loggedIn = true; failures = 0
                 reply(230, "Signed in")
-                listener.log("$who signed in")
+                listener.log(SysText.get(R.string.sys_ftp_log_signed_in, "%1\$s signed in", who))
             } else {
                 failures++
                 // Slow down guessing, and stop after a few wrong passwords.
                 Thread.sleep(1_000L * failures)
                 reply(530, "Wrong name or password")
-                listener.log("$who: wrong password")
+                listener.log(SysText.get(R.string.sys_ftp_log_wrong_password, "%1\$s: wrong password", who))
                 if (failures >= 5) throw SocketException("too many tries")
             }
         }
@@ -346,7 +348,7 @@ class FtpServer(private val config: Config, private val listener: Listener = obj
                 }
                 ok = true
             }
-            if (ok) { reply(226, "Sent"); listener.log("$who downloaded ${virtual(arg)}") }
+            if (ok) { reply(226, "Sent"); listener.log(SysText.get(R.string.sys_ftp_log_downloaded, "%1\$s downloaded %2\$s", who, virtual(arg))) }
         }
 
         private fun receive(arg: String, append: Boolean) {
@@ -374,7 +376,7 @@ class FtpServer(private val config: Config, private val listener: Listener = obj
             }
             reply(226, "Saved")
             listener.changed(f)
-            listener.log("$who uploaded ${virtual(arg)}")
+            listener.log(SysText.get(R.string.sys_ftp_log_uploaded, "%1\$s uploaded %2\$s", who, virtual(arg)))
         }
 
         private fun copy(read: (ByteArray) -> Int, out: OutputStream) {
@@ -390,7 +392,7 @@ class FtpServer(private val config: Config, private val listener: Listener = obj
         private fun delete(arg: String) {
             val f = existing(arg) ?: return
             if (f.isDirectory) { reply(550, "That's a folder; use RMD"); return }
-            if (f.delete()) { reply(250, "Deleted"); listener.changed(f); listener.log("$who deleted ${virtual(arg)}") } else reply(550, "Couldn't delete it")
+            if (f.delete()) { reply(250, "Deleted"); listener.changed(f); listener.log(SysText.get(R.string.sys_ftp_log_deleted, "%1\$s deleted %2\$s", who, virtual(arg))) } else reply(550, "Couldn't delete it")
         }
 
         private fun makeDir(arg: String) {
@@ -402,7 +404,7 @@ class FtpServer(private val config: Config, private val listener: Listener = obj
         private fun removeDir(arg: String) {
             val f = existing(arg) ?: return
             if (f == rootPath || !f.isDirectory) { reply(550, "Can't remove that"); return }
-            if (f.delete()) { reply(250, "Removed"); listener.log("$who removed ${virtual(arg)}") } else reply(550, "The folder isn't empty")
+            if (f.delete()) { reply(250, "Removed"); listener.log(SysText.get(R.string.sys_ftp_log_removed, "%1\$s removed %2\$s", who, virtual(arg))) } else reply(550, "The folder isn't empty")
         }
 
         private fun renameTo(arg: String) {

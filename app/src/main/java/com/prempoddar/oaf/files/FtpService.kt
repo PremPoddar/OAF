@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.MediaScannerConnection
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.prempoddar.oaf.MainActivity
+import com.prempoddar.oaf.data.AppLocale
 import com.prempoddar.oaf.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +35,10 @@ class FtpService : Service() {
     private var server: FtpServer? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,16 +72,16 @@ class FtpService : Service() {
         try {
             s.start()
         } catch (e: BindException) {
-            fail("Port ${settings.port} is already in use. Pick another one.")
+            fail(getString(R.string.sys_ftp_port_in_use, settings.port))
             return
         } catch (e: Exception) {
-            fail("Couldn't start sharing: ${e.message ?: e.javaClass.simpleName}")
+            fail(getString(R.string.sys_ftp_start_failed, e.message ?: e.javaClass.simpleName))
             return
         }
         server = s
         if (settings.keepAwake) hold()
         FtpShare.update { it.copy(running = true, starting = false, error = null) }
-        FtpShare.log("Sharing ${root.path}")
+        FtpShare.log(getString(R.string.sys_ftp_log_sharing, root.path))
         // Networks come and go (Wi-Fi changes, hotspot on): keep the addresses current.
         var shown = emptyList<FtpShare.Address>()
         while (scope.isActive) {
@@ -107,28 +113,29 @@ class FtpService : Service() {
         wake?.takeIf { it.isHeld }?.release(); wake = null
         wifi?.takeIf { it.isHeld }?.release(); wifi = null
         FtpShare.update { it.copy(running = false, starting = false, clients = 0, addresses = emptyList()) }
-        FtpShare.log("Stopped sharing")
+        FtpShare.log(getString(R.string.sys_ftp_log_stopped))
         super.onDestroy()
     }
 
     private fun notification(settings: FtpSettings, addresses: List<FtpShare.Address>): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sharing over Wi-Fi", NotificationManager.IMPORTANCE_LOW))
-        }
+        // Always (re)create: an existing channel keeps its old name, so this is how a
+        // language change reaches the channel name shown in system settings.
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.sys_ftp_channel), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).setAction(OPEN).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val stop = PendingIntent.getService(this, 1, Intent(this, FtpService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val text = addresses.firstOrNull()?.let { "${it.label}: ${it.url}" } ?: "Connect this phone to Wi-Fi to share"
+        val text = addresses.firstOrNull()?.let { "${if (it.labelRes != 0) getString(it.labelRes) else it.label}: ${it.url}" }
+            ?: getString(R.string.sys_ftp_notification_connect)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (settings.readOnly) "Sharing files (read only)" else "Sharing files")
+            .setContentTitle(getString(if (settings.readOnly) R.string.sys_ftp_sharing_read_only else R.string.sys_ftp_sharing))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.common_stop), stop).build())
             .build()
     }
 

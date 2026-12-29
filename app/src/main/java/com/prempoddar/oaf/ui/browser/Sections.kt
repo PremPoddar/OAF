@@ -1,4 +1,7 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
+import androidx.compose.ui.platform.LocalConfiguration
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,7 +26,7 @@ import java.util.Locale
  * Yesterday, This week, then months by date; size bands by size; and the file type by type.
  */
 object Sections {
-    private val month = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    // Month names follow the current (app) locale; formatted per call so a language change shows.
 
     fun of(e: Entry, by: SortBy, foldersFirst: Boolean, now: Long = System.currentTimeMillis()): String {
         if (e.isDir && (foldersFirst || by == SortBy.SIZE || by == SortBy.TYPE)) return "Folders"
@@ -52,7 +55,7 @@ object Sections {
             at >= day -> "Today"
             at >= day - DAY -> "Yesterday"
             at >= day - 6 * DAY -> "This week"
-            else -> month.format(Date(at)).replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            else -> SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(at)).replaceFirstChar { it.titlecase(Locale.getDefault()) }
         }
     }
 
@@ -89,10 +92,31 @@ fun LazyGridScope.sectioned(list: List<Entry>, by: SortBy, foldersFirst: Boolean
     }
 }
 
+/**
+ * [Sections.of] returns an English key (grouping compares keys, so they stay stable); the
+ * header shows the localized text for the known keys and the key itself for letters,
+ * extensions and month names.
+ */
 @Composable
 private fun SectionHeader(label: String, count: Int) {
+    val shown = when (label) {
+        "Folders" -> stringResource(R.string.browser_folders_section)
+        "No extension" -> stringResource(R.string.browser_no_extension)
+        "Today" -> stringResource(R.string.browser_today)
+        "Yesterday" -> stringResource(R.string.browser_yesterday)
+        "This week" -> stringResource(R.string.browser_this_week)
+        "1 GB and over" -> stringResource(R.string.browser_size_1gb_over)
+        "100 MB – 1 GB" -> stringResource(R.string.browser_size_100mb_1gb)
+        "10 – 100 MB" -> stringResource(R.string.browser_size_10_100mb)
+        "1 – 10 MB" -> stringResource(R.string.browser_size_1_10mb)
+        "100 KB – 1 MB" -> stringResource(R.string.browser_size_100kb_1mb)
+        "Under 100 KB" -> stringResource(R.string.browser_size_under_100kb)
+        "0–9" -> stringResource(R.string.browser_digits_section)
+        else -> label
+    }
+    val countText = intText(LocalConfiguration.current.locales[0], count.toLong())
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-        Text("  $count", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(shown, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        Text("  $countText", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

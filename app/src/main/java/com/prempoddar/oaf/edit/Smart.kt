@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.edit
 
+import android.content.Context
 import android.graphics.Bitmap
+import com.prempoddar.oaf.R
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -35,11 +37,11 @@ object Smart {
     }
 
     /** What went wrong, in words; Play services' own messages are codes. */
-    fun explain(t: Throwable): String = when {
+    fun explain(context: Context, t: Throwable): String = when {
         (t.message ?: "").contains("download", true) || (t.message ?: "").contains("waiting", true) ->
-            "The tool is still being fetched by Google Play services. Try again in a minute, on Wi-Fi."
-        (t.message ?: "").contains("No subject") -> "Couldn't find a clear subject in this picture."
-        else -> t.message ?: "This needs Google Play services, which isn't available."
+            context.getString(R.string.editor_smart_fetching)
+        (t.message ?: "").contains("No subject") -> context.getString(R.string.editor_smart_no_subject)
+        else -> t.message ?: context.getString(R.string.editor_smart_play_services_unavailable)
     }
 
     private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->

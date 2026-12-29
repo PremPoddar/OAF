@@ -1,5 +1,11 @@
 package com.prempoddar.oaf.ui.viewers
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
+import com.prempoddar.oaf.R
+
 import com.prempoddar.oaf.ui.design.Haptics
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.FilledTonalButton
@@ -125,6 +131,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,7 +225,7 @@ private suspend fun Player.fillQueue(source: DocSource, video: Boolean) {
  */
 @OptIn(UnstableApi::class)
 private fun cantEditStream(context: android.content.Context) =
-    android.widget.Toast.makeText(context, "This is playing from a link. Save it to the phone first to edit it.", android.widget.Toast.LENGTH_LONG).show()
+    android.widget.Toast.makeText(context, R.string.media_edit_stream_hint, android.widget.Toast.LENGTH_LONG).show()
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -279,6 +286,8 @@ private fun SeekRow(state: PlayerState, active: Color, track: Color, text: Color
     val fraction = drag ?: (state.position.toFloat() / dur).coerceIn(0f, 1f)
     val height by animateDpAsState(if (drag != null) 8.dp else 4.dp, label = "track")
     val knob by animateDpAsState(if (drag != null) 9.dp else 6.dp, label = "knob")
+    // The timeline stays left-to-right even in right-to-left languages, like other players.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Column(modifier) {
         Box(
             Modifier.fillMaxWidth().height(36.dp)
@@ -308,6 +317,7 @@ private fun SeekRow(state: PlayerState, active: Color, track: Color, text: Color
             Text("−" + formatTime((state.duration - shownAt).coerceAtLeast(0)), style = style, color = text)
         }
     }
+    }
 }
 
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -320,7 +330,7 @@ private fun SpeedButton(state: PlayerState, tint: Color) {
     Box {
         TextButton(onClick = tap { open = true }) { Text(speedLabel(state.speed), color = tint, style = MaterialTheme.typography.labelLarge) }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            speeds.forEach { s -> DropdownMenuItem(text = { Text(if (s == 1f) "Normal" else speedLabel(s)) }, onClick = tap { open = false; state.player.setPlaybackSpeed(s) }) }
+            speeds.forEach { s -> DropdownMenuItem(text = { Text(if (s == 1f) stringResource(R.string.media_normal) else speedLabel(s)) }, onClick = tap { open = false; state.player.setPlaybackSpeed(s) }) }
         }
     }
 }
@@ -334,10 +344,10 @@ private fun SleepButton(tint: Color, activeTint: Color) {
     Box {
         Row(Modifier.clip(CircleShape).clickable { open = true }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             val on = timer != SleepTimer.State.Off
-            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (on) activeTint else tint)
+            Icon(Icons.Rounded.Bedtime, stringResource(R.string.media_sleep_timer), tint = if (on) activeTint else tint)
             when (val t = timer) {
                 is SleepTimer.State.At -> Text(" " + formatTime(t.endsAt - now), color = activeTint, style = MaterialTheme.typography.labelLarge)
-                SleepTimer.State.EndOfTrack -> Text(" End of track", color = activeTint, style = MaterialTheme.typography.labelLarge)
+                SleepTimer.State.EndOfTrack -> Text(" " + stringResource(R.string.media_end_of_track), color = activeTint, style = MaterialTheme.typography.labelLarge)
                 SleepTimer.State.Off -> Unit
             }
         }
@@ -353,9 +363,9 @@ private fun SleepSheet(onDismiss: () -> Unit) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Bedtime, null, tint = MaterialTheme.colorScheme.primary)
-                Text("Sleep timer", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+                Text(stringResource(R.string.media_sleep_timer), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
             }
-            Text("Playback pauses when the time is up.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+            Text(stringResource(R.string.media_sleep_pauses), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
             SleepChoices(onPicked = onDismiss)
         }
     }
@@ -370,18 +380,18 @@ private fun SleepChoices(modifier: Modifier = Modifier, onPicked: () -> Unit = {
     LaunchedEffect(timer) { while (timer is SleepTimer.State.At) { now = System.currentTimeMillis(); delay(1000) } }
     Column(modifier) {
         when (val t = timer) {
-            is SleepTimer.State.At -> Text("Stops in ${formatTime(t.endsAt - now)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
-            SleepTimer.State.EndOfTrack -> Text("Stops when this one ends", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
+            is SleepTimer.State.At -> Text(stringResource(R.string.media_sleep_stops_in, formatTime(t.endsAt - now)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
+            SleepTimer.State.EndOfTrack -> Text(stringResource(R.string.media_sleep_stops_at_end), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp))
             SleepTimer.State.Off -> Unit
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(5, 10, 15, 30, 45, 60, 90).forEach { m ->
-                FilterChip(false, onClick = tap { SleepTimer.minutes(m); onPicked() }, label = { Text(if (m < 60) "$m min" else if (m == 60) "1 hour" else "1 h 30") })
+                FilterChip(false, onClick = tap { SleepTimer.minutes(m); onPicked() }, label = { Text(when { m < 60 -> pluralStringResource(R.plurals.media_sleep_minutes, m, m); m == 60 -> stringResource(R.string.media_sleep_one_hour); else -> stringResource(R.string.media_sleep_hour_half) }) })
             }
-            FilterChip(timer == SleepTimer.State.EndOfTrack, onClick = tap { SleepTimer.endOfTrack(); onPicked() }, label = { Text("End of this one") })
+            FilterChip(timer == SleepTimer.State.EndOfTrack, onClick = tap { SleepTimer.endOfTrack(); onPicked() }, label = { Text(stringResource(R.string.media_sleep_end_of_this)) })
         }
         if (timer != SleepTimer.State.Off) {
-            OutlinedButton(onClick = tap { SleepTimer.cancel(); onPicked() }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text("Turn off the timer") }
+            OutlinedButton(onClick = tap { SleepTimer.cancel(); onPicked() }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text(stringResource(R.string.media_sleep_turn_off)) }
         }
     }
 }
@@ -421,18 +431,18 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     Box(Modifier.fillMaxSize().background(scheme.background).background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.75f), tint.copy(alpha = 0.15f), scheme.background)))) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = dim)
-                    Text(source.file?.parentFile?.name ?: "Your files", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.media_playing_from), style = MaterialTheme.typography.labelSmall, color = dim)
+                    Text(source.file?.parentFile?.name ?: stringResource(R.string.media_your_files), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box {
-                    IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                    IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.common_more)) }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Trim or convert") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onEdit(null) })
-                        DropdownMenuItem(text = { Text("Make a video") }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = tap { menu = false; onEdit(MediaOutput.PICTURE_VIDEO) })
-                        DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                        DropdownMenuItem(text = { Text("Open with…") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.media_trim_or_convert)) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onEdit(null) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.media_make_video)) }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = tap { menu = false; onEdit(MediaOutput.PICTURE_VIDEO) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.common_share)) }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.media_open_with)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                     }
                 }
             }
@@ -444,32 +454,35 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
             }
             val controls: @Composable () -> Unit = {
                 Text(state.title.ifEmpty { source.name.substringBeforeLast('.') }, style = MaterialTheme.typography.headlineSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(state.artist ?: "Unknown artist", style = MaterialTheme.typography.titleMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(state.artist ?: stringResource(R.string.media_unknown_artist), style = MaterialTheme.typography.titleMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 SeekRow(state, active = fg, track = fg.copy(alpha = 0.18f), text = dim, modifier = Modifier.padding(top = 16.dp))
+                // Transport controls stay left-to-right in right-to-left languages.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = tap { state.player.shuffleModeEnabled = !state.shuffle }) {
-                        Icon(Icons.Rounded.Shuffle, if (state.shuffle) "Shuffle on" else "Shuffle off", tint = if (state.shuffle) scheme.primary else dim)
+                        Icon(Icons.Rounded.Shuffle, if (state.shuffle) stringResource(R.string.media_shuffle_on) else stringResource(R.string.media_shuffle_off), tint = if (state.shuffle) scheme.primary else dim)
                     }
-                    IconButton(onClick = tap { state.player.seekToPrevious() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(44.dp), tint = fg) }
+                    IconButton(onClick = tap { state.player.seekToPrevious() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.common_previous), Modifier.size(44.dp), tint = fg) }
                     Surface(onClick = { state.toggle() }, shape = CircleShape, color = fg, contentColor = scheme.background, modifier = Modifier.size(76.dp)) {
                         Box(contentAlignment = Alignment.Center) {
                             if (state.buffering) CircularProgressIndicator(Modifier.size(32.dp), color = scheme.background, strokeWidth = 3.dp)
-                            else Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) "Pause" else "Play", Modifier.size(42.dp))
+                            else Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) stringResource(R.string.common_pause) else stringResource(R.string.media_play), Modifier.size(42.dp))
                         }
                     }
-                    IconButton(onClick = tap { state.player.seekToNext() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(44.dp), tint = fg) }
+                    IconButton(onClick = tap { state.player.seekToNext() }, modifier = Modifier.size(64.dp)) { Icon(Icons.Rounded.SkipNext, stringResource(R.string.common_next), Modifier.size(44.dp), tint = fg) }
                     IconButton(onClick = tap { state.cycleRepeat() }) {
                         Icon(
                             if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            when (state.repeat) { Player.REPEAT_MODE_OFF -> "Repeat off"; Player.REPEAT_MODE_ALL -> "Repeat all"; else -> "Repeat one" },
+                            when (state.repeat) { Player.REPEAT_MODE_OFF -> stringResource(R.string.media_repeat_off); Player.REPEAT_MODE_ALL -> stringResource(R.string.media_repeat_all); else -> stringResource(R.string.media_repeat_one) },
                             tint = if (state.repeat != Player.REPEAT_MODE_OFF) scheme.primary else dim,
                         )
                     }
                 }
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     SpeedButton(state, dim)
                     SleepButton(dim, scheme.primary)
-                    IconButton(onClick = tap { queue = true }, enabled = state.count > 1) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Up next", tint = if (state.count > 1) dim else dim.copy(alpha = 0.38f)) }
+                    IconButton(onClick = tap { queue = true }, enabled = state.count > 1) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.media_up_next), tint = if (state.count > 1) dim else dim.copy(alpha = 0.38f)) }
                 }
             }
             if (wide) {
@@ -490,7 +503,7 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     }
     if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
-            item { Text("Up next", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
+            item { Text(stringResource(R.string.media_up_next), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
             itemsIndexed(List(state.count) { state.player.getMediaItemAt(it) }) { i, item ->
                 val current = i == state.index
                 Row(
@@ -545,6 +558,14 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     // Holding the picture plays it at double speed until the finger lifts; this is what to go back to.
     var held by remember { mutableStateOf<Pair<Float, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
+    // Words shown by the touch gestures, read here because gesture callbacks aren't composable.
+    val tenSeconds = stringResource(R.string.media_ten_seconds)
+    val letGoNextVideo = stringResource(R.string.media_let_go_next_video)
+    val nextVideoLabel = stringResource(R.string.media_next_video)
+    val letGoPreviousVideo = stringResource(R.string.media_let_go_previous_video)
+    val previousVideoLabel = stringResource(R.string.media_previous_video)
+    val lastVideoLabel = stringResource(R.string.media_last_video)
+    val firstVideoLabel = stringResource(R.string.media_first_video)
     val key = source.uri.toString()
     val loadSubs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -662,8 +683,8 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                             onTap = { controls = !controls },
                             onDoubleTap = { o ->
                                 if (locked) return@detectTapGestures
-                                if (o.x < w / 2) { state.seekBy(-10_000); feedback = Triple(Icons.Rounded.FastRewind, "10 s", Alignment.CenterStart) }
-                                else { state.seekBy(10_000); feedback = Triple(Icons.Rounded.FastForward, "10 s", Alignment.CenterEnd) }
+                                if (o.x < w / 2) { state.seekBy(-10_000); feedback = Triple(Icons.Rounded.FastRewind, tenSeconds, AbsoluteAlignment.CenterLeft) }
+                                else { state.seekBy(10_000); feedback = Triple(Icons.Rounded.FastForward, tenSeconds, AbsoluteAlignment.CenterRight) }
                             },
                         )
                     }
@@ -703,9 +724,9 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                                     scope.launch { swipe.snapTo(swipe.value + drag.x) }
                                     val far = kotlin.math.abs(swipe.value) > w * 0.22f
                                     feedback = when {
-                                        swipe.value < 0 && state.index < state.count - 1 -> Triple(Icons.Rounded.SkipNext, if (far) "Let go for the next video" else "Next video", Alignment.Center)
-                                        swipe.value > 0 && state.index > 0 -> Triple(Icons.Rounded.SkipPrevious, if (far) "Let go for the previous video" else "Previous video", Alignment.Center)
-                                        else -> Triple(Icons.Rounded.Block, if (swipe.value < 0) "This is the last video" else "This is the first video", Alignment.Center)
+                                        swipe.value < 0 && state.index < state.count - 1 -> Triple(Icons.Rounded.SkipNext, if (far) letGoNextVideo else nextVideoLabel, Alignment.Center)
+                                        swipe.value > 0 && state.index > 0 -> Triple(Icons.Rounded.SkipPrevious, if (far) letGoPreviousVideo else previousVideoLabel, Alignment.Center)
+                                        else -> Triple(Icons.Rounded.Block, if (swipe.value < 0) lastVideoLabel else firstVideoLabel, Alignment.Center)
                                     }
                                 }
                                 1 -> {
@@ -739,7 +760,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                 ) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Replay, null, Modifier.size(18.dp))
-                        Text("Resumed at ${formatTime(from)} · Start over", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+                        Text(stringResource(R.string.media_resumed_at, formatTime(from)), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -766,7 +787,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                             Surface(onClick = { locked = false; controls = true }, shape = CircleShape, color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White, modifier = Modifier.align(Alignment.CenterStart)) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.LockOpen, null)
-                                    Text("Unlock", modifier = Modifier.padding(start = 8.dp))
+                                    Text(stringResource(R.string.media_unlock), modifier = Modifier.padding(start = 8.dp))
                                 }
                             }
                         }
@@ -776,26 +797,31 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                VideoIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+                                VideoIcon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back), onClick = onBack)
                                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
                                     Text(state.title.ifEmpty { source.name }, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (state.count > 1) Text("${state.index + 1} of ${state.count} in this folder", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                                    if (state.count > 1) Text(stringResource(R.string.media_index_in_folder, state.index + 1, state.count), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
                                 }
                                 VideoIcon(
                                     if (state.hasSubtitles && state.subtitlesOn) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled,
-                                    if (state.hasSubtitles) "Subtitles" else "Load subtitles",
+                                    if (state.hasSubtitles) stringResource(R.string.media_subtitles) else stringResource(R.string.media_load_subtitles),
                                 ) { if (state.hasSubtitles) state.setSubtitles(!state.subtitlesOn) else loadSubs.launch(arrayOf("*/*")) }
-                                VideoIcon(Icons.Rounded.PictureInPictureAlt, "Picture in picture") { activity?.let { Pip.enter(it, state.video.width, state.video.height) } }
-                                VideoIcon(Icons.Rounded.Tune, "More") { more = true }
+                                VideoIcon(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.media_picture_in_picture)) { activity?.let { Pip.enter(it, state.video.width, state.video.height) } }
+                                VideoIcon(Icons.Rounded.Tune, stringResource(R.string.common_more)) { more = true }
                             }
-                            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                if (state.count > 1) GlassButton(Icons.Rounded.SkipPrevious, "Previous video", 48.dp, enabled = state.index > 0) { state.player.seekToPrevious() }
-                                GlassButton(Icons.Rounded.Replay10, "Back 10 seconds", 56.dp) { state.seekBy(-10_000) }
+                            // Transport controls stay left-to-right in right-to-left languages.
+                            Box(Modifier.align(Alignment.Center)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                if (state.count > 1) GlassButton(Icons.Rounded.SkipPrevious, stringResource(R.string.media_previous_video), 48.dp, enabled = state.index > 0) { state.player.seekToPrevious() }
+                                GlassButton(Icons.Rounded.Replay10, stringResource(R.string.media_back_10_seconds), 56.dp) { state.seekBy(-10_000) }
                                 if (!state.buffering) Surface(onClick = { state.toggle() }, shape = CircleShape, color = Color.White, contentColor = Color.Black, modifier = Modifier.size(76.dp)) {
-                                    Box(contentAlignment = Alignment.Center) { Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) "Pause" else "Play", Modifier.size(44.dp)) }
+                                    Box(contentAlignment = Alignment.Center) { Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.playing) stringResource(R.string.common_pause) else stringResource(R.string.media_play), Modifier.size(44.dp)) }
                                 } else Spacer(Modifier.size(76.dp))
-                                GlassButton(Icons.Rounded.Forward10, "Forward 10 seconds", 56.dp) { state.seekBy(10_000) }
-                                if (state.count > 1) GlassButton(Icons.Rounded.SkipNext, "Next video", 48.dp, enabled = state.index < state.count - 1) { state.player.seekToNext() }
+                                GlassButton(Icons.Rounded.Forward10, stringResource(R.string.media_forward_10_seconds), 56.dp) { state.seekBy(10_000) }
+                                if (state.count > 1) GlassButton(Icons.Rounded.SkipNext, stringResource(R.string.media_next_video), 48.dp, enabled = state.index < state.count - 1) { state.player.seekToNext() }
+                            }
+                            }
                             }
                             Column(
                                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
@@ -803,18 +829,22 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                             ) {
                                 SeekRow(state, active = Color.White, track = Color.White.copy(alpha = 0.25f), text = Color.White.copy(alpha = 0.85f))
                                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    GlassPill(Icons.Rounded.Lock, "Lock") { locked = true }
+                                    GlassPill(Icons.Rounded.Lock, stringResource(R.string.media_lock)) { locked = true }
                                     GlassPill(Icons.Rounded.Speed, speedLabel(state.speed)) { more = true }
                                     if (!state.playing) {
                                         // One frame at a time, for finding the exact moment.
-                                        GlassPill(Icons.Rounded.ChevronLeft, "Frame") { stepFrame(state, -1) }
-                                        GlassPill(Icons.Rounded.ChevronRight, "Frame") { stepFrame(state, 1) }
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                GlassPill(Icons.Rounded.ChevronLeft, stringResource(R.string.media_frame)) { stepFrame(state, -1) }
+                                                GlassPill(Icons.Rounded.ChevronRight, stringResource(R.string.media_frame)) { stepFrame(state, 1) }
+                                            }
+                                        }
                                     }
                                     if (loopA != null) GlassPill(Icons.Rounded.Repeat, if (loopB == null) "A…" else "A–B") { loopA = null; loopB = null }
                                     if (zoom != 1f) GlassPill(Icons.Rounded.ZoomOut, "${(zoom * 100).toInt()}%") { zoom = 1f; pan = Offset.Zero }
                                     Spacer(Modifier.weight(1f))
                                     GlassPill(Icons.Rounded.PhotoCamera, null) { view?.let { v -> screenshot(context, v, source.name, state.player.currentPosition) } }
-                                    GlassPill(Icons.Rounded.AspectRatio, if (fit == AspectRatioFrameLayout.RESIZE_MODE_FIT) "Fit" else "Fill") {
+                                    GlassPill(Icons.Rounded.AspectRatio, if (fit == AspectRatioFrameLayout.RESIZE_MODE_FIT) stringResource(R.string.media_fit) else stringResource(R.string.media_fill)) {
                                         zoom = 1f; pan = Offset.Zero
                                         fit = if (fit == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     }
@@ -883,16 +913,16 @@ private fun VideoMoreSheet(
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
-            Text("Playback speed", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.media_playback_speed), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                speeds.forEach { sp -> FilterChip(state.speed == sp, onClick = tap { state.player.setPlaybackSpeed(sp) }, label = { Text(if (sp == 1f) "Normal" else speedLabel(sp)) }) }
+                speeds.forEach { sp -> FilterChip(state.speed == sp, onClick = tap { state.player.setPlaybackSpeed(sp) }, label = { Text(if (sp == 1f) stringResource(R.string.media_normal) else speedLabel(sp)) }) }
             }
             if (audioTracks.size > 1) {
-                Text("Sound track", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.media_sound_track), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     audioTracks.forEachIndexed { n, (g, i) ->
                         val f = g.getTrackFormat(i)
-                        val name = f.label ?: f.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifEmpty { it } } ?: "Track ${n + 1}"
+                        val name = f.label ?: f.language?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifEmpty { it } } ?: stringResource(R.string.media_track_number, n + 1)
                         FilterChip(g.isTrackSelected(i), onClick = tap {
                             state.player.trackSelectionParameters = state.player.trackSelectionParameters.buildUpon()
                                 .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i)).build()
@@ -901,35 +931,35 @@ private fun VideoMoreSheet(
                 }
             }
             if (state.hasSubtitles) {
-                Text("Subtitles", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.media_subtitles), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.8f to "Small", 1f to "Normal", 1.3f to "Large", 1.7f to "Huge").forEach { (k, label) ->
+                    listOf(0.8f to stringResource(R.string.media_subtitle_small), 1f to stringResource(R.string.media_normal), 1.3f to stringResource(R.string.media_subtitle_large), 1.7f to stringResource(R.string.media_subtitle_huge)).forEach { (k, label) ->
                         FilterChip(subtitleSize == k, onClick = tap { onSubtitleSize(k) }, label = { Text(label) })
                     }
-                    FilterChip(subtitleBox, onClick = { Haptics.toggle(!subtitleBox); onSubtitleBox(!subtitleBox) }, label = { Text("Dark box behind") })
+                    FilterChip(subtitleBox, onClick = { Haptics.toggle(!subtitleBox); onSubtitleBox(!subtitleBox) }, label = { Text(stringResource(R.string.media_subtitle_dark_box)) })
                 }
             }
-            Text("Repeat a part", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(R.string.media_repeat_part), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val (a, b) = loop
                 FilledTonalButton(onClick = tap(onLoop)) {
-                    Text(when { a == null -> "Start here (A)"; b == null -> "End here (B)"; else -> "Stop repeating" })
+                    Text(when { a == null -> stringResource(R.string.media_loop_start); b == null -> stringResource(R.string.media_loop_end); else -> stringResource(R.string.media_loop_stop) })
                 }
                 Text(
-                    when { a == null -> "Mark where the part begins"; b == null -> "From ${formatTime(a)}, now mark the end"; else -> "${formatTime(a)} to ${formatTime(b)} plays on repeat" },
+                    when { a == null -> stringResource(R.string.media_loop_mark_start); b == null -> stringResource(R.string.media_loop_from_mark_end, formatTime(a)); else -> stringResource(R.string.media_loop_range_repeats, formatTime(a), formatTime(b)) },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
                 )
             }
-            Text("Sleep timer", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(R.string.media_sleep_timer), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             SleepChoices(Modifier.padding(vertical = 8.dp))
-            Text("Do more", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+            Text(stringResource(R.string.media_do_more), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
             val tiles = listOf(
-                Triple(Icons.Rounded.ClosedCaption, "Subtitles file", onSubtitles),
-                Triple(Icons.Rounded.ContentCut, "Trim or crop", { onEdit(null) }),
-                Triple(Icons.Rounded.MusicNote, "Save the sound", { onEdit(MediaOutput.AUDIO) }),
-                Triple(Icons.Rounded.Compress, "Make smaller", { onEdit(MediaOutput.VIDEO_SMALL) }),
-                Triple(Icons.Rounded.Share, "Share", onShare),
-                Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Open with", onOpenWith),
+                Triple(Icons.Rounded.ClosedCaption, stringResource(R.string.media_subtitles_file), onSubtitles),
+                Triple(Icons.Rounded.ContentCut, stringResource(R.string.media_trim_or_crop), { onEdit(null) }),
+                Triple(Icons.Rounded.MusicNote, stringResource(R.string.media_save_sound), { onEdit(MediaOutput.AUDIO) }),
+                Triple(Icons.Rounded.Compress, stringResource(R.string.media_make_smaller), { onEdit(MediaOutput.VIDEO_SMALL) }),
+                Triple(Icons.Rounded.Share, stringResource(R.string.common_share), onShare),
+                Triple(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.media_open_with_plain), onOpenWith),
             )
             tiles.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -965,7 +995,7 @@ private fun screenshot(context: android.content.Context, view: PlayerView, video
     if (surface.width <= 0 || surface.height <= 0) return
     val bitmap = android.graphics.Bitmap.createBitmap(surface.width, surface.height, android.graphics.Bitmap.Config.ARGB_8888)
     android.view.PixelCopy.request(surface, bitmap, { result ->
-        if (result != android.view.PixelCopy.SUCCESS) { Haptics.reject(); android.widget.Toast.makeText(context, "Couldn't take a picture of this video", android.widget.Toast.LENGTH_SHORT).show(); return@request }
+        if (result != android.view.PixelCopy.SUCCESS) { Haptics.reject(); android.widget.Toast.makeText(context, R.string.media_screenshot_failed, android.widget.Toast.LENGTH_SHORT).show(); return@request }
         val name = videoName.substringBeforeLast('.') + " " + formatTime(at).replace(':', '.') + ".png"
         val saved = runCatching {
             val values = android.content.ContentValues().apply {
@@ -977,6 +1007,6 @@ private fun screenshot(context: android.content.Context, view: PlayerView, video
             context.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }.isSuccess
         if (saved) Haptics.confirm() else Haptics.reject()
-        android.widget.Toast.makeText(context, if (saved) "Saved to Pictures/OAF" else "Couldn't save the picture", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, if (saved) context.getString(R.string.media_saved_to_pictures) else context.getString(R.string.media_save_picture_failed), android.widget.Toast.LENGTH_SHORT).show()
     }, android.os.Handler(android.os.Looper.getMainLooper()))
 }

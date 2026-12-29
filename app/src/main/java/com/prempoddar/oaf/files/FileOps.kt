@@ -1,14 +1,21 @@
 package com.prempoddar.oaf.files
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** File-manager operations on plain files. Nothing here is Android-specific. */
+/** File-manager operations on plain files. The only Android touch is SysText for error words. */
 object FileOps {
-    class Conflict(message: String) : IOException(message)
+    /**
+     * A user-facing refusal. [message] is already in the app's language (see SysText);
+     * [messageRes] (a string resource, 0 for none) with [messageArgs] lets a display site
+     * that has a Context resolve the same words itself.
+     */
+    class Conflict(message: String, val messageRes: Int = 0, val messageArgs: List<Any> = emptyList()) : IOException(message)
 
     /** "name.txt", "name (2).txt", "name (3).txt" … the first that doesn't exist in [dir]. */
     fun freeName(dir: File, name: String): File {
@@ -25,7 +32,7 @@ object FileOps {
     fun copy(src: File, intoDir: File, onProgress: (Long) -> Unit = {}): File {
         val target = freeName(intoDir, src.name)
         if (src.isDirectory && intoDir.canonicalPath.startsWith(src.canonicalPath + File.separator) || intoDir.canonicalFile == src.canonicalFile) {
-            throw Conflict("A folder can't be copied into itself")
+            throw Conflict(SysText.get(R.string.sys_folder_copy_into_itself, "A folder can't be copied into itself"), R.string.sys_folder_copy_into_itself)
         }
         var done = 0L
         src.walkTopDown().forEach { f ->
@@ -53,10 +60,10 @@ object FileOps {
 
     fun rename(f: File, newName: String): File {
         val clean = newName.trim()
-        require(clean.isNotEmpty() && !clean.contains('/') && clean != "." && clean != "..") { "That name can't be used" }
+        require(clean.isNotEmpty() && !clean.contains('/') && clean != "." && clean != "..") { SysText.get(R.string.sys_name_cant_be_used, "That name can't be used") }
         val target = File(f.parentFile, clean)
-        if (target.exists() && !target.equals(f)) throw Conflict("“$clean” already exists here")
-        if (!f.renameTo(target)) throw IOException("Couldn't rename")
+        if (target.exists() && !target.equals(f)) throw Conflict(SysText.get(R.string.sys_name_already_exists, "“%1\$s” already exists here", clean), R.string.sys_name_already_exists, listOf(clean))
+        if (!f.renameTo(target)) throw Conflict(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename"), R.string.sys_couldnt_rename)
         return target
     }
 
@@ -98,7 +105,7 @@ object FileOps {
 
     fun safeChild(root: File, entryName: String): File {
         val out = File(root, entryName).canonicalFile
-        if (out != root && !out.path.startsWith(root.path + File.separator)) throw IOException("Unsafe path in archive: $entryName")
+        if (out != root && !out.path.startsWith(root.path + File.separator)) throw Conflict(SysText.get(R.string.sys_unsafe_path_in_archive, "Unsafe path in archive: %1\$s", entryName), R.string.sys_unsafe_path_in_archive, listOf(entryName))
         return out
     }
 
@@ -106,21 +113,21 @@ object FileOps {
 
     private fun checkName(name: String): String {
         val clean = name.trim()
-        require(clean.isNotEmpty() && !clean.contains('/') && clean != "." && clean != "..") { "That name can't be used" }
+        require(clean.isNotEmpty() && !clean.contains('/') && clean != "." && clean != "..") { SysText.get(R.string.sys_name_cant_be_used, "That name can't be used") }
         return clean
     }
 
     fun newFolder(dir: File, name: String): File {
         val f = File(dir, checkName(name))
-        if (f.exists()) throw Conflict("“${f.name}” already exists here")
-        if (!f.mkdirs()) throw IOException("Couldn't create the folder")
+        if (f.exists()) throw Conflict(SysText.get(R.string.sys_name_already_exists, "“%1\$s” already exists here", f.name), R.string.sys_name_already_exists, listOf(f.name))
+        if (!f.mkdirs()) throw Conflict(SysText.get(R.string.sys_couldnt_create_folder, "Couldn't create the folder"), R.string.sys_couldnt_create_folder)
         return f
     }
 
     fun newFile(dir: File, name: String): File {
         val f = File(dir, checkName(name))
-        if (f.exists()) throw Conflict("“${f.name}” already exists here")
-        if (!f.createNewFile()) throw IOException("Couldn't create the file")
+        if (f.exists()) throw Conflict(SysText.get(R.string.sys_name_already_exists, "“%1\$s” already exists here", f.name), R.string.sys_name_already_exists, listOf(f.name))
+        if (!f.createNewFile()) throw Conflict(SysText.get(R.string.sys_couldnt_create_file, "Couldn't create the file"), R.string.sys_couldnt_create_file)
         return f
     }
 
@@ -138,12 +145,12 @@ object FileOps {
     fun batchRename(files: List<File>, pattern: String, start: Int): List<File> {
         val names = batchNames(files, pattern, start)
         names.forEach { checkName(it) }
-        if (names.toSet().size != names.size) throw Conflict("Add # to the pattern so every name is different")
+        if (names.toSet().size != names.size) throw Conflict(SysText.get(R.string.sys_batch_rename_pattern, "Add # to the pattern so every name is different"), R.string.sys_batch_rename_pattern)
         // Two passes so names can be swapped or shifted among the same files.
-        val temp = files.map { f -> File(f.parentFile, ".oaf-rename-" + System.nanoTime() + "-" + f.name).also { if (!f.renameTo(it)) throw IOException("Couldn't rename “${f.name}”") } }
+        val temp = files.map { f -> File(f.parentFile, ".oaf-rename-" + System.nanoTime() + "-" + f.name).also { if (!f.renameTo(it)) throw Conflict(SysText.get(R.string.sys_couldnt_rename_named, "Couldn't rename “%1\$s”", f.name), R.string.sys_couldnt_rename_named, listOf(f.name)) } }
         return temp.mapIndexed { i, t ->
             val target = File(t.parentFile, names[i]).let { if (it.exists()) freeName(t.parentFile!!, names[i]) else it }
-            if (!t.renameTo(target)) throw IOException("Couldn't rename to “${names[i]}”")
+            if (!t.renameTo(target)) throw Conflict(SysText.get(R.string.sys_couldnt_rename_to, "Couldn't rename to “%1\$s”", names[i]), R.string.sys_couldnt_rename_to, listOf(names[i]))
             target
         }
     }

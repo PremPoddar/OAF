@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.format.Detector
 import com.prempoddar.oaf.format.FileKind
 import com.prempoddar.oaf.format.Lang
@@ -30,7 +31,7 @@ class DocSource(
     var lang: Lang = Lang.PLAIN
         private set
 
-    fun open(context: Context): InputStream = file?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: error("Can't open $name")
+    fun open(context: Context): InputStream = file?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.sys_cant_open_named, name))
 
     /** True when saving back to the same file is possible. */
     fun canWrite(context: Context): Boolean = when {
@@ -40,7 +41,7 @@ class DocSource(
     }
 
     /** Overwrites the original file. */
-    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error("Can't save $name")
+    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error(context.getString(R.string.sys_cant_save_named, name))
 
     /** A real file to read from: the file itself, or a copy in the cache for content URIs. */
     fun local(context: Context): File {
@@ -105,7 +106,7 @@ class DocSource(
             if (kept) return original
             return runCatching {
                 val dir = File(context.filesDir, "received/${uri.toString().hashCode().toUInt()}").apply { mkdirs() }
-                val safe = original.name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "file" }
+                val safe = original.name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { context.getString(R.string.sys_fallback_file_name) }
                 val copy = File(dir, safe)
                 original.open(context).use { i -> copy.outputStream().use { i.copyTo(it) } }
                 DocSource(Uri.fromFile(copy), original.name, copy.length(), original.mime, copy)
@@ -115,7 +116,7 @@ class DocSource(
         fun fromUri(context: Context, uri: Uri, mimeHint: String? = null): DocSource {
             if (uri.scheme == ContentResolver.SCHEME_FILE) fileUriFile(uri.path, uri.encodedPath)?.let { return fromFile(it) }
             if (uri.scheme == ContentResolver.SCHEME_CONTENT) documentFile(context, uri)?.let { return fromFile(it) }
-            var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+            var name = uri.lastPathSegment?.substringAfterLast('/') ?: context.getString(R.string.sys_fallback_file_name)
             var size = -1L
             runCatching {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->

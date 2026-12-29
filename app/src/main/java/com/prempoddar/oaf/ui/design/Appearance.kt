@@ -62,7 +62,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.annotation.StringRes
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -75,36 +79,43 @@ import androidx.compose.ui.unit.dp
 fun AppearanceScreen(appearance: Appearance, brand: Int, onChange: (Appearance) -> Unit, onBack: () -> Unit) {
     val a = appearance
     var fonts by remember { mutableStateOf(false) }
-    ExpressiveScaffold("Appearance", onBack = onBack) { pad ->
+    ExpressiveScaffold(stringResource(R.string.settings_appearance), onBack = onBack) { pad ->
         LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 32.dp)) {
             item { ThemePicker(a, brand, onChange) }
             item { AccentPicker(a, brand, onChange) }
             if (!(a.dynamic && dynamicColourSupported)) item { PalettePicker(a, brand, onChange) }
             item {
-                Group("Colour & type") {
+                Group(stringResource(R.string.design_colour_and_type)) {
                     ToggleRow(
-                        Icons.Rounded.Wallpaper, "Material You",
-                        if (dynamicColourSupported) "Colours from your wallpaper" else "Needs Android 12 or newer",
+                        Icons.Rounded.Wallpaper, stringResource(R.string.design_material_you),
+                        stringResource(if (dynamicColourSupported) R.string.design_material_you_summary else R.string.design_needs_android_12),
                         a.dynamic && dynamicColourSupported, enabled = dynamicColourSupported,
                     ) { onChange(a.copy(dynamic = it)) }
-                    PickRow(Icons.Rounded.TextFields, "Font", a.font.label, onClick = { fonts = true }) {
-                        Text("Aa", style = MaterialTheme.typography.headlineSmall.let { s -> familyFor(a.font)?.let { s.copy(fontFamily = it) } ?: s }, fontWeight = FontWeight.SemiBold)
+                    if (LocalConfiguration.current.locales[0].language == "fa") {
+                        // Persian always uses Vazirmatn, so there is no font to pick here.
+                        RowShell(Icons.Rounded.TextFields, stringResource(R.string.design_font), stringResource(R.string.design_font_vazirmatn), onClick = null) {
+                            Text("Aa", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        PickRow(Icons.Rounded.TextFields, stringResource(R.string.design_font), stringResource(a.font.labelRes), onClick = { fonts = true }) {
+                            Text("Aa", style = MaterialTheme.typography.headlineSmall.let { s -> familyFor(a.font)?.let { s.copy(fontFamily = it) } ?: s }, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    SegmentRow(Icons.Rounded.FormatSize, "Text size", Appearance.TextSize.entries.map { it to it.label }, a.textSize) { onChange(a.copy(textSize = it)) }
-                    SegmentRow(Icons.Rounded.Contrast, "Contrast", Appearance.Contrast.entries.map { it to it.label }, a.contrast, enabled = !(a.dynamic && dynamicColourSupported)) { onChange(a.copy(contrast = it)) }
+                    SegmentRow(Icons.Rounded.FormatSize, stringResource(R.string.design_text_size), Appearance.TextSize.entries.map { it to stringResource(it.labelRes) }, a.textSize) { onChange(a.copy(textSize = it)) }
+                    SegmentRow(Icons.Rounded.Contrast, stringResource(R.string.design_contrast), Appearance.Contrast.entries.map { it to stringResource(it.labelRes) }, a.contrast, enabled = !(a.dynamic && dynamicColourSupported)) { onChange(a.copy(contrast = it)) }
                 }
             }
             item { CornerPicker(a, onChange) }
             item {
-                Group("Motion & feel") {
-                    ToggleRow(Icons.Rounded.TouchApp, "Haptic feedback", "Gentle taps on buttons, switches and sliders", a.haptics) { onChange(a.copy(haptics = it)) }
-                    ToggleRow(Icons.Rounded.SwapHoriz, "Scroll long names", "Slide file names that don't fit instead of shortening them", a.scrollNames) { onChange(a.copy(scrollNames = it)) }
-                    ToggleRow(Icons.Rounded.UnfoldLess, "Compact", "Tighter spacing, more on screen", a.compact) { onChange(a.copy(compact = it)) }
+                Group(stringResource(R.string.design_motion_and_feel)) {
+                    ToggleRow(Icons.Rounded.TouchApp, stringResource(R.string.design_haptic_feedback), stringResource(R.string.design_haptic_feedback_summary), a.haptics) { onChange(a.copy(haptics = it)) }
+                    ToggleRow(Icons.Rounded.SwapHoriz, stringResource(R.string.design_scroll_long_names), stringResource(R.string.design_scroll_long_names_summary), a.scrollNames) { onChange(a.copy(scrollNames = it)) }
+                    ToggleRow(Icons.Rounded.UnfoldLess, stringResource(R.string.design_compact), stringResource(R.string.design_compact_summary), a.compact) { onChange(a.copy(compact = it)) }
                 }
             }
             item {
                 Group(null) {
-                    PickRow(Icons.Rounded.RestartAlt, "Reset appearance", "The app's own colours, font and shapes", onClick = { Haptics.confirm(); onChange(Appearance()) })
+                    PickRow(Icons.Rounded.RestartAlt, stringResource(R.string.design_reset_appearance), stringResource(R.string.design_reset_appearance_summary), onClick = { Haptics.confirm(); onChange(Appearance()) })
                 }
             }
         }
@@ -231,7 +242,10 @@ private fun schemeFor(a: Appearance, brand: Int, dark: Boolean): ColorScheme {
 
 // ------------------------------------------------------------ pickers
 
-private enum class Look(val label: String) { AUTO("Auto"), LIGHT("Light"), DUSK("Dusk"), DARK("Dark"), OLED("OLED") }
+private enum class Look(val label: String, @StringRes val labelRes: Int) {
+    AUTO("Auto", R.string.core_look_auto), LIGHT("Light", R.string.core_look_light),
+    DUSK("Dusk", R.string.core_look_dusk), DARK("Dark", R.string.core_look_dark), OLED("OLED", R.string.core_look_oled),
+}
 
 @Composable
 private fun ThemePicker(a: Appearance, brand: Int, onChange: (Appearance) -> Unit) {
@@ -248,11 +262,11 @@ private fun ThemePicker(a: Appearance, brand: Int, onChange: (Appearance) -> Uni
     val oled = schemeFor(a.copy(dusk = false, pureBlack = true), brand, true)
     // Auto uses whichever dark style was picked last, so show that one at night.
     val night = when { a.pureBlack -> oled; a.dusk -> dusk; else -> dark }
-    Group("Theme") {
+    Group(stringResource(R.string.settings_theme)) {
         Tray {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Look.entries.forEach { look ->
-                    Choice(look == current, look.label, Modifier.weight(1f), onClick = {
+                    Choice(look == current, stringResource(look.labelRes), Modifier.weight(1f), onClick = {
                         onChange(when (look) {
                             Look.AUTO -> a.copy(mode = Appearance.Mode.SYSTEM)
                             Look.LIGHT -> a.copy(mode = Appearance.Mode.LIGHT)
@@ -300,7 +314,7 @@ private fun MiniPhone(s: ColorScheme, clipLeft: Boolean = false, clipRight: Bool
 private fun AccentPicker(a: Appearance, brand: Int, onChange: (Appearance) -> Unit) {
     val dark = isDark(a)
     val usingAccent = !(a.dynamic && dynamicColourSupported)
-    Group("Accent") {
+    Group(stringResource(R.string.design_accent)) {
         Tray {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 (listOf<Int?>(null) + ACCENTS.filter { it != brand }).forEach { c ->
@@ -312,12 +326,12 @@ private fun AccentPicker(a: Appearance, brand: Int, onChange: (Appearance) -> Un
                             Swatch3(s)
                             if (on) Box(Modifier.size(22.dp).clip(CircleShape).background(s.surface), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = s.primary) }
                         }
-                        Text(if (c == null) "App" else "", style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        Text(if (c == null) stringResource(R.string.design_accent_app) else "", style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
         }
-        if (!usingAccent) Text("Material You is on; picking an accent turns it off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        if (!usingAccent) Text(stringResource(R.string.design_material_you_on_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     }
 }
 
@@ -337,7 +351,7 @@ private fun Swatch3(s: ColorScheme) {
 @Composable
 private fun PalettePicker(a: Appearance, brand: Int, onChange: (Appearance) -> Unit) {
     val dark = isDark(a)
-    Group("Colour style") {
+    Group(stringResource(R.string.settings_colour_style)) {
         Tray {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Appearance.Palette.entries.forEach { p ->
@@ -348,7 +362,7 @@ private fun PalettePicker(a: Appearance, brand: Int, onChange: (Appearance) -> U
                             Swatch3(s)
                             if (on) Box(Modifier.size(22.dp).clip(CircleShape).background(s.surface), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = s.primary) }
                         }
-                        Text(p.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+                        Text(stringResource(p.labelRes), style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
                     }
                 }
             }
@@ -360,11 +374,11 @@ private fun PalettePicker(a: Appearance, brand: Int, onChange: (Appearance) -> U
 @Composable
 private fun CornerPicker(a: Appearance, onChange: (Appearance) -> Unit) {
     val s = MaterialTheme.colorScheme
-    Group("Shapes") {
+    Group(stringResource(R.string.design_shapes)) {
         Tray {
             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Appearance.Corners.entries.forEach { c ->
-                    Choice(a.corners == c, c.label, Modifier.weight(1f), onClick = { onChange(a.copy(corners = c)) }) {
+                    Choice(a.corners == c, stringResource(c.labelRes), Modifier.weight(1f), onClick = { onChange(a.copy(corners = c)) }) {
                         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(s.surfaceContainerHigh).padding(10.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp * c.scale)).background(s.primaryContainer))
@@ -383,7 +397,7 @@ private fun CornerPicker(a: Appearance, onChange: (Appearance) -> Unit) {
 private fun FontSheet(a: Appearance, onPick: (Appearance.Font) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Font", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
+            Text(stringResource(R.string.design_font), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
             Appearance.Font.entries.forEach { f ->
                 val on = a.font == f
                 val r by animateDpAsState(if (on) 28.dp else 16.dp, spring(Spring.DampingRatioMediumBouncy), label = "font")
@@ -395,8 +409,8 @@ private fun FontSheet(a: Appearance, onPick: (Appearance.Font) -> Unit, onDismis
                 ) {
                     Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.label, style = MaterialTheme.typography.titleLarge.let { s -> family?.let { s.copy(fontFamily = it) } ?: s }, fontWeight = FontWeight.Bold)
-                            Text("The quick brown fox jumps over the lazy dog", style = MaterialTheme.typography.bodyMedium.let { s -> family?.let { s.copy(fontFamily = it) } ?: s }, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(stringResource(f.labelRes), style = MaterialTheme.typography.titleLarge.let { s -> family?.let { s.copy(fontFamily = it) } ?: s }, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.design_font_sample), style = MaterialTheme.typography.bodyMedium.let { s -> family?.let { s.copy(fontFamily = it) } ?: s }, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                         if (on) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                     }

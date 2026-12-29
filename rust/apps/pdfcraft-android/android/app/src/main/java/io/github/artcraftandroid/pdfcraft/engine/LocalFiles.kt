@@ -168,7 +168,7 @@ class Thumbnails(private val context: Context) {
         return cached(sha("$uri|$modified|$size|$maxSide")) {
             val tmp = File.createTempFile("thumb", ".pdf", context.cacheDir)
             try {
-                resolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
+                resolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: error(context.getString(R.string.common_file_unreadable))
                 fileThumbnail(tmp.absolutePath, maxSide.toUInt()).toBitmap()
             } finally {
                 tmp.delete()

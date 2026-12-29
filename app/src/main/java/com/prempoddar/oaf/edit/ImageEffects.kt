@@ -1,6 +1,8 @@
 package com.prempoddar.oaf.edit
 
 import android.graphics.Bitmap
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -55,9 +57,13 @@ object ImageEffects {
     // ------------------------------------------------------------ filters
 
     /** One-tap looks, each a colour matrix so it can be previewed live. */
-    enum class Preset(val label: String) {
-        NONE("Original"), VIVID("Vivid"), WARM("Warm"), COOL("Cool"), FADE("Fade"), VINTAGE("Vintage"),
-        SEPIA("Sepia"), MONO("Mono"), NOIR("Noir"), DRAMA("Drama"), INVERT("Invert");
+    enum class Preset(val label: String, @StringRes val labelRes: Int) {
+        NONE("Original", R.string.editor_original), VIVID("Vivid", R.string.editor_preset_vivid),
+        WARM("Warm", R.string.editor_preset_warm), COOL("Cool", R.string.editor_preset_cool),
+        FADE("Fade", R.string.editor_preset_fade), VINTAGE("Vintage", R.string.editor_preset_vintage),
+        SEPIA("Sepia", R.string.editor_preset_sepia), MONO("Mono", R.string.editor_preset_mono),
+        NOIR("Noir", R.string.editor_preset_noir), DRAMA("Drama", R.string.editor_preset_drama),
+        INVERT("Invert", R.string.editor_preset_invert);
 
         fun matrix(): ColorMatrix = when (this) {
             NONE -> ColorMatrix()
@@ -136,7 +142,11 @@ object ImageEffects {
 
     // ------------------------------------------------------------ shapes
 
-    enum class Mask(val label: String) { CIRCLE("Circle"), ROUNDED("Rounded"), SQUIRCLE("Squircle"), HEART("Heart"), STAR("Star"), HEXAGON("Hexagon") }
+    enum class Mask(val label: String, @StringRes val labelRes: Int) {
+        CIRCLE("Circle", R.string.editor_mask_circle), ROUNDED("Rounded", R.string.editor_mask_rounded),
+        SQUIRCLE("Squircle", R.string.editor_mask_squircle), HEART("Heart", R.string.editor_mask_heart),
+        STAR("Star", R.string.editor_mask_star), HEXAGON("Hexagon", R.string.editor_mask_hexagon)
+    }
 
     /** The middle of the picture cut to [mask]; outside it is see-through (save as PNG or WebP to keep that). */
     fun cutToShape(b: Bitmap, mask: Mask): Bitmap {
@@ -214,7 +224,11 @@ object ImageEffects {
 
     // ------------------------------------------------------------ drawing
 
-    enum class Pen(val label: String) { PEN("Pen"), MARKER("Highlighter"), LINE("Line"), ARROW("Arrow"), BOX("Box"), OVAL("Oval"), TEXT("Text") }
+    enum class Pen(val label: String, @StringRes val labelRes: Int) {
+        PEN("Pen", R.string.editor_pen), MARKER("Highlighter", R.string.editor_pen_highlighter),
+        LINE("Line", R.string.editor_pen_line), ARROW("Arrow", R.string.editor_pen_arrow),
+        BOX("Box", R.string.editor_box), OVAL("Oval", R.string.editor_pen_oval), TEXT("Text", R.string.editor_text)
+    }
 
     /** One mark on the picture, in image pixels. */
     data class Mark(val pen: Pen, val points: List<Pair<Float, Float>>, val color: Int, val width: Float, val text: String = "")

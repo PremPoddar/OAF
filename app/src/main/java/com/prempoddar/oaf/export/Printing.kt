@@ -16,6 +16,7 @@ object Printing {
     fun printHtml(context: Context, job: String, html: String) {
         current?.destroy()
         val web = WebView(context)
+        com.prempoddar.oaf.data.AppLocale.reapply(context)
         current = web
         web.settings.javaScriptEnabled = false
         web.settings.allowFileAccess = false

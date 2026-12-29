@@ -2,6 +2,8 @@ package com.prempoddar.oaf.files
 
 import android.content.Context
 import android.content.Intent
+import androidx.annotation.StringRes
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.files.remote.Secrets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +33,8 @@ data class FtpSettings(
 /** Starting and stopping the share, and what it's doing, for the screen and the service. */
 object FtpShare {
     /** One address others can use, with the network it belongs to ("Wi-Fi", "Hotspot", "Mobile data"). */
-    data class Address(val url: String, val label: String)
+    /** [label] is the English network name; [labelRes] is its string resource, or 0 for a raw interface name. */
+    data class Address(val url: String, val label: String, @StringRes val labelRes: Int = 0)
 
     data class State(
         val running: Boolean = false,
@@ -44,6 +47,8 @@ object FtpShare {
     )
 
     const val NOTIFICATION_REQUIRED = "Android keeps sharing visible with a notification. Allow it to start."
+    /** Localized form of [NOTIFICATION_REQUIRED]; prefer this at display sites. */
+    @StringRes val NOTIFICATION_REQUIRED_RES: Int = R.string.sys_ftp_notification_required
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _state = MutableStateFlow(State())
@@ -83,7 +88,7 @@ object FtpShare {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            update { it.copy(error = NOTIFICATION_REQUIRED, starting = false) }
+            update { it.copy(error = context.getString(NOTIFICATION_REQUIRED_RES), starting = false) }
             return
         }
         update { it.copy(error = null, starting = true) }
@@ -107,9 +112,10 @@ object FtpShare {
             .filter { it.isUp && !it.isLoopback }
             .flatMap { ni ->
                 val label = networkLabel(ni.name, ni.displayName)
+                val labelRes = networkLabelRes(ni.name, ni.displayName)
                 ni.inetAddresses.toList().filterIsInstance<Inet4Address>()
                     .filter { it.isSiteLocalAddress }
-                    .map { Address("ftp://${it.hostAddress}:$port", label) }
+                    .map { Address("ftp://${it.hostAddress}:$port", label, labelRes) }
             }
             .distinctBy { it.url }
             .sortedBy { priority(it.label) }
@@ -125,6 +131,20 @@ object FtpShare {
             n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("pdp") || d.contains("mobile") || d.contains("cellular") -> "Mobile data"
             n.startsWith("eth") || d.contains("ethernet") -> "Ethernet"
             else -> display?.takeIf { it.isNotBlank() } ?: name
+        }
+    }
+
+    /** String resource for the friendly network name, or 0 when [networkLabel] falls back to the raw name. */
+    @StringRes
+    fun networkLabelRes(name: String, display: String?): Int {
+        val n = name.lowercase()
+        val d = display.orEmpty().lowercase()
+        return when {
+            n.startsWith("swlan") || n.contains("softap") || d.contains("hotspot") || d.contains("tether") -> R.string.sys_network_hotspot
+            n.startsWith("wlan") || n.contains("wifi") || n.contains("wi-fi") || d.contains("wi-fi") || d.contains("wifi") -> R.string.sys_network_wifi
+            n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("pdp") || d.contains("mobile") || d.contains("cellular") -> R.string.sys_network_mobile_data
+            n.startsWith("eth") || d.contains("ethernet") -> R.string.sys_network_ethernet
+            else -> 0
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -79,13 +85,13 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /** What a media file can be saved as. */
-enum class MediaOutput(val label: String, val ext: String) {
-    VIDEO("MP4", "mp4"),
+enum class MediaOutput(@StringRes val labelRes: Int, val ext: String) {
+    VIDEO(R.string.editor_output_mp4, "mp4"),
     /** HEVC: about half the size at the same quality; plays on phones and computers from recent years. */
-    VIDEO_SMALL("MP4, smaller (HEVC)", "mp4"),
-    AUDIO("Audio only (M4A)", "m4a"),
+    VIDEO_SMALL(R.string.editor_output_mp4_smaller, "mp4"),
+    AUDIO(R.string.editor_output_audio_only, "m4a"),
     /** A song or recording with a picture, for sharing where only videos can go. */
-    PICTURE_VIDEO("Video with a picture", "mp4"),
+    PICTURE_VIDEO(R.string.editor_output_picture_video, "mp4"),
 }
 
 /**
@@ -180,7 +186,7 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                     out.delete()
-                    error = exportException.localizedMessage ?: "This file couldn't be converted on this phone."
+                    error = exportException.localizedMessage ?: context.getString(R.string.editor_couldnt_convert)
                     transformer = null
                 }
             })
@@ -206,47 +212,50 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
             FilledTonalIconButton(
                 onClick = tap { if (player.isPlaying) player.pause() else { if (position !in startMs..endMs) player.seekTo(startMs); player.play() } },
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).size(52.dp),
-            ) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play") }
+            ) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) stringResource(R.string.common_pause) else stringResource(R.string.editor_play)) }
         }
     }
     val options: @Composable () -> Unit = {
-        SectionLabel("Trim")
+        SectionLabel(stringResource(R.string.editor_trim))
+        // The trim timeline stays left-to-right in right-to-left languages, like other players.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             RangeSlider(value = range, onValueChange = { r -> if (r.endInclusive - r.start > 0.002f) range = r }, onValueChangeFinished = { player.seekTo(startMs) })
             Row(Modifier.fillMaxWidth()) {
                 Text(formatTime(startMs), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                Text("${formatTime(endMs - startMs)} long", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.editor_duration_long, formatTime(endMs - startMs)), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(formatTime(endMs), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = tap { if (duration > 0) range = (position.toFloat() / duration).coerceAtMost(range.endInclusive - 0.002f)..range.endInclusive }, modifier = Modifier.weight(1f)) { Text("Start here") }
-                FilledTonalButton(onClick = tap { if (duration > 0) range = range.start..(position.toFloat() / duration).coerceAtLeast(range.start + 0.002f) }, modifier = Modifier.weight(1f)) { Text("End here") }
+                FilledTonalButton(onClick = tap { if (duration > 0) range = (position.toFloat() / duration).coerceAtMost(range.endInclusive - 0.002f)..range.endInclusive }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_start_here)) }
+                FilledTonalButton(onClick = tap { if (duration > 0) range = range.start..(position.toFloat() / duration).coerceAtLeast(range.start + 0.002f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_end_here)) }
             }
         }
-        SectionLabel("Save as")
+        }
+        SectionLabel(stringResource(R.string.editor_save_as))
         val choices = if (isVideo) listOf(MediaOutput.VIDEO, MediaOutput.VIDEO_SMALL, MediaOutput.AUDIO) else listOf(MediaOutput.AUDIO, MediaOutput.PICTURE_VIDEO)
-        ChoiceChips(choices.map { it to it.label }, output, { output = it }, Modifier.padding(horizontal = 20.dp).horizontalScroll(rememberScrollState()))
+        ChoiceChips(choices.map { it to stringResource(it.labelRes) }, output, { output = it }, Modifier.padding(horizontal = 20.dp).horizontalScroll(rememberScrollState()))
         if (isVideo && (output == MediaOutput.VIDEO || output == MediaOutput.VIDEO_SMALL)) {
-            SectionLabel("Shape")
-            ChoiceChips(listOf(0f to "Original", 1f to "Square", 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 3 to "4:3", 4f / 5 to "4:5"), aspect, { aspect = it }, Modifier.padding(horizontal = 20.dp))
-            SectionLabel("Turn")
-            ChoiceChips(listOf(0 to "None", 90 to "90° right", 180 to "180°", 270 to "90° left"), rotation, { rotation = it }, Modifier.padding(horizontal = 20.dp))
-            SectionLabel("Size")
-            ChoiceChips(listOf(0 to "Original", 1080 to "1080p", 720 to "720p", 480 to "480p"), height, { height = it }, Modifier.padding(horizontal = 20.dp))
-            SwitchRow("Remove sound", null, null, mute) { mute = it }
+            SectionLabel(stringResource(R.string.editor_shape))
+            ChoiceChips(listOf(0f to stringResource(R.string.editor_original), 1f to stringResource(R.string.editor_square), 16f / 9 to "16:9", 9f / 16 to "9:16", 4f / 3 to "4:3", 4f / 5 to "4:5"), aspect, { aspect = it }, Modifier.padding(horizontal = 20.dp))
+            SectionLabel(stringResource(R.string.editor_turn))
+            ChoiceChips(listOf(0 to stringResource(R.string.common_none), 90 to stringResource(R.string.editor_turn_right_90), 180 to stringResource(R.string.editor_turn_180), 270 to stringResource(R.string.editor_turn_left_90)), rotation, { rotation = it }, Modifier.padding(horizontal = 20.dp))
+            SectionLabel(stringResource(R.string.common_size))
+            ChoiceChips(listOf(0 to stringResource(R.string.editor_original), 1080 to "1080p", 720 to "720p", 480 to "480p"), height, { height = it }, Modifier.padding(horizontal = 20.dp))
+            SwitchRow(stringResource(R.string.editor_remove_sound), null, null, mute) { mute = it }
         }
         if (output == MediaOutput.PICTURE_VIDEO) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (picture == null) "Uses the song's cover, or a plain card with its name if it has none." else "Uses the picture you chose.",
+                    if (picture == null) stringResource(R.string.editor_uses_song_cover) else stringResource(R.string.editor_uses_chosen_picture),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
                 )
-                FilledTonalButton(onClick = tap { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Choose picture") }
+                FilledTonalButton(onClick = tap { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.editor_choose_picture)) }
             }
         }
         if (output == MediaOutput.AUDIO) {
             Text(
-                if (isVideo) "Keeps only the sound, as M4A (AAC), which plays everywhere." else "Saves the trimmed part as M4A (AAC), which plays everywhere.",
+                if (isVideo) stringResource(R.string.editor_keep_only_sound) else stringResource(R.string.editor_save_trimmed_m4a),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
@@ -255,7 +264,7 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        EditorBar(if (isVideo) "Edit video" else "Edit audio", onClose, "Save copy", enabled = duration > 0 && !exporting, onAction = ::export)
+        EditorBar(if (isVideo) stringResource(R.string.editor_edit_video) else stringResource(R.string.editor_edit_audio), onClose, stringResource(R.string.editor_save_copy_action), enabled = duration > 0 && !exporting, onAction = ::export)
         if (wide) {
             Row(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                 preview(Modifier.weight(1f).fillMaxSize().padding(bottom = 16.dp))

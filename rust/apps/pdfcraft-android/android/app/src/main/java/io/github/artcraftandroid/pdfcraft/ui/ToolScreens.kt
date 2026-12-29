@@ -524,11 +524,13 @@ fun CombineScreen(vm: AppViewModel) {
             contentAlignment = Alignment.Center,
         ) { Text(stringResource(R.string.tools_combine_as_pdf), color = if (ok) Color.White else c.textSecondary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         if (naming) {
-            var name by remember { mutableStateOf("Combine " + java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date())) }
+            val defaultName = stringResource(R.string.tools_combine_default_name, java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date()))
+            val fallbackName = stringResource(R.string.toolbar_label_combine)
+            var name by remember { mutableStateOf(defaultName) }
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
             PdfDialog(
                 onDismiss = { naming = false }, title = stringResource(R.string.tools_combine_name_title), confirm = stringResource(R.string.common_save),
-                onConfirm = { naming = false; vm.combine(name.trim().ifEmpty { "Combine" }) },
+                onConfirm = { naming = false; vm.combine(name.trim().ifEmpty { fallbackName }) },
                 confirmEnabled = name.isNotBlank(),
             ) { PdfField(name, { name = it }, stringResource(R.string.common_file_name), focus = focus) }
         }

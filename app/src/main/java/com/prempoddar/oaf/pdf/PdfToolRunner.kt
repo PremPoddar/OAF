@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.text.format.Formatter
+import com.prempoddar.oaf.R
 import com.prempoddar.oaf.files.FileOps
 import com.prempoddar.oaf.io.DocSource
 import io.github.artcraftandroid.pdfcraft.PdfCompression
@@ -68,6 +69,19 @@ object PdfToolRunner {
         return "$stem$suffix.pdf"
     }
 
+    /** [validate] in the app's language. */
+    fun validate(context: Context, tool: PdfTool, options: PdfToolOptions, sourceBytes: Long): String? = when (tool) {
+        PdfTool.Protect -> {
+            val pw = options.newPassword
+            if (pw == null || pw.length !in 6..128 || pw.any { it < '!' || it > '~' }) context.getString(R.string.sys_pdf_password_rule)
+            else null
+        }
+        PdfTool.Compress -> if (options.targetBytes != null && !PdfCompression.validTarget(options.targetBytes, sourceBytes)) context.getString(R.string.sys_pdf_size_rule)
+        else null
+        PdfTool.Watermark -> if (options.watermark.isNullOrBlank()) context.getString(R.string.sys_pdf_watermark_text_required) else null
+        else -> null
+    }
+
     /** Why the tool cannot run with these options, or null when it can. */
     fun validate(tool: PdfTool, options: PdfToolOptions, sourceBytes: Long): String? = when (tool) {
         PdfTool.Protect -> {
@@ -83,7 +97,7 @@ object PdfToolRunner {
 
     /** Runs [tool] over [uris] and returns what it did. */
     suspend fun run(context: Context, tool: PdfTool, uris: List<Uri>, options: PdfToolOptions): PdfToolResult {
-        if (uris.isEmpty()) return PdfToolResult.Failed("No file was chosen.")
+        if (uris.isEmpty()) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_no_file_chosen))
         val session = MobileSession()
         val cache = File(context.cacheDir, "pdftool-${System.nanoTime()}").apply { mkdirs() }
         try {
@@ -100,7 +114,7 @@ object PdfToolRunner {
         } catch (e: PasswordAsk) {
             return PdfToolResult.PasswordNeeded(e.index, e.wrong)
         } catch (e: Exception) {
-            return PdfToolResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: "The file could not be changed.")
+            return PdfToolResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.sys_pdf_couldnt_change))
         } finally {
             runCatching { session.close() }
             cache.deleteRecursively()
@@ -152,7 +166,7 @@ object PdfToolRunner {
         val name = DocSource.fromUri(context, uri).name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "file.pdf" }
         val out = FileOps.freeName(dir, name)
         context.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } }
-            ?: throw IOException("The file could not be read.")
+            ?: throw IOException(context.getString(R.string.sys_pdf_couldnt_read))
         return out
     }
 
@@ -199,7 +213,7 @@ object PdfToolRunner {
                 if (size < smallest) smallest = size
                 if (target == null && size >= source.length()) {
                     tmp.delete()
-                    return PdfToolResult.Failed("This PDF is already as small as it gets.")
+                    return PdfToolResult.Failed(context.getString(R.string.sys_pdf_already_smallest))
                 }
                 if (target == null || size <= target) {
                     val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Compress, source.name))
@@ -209,8 +223,10 @@ object PdfToolRunner {
                 }
                 tmp.delete()
             }
-            val smallestText = if (smallest == Long.MAX_VALUE) "smaller" else Formatter.formatShortFileSize(context, smallest)
-            return PdfToolResult.Failed("Could not make it that small. The smallest was $smallestText.")
+            return PdfToolResult.Failed(
+                if (smallest == Long.MAX_VALUE) context.getString(R.string.sys_pdf_couldnt_make_small_unknown)
+                else context.getString(R.string.sys_pdf_couldnt_make_small, Formatter.formatShortFileSize(context, smallest)),
+            )
         } finally {
             runCatching { session.close(doc, true) }
         }
@@ -219,7 +235,7 @@ object PdfToolRunner {
     private fun protect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
-        if (info.encrypted) return PdfToolResult.Failed("This PDF already has a password. Remove it first.")
+        if (info.encrypted) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_already_has_password))
         val doc = info.id
         try {
             tool(session, "doc_protect", mapOf("doc" to doc.toLong(), "open_password" to options.newPassword))
@@ -234,7 +250,7 @@ object PdfToolRunner {
     private fun unprotect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.ownerPassword ?: options.password, 0)
-        if (!info.encrypted) return PdfToolResult.Failed("This PDF has no password.")
+        if (!info.encrypted) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_no_password))
         val doc = info.id
         try {
             try {
@@ -254,14 +270,14 @@ object PdfToolRunner {
     }
 
     private fun combine(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
-        if (files.size < 2) return PdfToolResult.Failed("Choose at least two files.")
+        if (files.size < 2) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_choose_two))
         for ((index, file) in files.withIndex()) {
             val check = tool(session, "doc_combine_check", mapOf("path" to file.absolutePath, "password" to options.passwords.getOrNull(index)))
             when (check.optString("problem")) {
                 "password" -> return PdfToolResult.PasswordNeeded(index, wrong = false)
                 "wrong_password" -> return PdfToolResult.PasswordNeeded(index, wrong = true)
                 "not_permitted" -> return PdfToolResult.PasswordNeeded(index, wrong = false, owner = true)
-                "unreadable" -> return PdfToolResult.Failed("${file.name} could not be read.")
+                "unreadable" -> return PdfToolResult.Failed(context.getString(R.string.sys_pdf_file_couldnt_read, file.name))
             }
         }
         val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Combine, files.first().name))
@@ -281,7 +297,7 @@ object PdfToolRunner {
             val dir = File(outputDir(context), source.name.substringBeforeLast('.', source.name) + "_pages").apply { mkdirs() }
             tool(session, "doc_split", mapOf("doc" to doc.toLong(), "every" to 1, "out_dir" to dir.absolutePath))
             val parts = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".pdf") }.orEmpty().sortedBy { it.name }
-            if (parts.isEmpty()) return PdfToolResult.Failed("This PDF could not be split.")
+            if (parts.isEmpty()) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_couldnt_split))
             return PdfToolResult.Saved(parts)
         } finally {
             runCatching { session.close(doc, true) }

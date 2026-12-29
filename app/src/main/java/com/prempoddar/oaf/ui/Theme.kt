@@ -8,6 +8,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -45,6 +47,11 @@ val Literata = FontFamily(font(R.font.literata, 400), font(R.font.literata, 600)
 val Inter = FontFamily(font(R.font.inter, 400), font(R.font.inter, 500), font(R.font.inter, 600), font(R.font.inter, 700))
 /** For code, hex and numbers that line up. */
 val Mono = FontFamily(font(R.font.jetbrains_mono, 400), font(R.font.jetbrains_mono, 600))
+/** For the Persian interface. */
+val Vazirmatn = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.Normal), Font(R.font.vazirmatn_medium, FontWeight.Medium),
+    Font(R.font.vazirmatn_semibold, FontWeight.SemiBold), Font(R.font.vazirmatn_bold, FontWeight.Bold),
+)
 
 private val Type = Typography(
     displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight(600), fontSize = 34.sp, letterSpacing = (-0.01).em),
@@ -61,12 +68,30 @@ private val Type = Typography(
     labelSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight(600), fontSize = 11.sp, letterSpacing = 0.06.em),
 )
 
+/** The same sizes in Vazirmatn, with no letter spacing: spacing would break Persian joining. */
+private val TypeFa = Typography(
+    displaySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 34.sp, letterSpacing = 0.em),
+    headlineMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 27.sp, letterSpacing = 0.em),
+    headlineSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 22.sp, letterSpacing = 0.em),
+    titleLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 19.sp, letterSpacing = 0.em),
+    titleMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(500), fontSize = 16.sp, letterSpacing = 0.em),
+    titleSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 14.sp, letterSpacing = 0.em),
+    bodyLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(400), fontSize = 16.sp, lineHeight = 23.sp, letterSpacing = 0.em),
+    bodyMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(400), fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.em),
+    bodySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(400), fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.em),
+    labelLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 14.sp, letterSpacing = 0.em),
+    labelMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(500), fontSize = 12.sp, letterSpacing = 0.em),
+    labelSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 11.sp, letterSpacing = 0.em),
+)
+
 val ReadingBody = TextStyle(fontFamily = Literata, fontWeight = FontWeight(400), fontSize = 17.sp, lineHeight = 27.sp)
 val CodeStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight(400), fontSize = 13.sp, lineHeight = 19.sp)
 
 @Composable
 fun OafTheme(appearance: Appearance, content: @Composable () -> Unit) {
-    AppTheme(appearance, OAF_BRAND, Type) {
+    val persian = LocalConfiguration.current.locales[0].language == "fa"
+    val type = remember(persian) { if (persian) TypeFa else Type }
+    AppTheme(appearance, OAF_BRAND, type) {
         val c = MaterialTheme.colorScheme
         val p = Paper(
             page = c.background, ink = c.onBackground, muted = c.onSurfaceVariant, faint = c.outline,

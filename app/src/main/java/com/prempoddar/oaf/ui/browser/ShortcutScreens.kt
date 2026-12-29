@@ -1,4 +1,6 @@
 package com.prempoddar.oaf.ui.browser
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 
 import android.net.Uri
 import android.widget.Toast
@@ -10,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
@@ -55,13 +57,13 @@ fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var rowMenu by remember { mutableStateOf<String?>(null) }
     ExpressiveScaffold(
-        "Recents", onBack = onBack,
+        stringResource(R.string.browser_recents_title), onBack = onBack,
         actions = {
             if (settings.recents.isNotEmpty()) Box {
-                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More options") }
+                IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.browser_more_options)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Clear all") },
+                        text = { Text(stringResource(R.string.browser_clear_all)) },
                         leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
                         onClick = tap { menu = false; scope.launch { AppGraph.prefs.update { it.copy(recents = emptyList()) } } },
                     )
@@ -71,7 +73,7 @@ fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
     ) { pad ->
         if (settings.recents.isEmpty()) {
             EmptyState(
-                Icons.Rounded.History, "No recent files", "Files you open show up here.",
+                Icons.Rounded.History, stringResource(R.string.browser_no_recent_files), stringResource(R.string.browser_recent_files_subtitle),
                 Modifier.fillMaxSize().padding(pad),
             )
         } else {
@@ -82,17 +84,17 @@ fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
                             val kind = runCatching { FileKind.valueOf(r.kind) }.getOrDefault(FileKind.UNKNOWN)
                             Box {
                                 SettingsRow(
-                                    r.name, kind.label, Icons.Rounded.History,
+                                    r.name, stringResource(kind.labelRes), Icons.Rounded.History,
                                     onClick = {
                                         val uri = Uri.parse(r.uri)
                                         val file = if (uri.scheme == "file") uri.path?.let(::File) else null
                                         onOpen(file?.let(DocSource::fromFile) ?: DocSource.fromUri(context, uri))
                                     },
                                     onLongClick = { rowMenu = r.uri },
-                                ) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 DropdownMenu(rowMenu == r.uri, onDismissRequest = { rowMenu = null }) {
                                     DropdownMenuItem(
-                                        text = { Text("Remove from Recents") },
+                                        text = { Text(stringResource(R.string.browser_remove_from_recents)) },
                                         leadingIcon = { Icon(Icons.Rounded.Close, null) },
                                         onClick = tap {
                                             rowMenu = null
@@ -115,17 +117,17 @@ fun ScanShortcutScreen(onOpen: (DocSource) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     val scan = Scanner.rememberScan { uri ->
         if (uri == null) {
-            Toast.makeText(context, "The scanner isn't available on this phone", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.browser_scanner_unavailable, Toast.LENGTH_LONG).show()
             onDone()
         } else onOpen(DocSource.fromUri(context, uri, "application/pdf"))
     }
     LaunchedEffect(Unit) { scan() }
     BackHandler(onBack = onDone)
-    ExpressiveScaffold("Scan document", onBack = onDone) { pad ->
+    ExpressiveScaffold(stringResource(R.string.browser_scan_document), onBack = onDone) { pad ->
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
-                Text("Opening the scanner…", modifier = Modifier.padding(top = 16.dp))
+                Text(stringResource(R.string.browser_opening_scanner), modifier = Modifier.padding(top = 16.dp))
             }
         }
     }

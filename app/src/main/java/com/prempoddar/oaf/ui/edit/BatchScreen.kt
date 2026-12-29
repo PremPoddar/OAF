@@ -59,6 +59,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.unit.dp
 import com.prempoddar.oaf.edit.ImageEffects
 import com.prempoddar.oaf.edit.ImageOps
@@ -130,13 +133,13 @@ fun BatchScreen(onBack: () -> Unit) {
             put(MediaStore.Images.Media.MIME_TYPE, when (format) { ImageOps.Format.JPEG -> "image/jpeg"; ImageOps.Format.PNG -> "image/png"; ImageOps.Format.WEBP -> "image/webp" })
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/OAF")
         }
-        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Couldn't make the file")
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error(context.getString(R.string.editor_couldnt_make_file))
         context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
     }
 
     suspend fun join(list: List<Uri>) {
         val plan = ImageEffects.joinPlan(list.map { bounds(it) }, across = mode == "across", gap = 0)
-        if (plan.pixels > ImageEffects.JOIN_MAX_PIXELS) error(ImageEffects.JOIN_TOO_MANY)
+        if (plan.pixels > ImageEffects.JOIN_MAX_PIXELS) error(context.getString(R.string.editor_join_too_many))
         val out = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(out)
@@ -151,7 +154,7 @@ fun BatchScreen(onBack: () -> Unit) {
                 }
                 withContext(Dispatchers.Main) { progress = i + 1 to list.size }
             }
-            save(out, "Joined ${list.size} pictures")
+            save(out, context.getString(R.string.editor_joined_file_name, list.size))
         } finally {
             out.recycle()
         }
@@ -167,18 +170,19 @@ fun BatchScreen(onBack: () -> Unit) {
                 if (mode == "each") {
                     var done = 0; var failed = 0
                     list.forEach { uri ->
-                        runCatching { save(load(uri), nameOf(uri) + " (edited)") }.onFailure { failed++ }
+                        runCatching { save(load(uri), context.getString(R.string.editor_edited_file_name, nameOf(uri))) }.onFailure { failed++ }
                         done++; withContext(Dispatchers.Main) { progress = done to list.size }
                     }
-                    "Saved ${done - failed} of ${list.size} to Pictures/OAF" + if (failed > 0) ". $failed couldn't be read." else ""
+                    if (failed > 0) context.getString(R.string.editor_batch_saved_with_failures, done - failed, list.size, failed)
+                        else context.getString(R.string.editor_batch_saved, done - failed, list.size)
                 } else {
                     join(list)
-                    "Joined ${list.size} pictures into one, in Pictures/OAF"
+                    context.getString(R.string.editor_batch_joined, list.size)
                 }
             }
         }
         progress = null
-        outcome.onSuccess { Haptics.confirm(); result = it }.onFailure { Haptics.reject(); result = it.message ?: "Something went wrong" }
+        outcome.onSuccess { Haptics.confirm(); result = it }.onFailure { Haptics.reject(); result = it.message ?: context.getString(R.string.editor_something_wrong) }
     }
 
     val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
@@ -186,12 +190,12 @@ fun BatchScreen(onBack: () -> Unit) {
         value = withContext(Dispatchers.IO) { picked.sumOf { u -> runCatching { com.prempoddar.oaf.io.DocSource.fromUri(context, u).size.coerceAtLeast(0) }.getOrDefault(0L) } }
     }
     ExpressiveScaffold(
-        "Batch pictures", onBack = onBack,
+        stringResource(R.string.editor_batch_title), onBack = onBack,
         bottomBar = {
             androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     BigButton(
-                        when { picked.isEmpty() -> "Choose pictures first"; mode == "each" -> "Save ${picked.size} cop${if (picked.size == 1) "y" else "ies"}"; else -> "Join ${picked.size} pictures" },
+                        when { picked.isEmpty() -> stringResource(R.string.editor_choose_pictures_first); mode == "each" -> pluralStringResource(R.plurals.editor_save_copies, picked.size, picked.size); else -> pluralStringResource(R.plurals.editor_join_pictures, picked.size, picked.size) },
                         onClick = { run() }, icon = if (mode == "each") Icons.Rounded.Collections else Icons.Rounded.ViewAgenda,
                         enabled = picked.isNotEmpty() && progress == null && (mode == "each" || picked.size > 1),
                     )
@@ -208,8 +212,8 @@ fun BatchScreen(onBack: () -> Unit) {
                     androidx.compose.material3.Surface(onClick = { Haptics.tap(); choose() }, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             IconTile(Icons.Rounded.AddPhotoAlternate, size = 72.dp, container = MaterialTheme.colorScheme.primary, tint = MaterialTheme.colorScheme.onPrimary)
-                            Text("Choose pictures", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 14.dp))
-                            Text("Make many smaller or convert them at once, or join them into one.", style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                            Text(stringResource(R.string.editor_choose_pictures), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 14.dp))
+                            Text(stringResource(R.string.editor_batch_intro), style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 } else {
@@ -217,10 +221,10 @@ fun BatchScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(vertical = 14.dp)) {
                             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("${picked.size} picture${if (picked.size == 1) "" else "s"}", style = MaterialTheme.typography.titleLarge)
-                                    if (total > 0) Text(com.prempoddar.oaf.ui.browser.humanSize(total) + " together", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(pluralStringResource(R.plurals.editor_picture_count, picked.size, picked.size), style = MaterialTheme.typography.titleLarge)
+                                    if (total > 0) Text(stringResource(R.string.editor_together, com.prempoddar.oaf.ui.browser.humanSize(total)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                androidx.compose.material3.FilledTonalButton(onClick = { Haptics.tap(); choose() }) { Text("Change") }
+                                androidx.compose.material3.FilledTonalButton(onClick = { Haptics.tap(); choose() }) { Text(stringResource(R.string.editor_change)) }
                             }
                             androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
                                 items(picked.size) { i -> Thumb(picked[i]) }
@@ -230,52 +234,52 @@ fun BatchScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SheetLabel("What to do")
+                SheetLabel(stringResource(R.string.editor_what_to_do))
                 Spacer(Modifier.height(8.dp))
                 OptionGrid(listOf("each", "down", "across"), mode, columns = 3, onPick = { mode = it }) { m ->
                     when (m) {
-                        "each" -> Triple(Icons.Rounded.Collections, "Copies", "One of each")
-                        "down" -> Triple(Icons.Rounded.ViewAgenda, "Stack", "One tall picture")
-                        else -> Triple(Icons.Rounded.ViewColumn, "Across", "One wide picture")
+                        "each" -> Triple(Icons.Rounded.Collections, context.getString(R.string.editor_mode_copies), context.getString(R.string.editor_mode_copies_desc))
+                        "down" -> Triple(Icons.Rounded.ViewAgenda, context.getString(R.string.editor_mode_stack), context.getString(R.string.editor_mode_stack_desc))
+                        else -> Triple(Icons.Rounded.ViewColumn, context.getString(R.string.editor_mode_across), context.getString(R.string.editor_mode_across_desc))
                     }
                 }
             }
             item {
-                SheetLabel("Size")
+                SheetLabel(stringResource(R.string.common_size))
                 Spacer(Modifier.height(8.dp))
-                SegmentedBar(listOf(0 to "Same", 4096 to "4096", 2048 to "2048", 1080 to "1080", 720 to "720"), maxSide) { maxSide = it }
-                Text(if (maxSide == 0) "Pictures keep their size." else "The longest side at most $maxSide pixels; smaller pictures stay as they are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+                SegmentedBar(listOf(0 to stringResource(R.string.editor_same), 4096 to "4096", 2048 to "2048", 1080 to "1080", 720 to "720"), maxSide) { maxSide = it }
+                Text(if (maxSide == 0) stringResource(R.string.editor_size_keep) else stringResource(R.string.editor_size_longest, maxSide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
             }
             item {
-                SheetLabel("Save as")
+                SheetLabel(stringResource(R.string.editor_save_as))
                 Spacer(Modifier.height(8.dp))
                 OptionGrid(ImageOps.Format.entries.toList(), format, columns = 3, onPick = { format = it }) { f ->
                     when (f) {
-                        ImageOps.Format.JPEG -> Triple(Icons.Rounded.Photo, "JPEG", "Small photos")
-                        ImageOps.Format.PNG -> Triple(Icons.Rounded.Gradient, "PNG", "Lossless")
-                        ImageOps.Format.WEBP -> Triple(Icons.Rounded.Bolt, "WebP", "Small, modern")
+                        ImageOps.Format.JPEG -> Triple(Icons.Rounded.Photo, "JPEG", context.getString(R.string.editor_jpeg_desc))
+                        ImageOps.Format.PNG -> Triple(Icons.Rounded.Gradient, "PNG", context.getString(R.string.editor_png_desc))
+                        ImageOps.Format.WEBP -> Triple(Icons.Rounded.Bolt, "WebP", context.getString(R.string.editor_webp_desc))
                     }
                 }
             }
             if (format.lossy) item {
-                SheetLabel("File size")
+                SheetLabel(stringResource(R.string.editor_file_size))
                 Spacer(Modifier.height(8.dp))
-                SegmentedBar(listOf(0 to "Any", 100 to "100 KB", 300 to "300 KB", 500 to "500 KB", 1024 to "1 MB"), limitKb) { limitKb = it }
+                SegmentedBar(listOf(0 to stringResource(R.string.editor_any), 100 to "100 KB", 300 to "300 KB", 500 to "500 KB", 1024 to "1 MB"), limitKb) { limitKb = it }
                 if (limitKb == 0) { Spacer(Modifier.height(10.dp)); CardGroup {
                     CardSection {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Quality", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(stringResource(R.string.editor_quality), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             Text("${quality.toInt()}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         Slider(quality, sliding(40f..100f) { quality = it }, valueRange = 40f..100f)
                     }
-                } } else Text("Each copy is made as good as it can be while staying under ${if (limitKb >= 1024) "${limitKb / 1024} MB" else "$limitKb KB"}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+                } } else Text(stringResource(R.string.editor_batch_limit, if (limitKb >= 1024) "${limitKb / 1024} MB" else "$limitKb KB"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
             }
             item {
                 androidx.compose.material3.Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.LocationOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Copies go to Pictures/OAF, without the camera's location details.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
+                        Text(stringResource(R.string.editor_batch_location_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }
@@ -283,7 +287,7 @@ fun BatchScreen(onBack: () -> Unit) {
                 androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         progress?.let { (done, total) ->
-                            Text("Working on $done of $total…", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.editor_working_on, done, total), style = MaterialTheme.typography.titleMedium)
                             LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
                         }
                         result?.let {

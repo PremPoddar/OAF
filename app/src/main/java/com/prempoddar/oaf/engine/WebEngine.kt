@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.prempoddar.oaf.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.prempoddar.oaf.format.FileKind
@@ -77,8 +79,9 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
             .put("accent", "#%06X".format(paper.accent.toArgb() and 0xFFFFFF)).toString()
     }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val tooBig = stringResource(R.string.sys_web_too_big, label)
     val web = remember(theme) {
-        WebView(context).apply {
+        WebView(context).also { com.prempoddar.oaf.data.AppLocale.reapply(context) }.apply {
             settings.javaScriptEnabled = true
             settings.blockNetworkLoads = true
             settings.allowContentAccess = false
@@ -95,7 +98,7 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
             addJavascriptInterface(
                 Bridge(
                     read = {
-                        if (source.size > WebEngine.MAX_BYTES) error("This file is too big for $label; OAF's own viewer can open it.")
+                        if (source.size > WebEngine.MAX_BYTES) error(tooBig)
                         source.open(context).use { it.readBytes() }
                     },
                     name = source.name, theme = theme,
@@ -107,12 +110,12 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
         }
     }
     DisposableEffect(web) { onDispose { web.destroy() } }
-    ViewerScaffold(title = source.name, subtitle = "Opened with $label", chrome = chrome, autoHide = false, onBack = onBack) {
+    ViewerScaffold(title = source.name, subtitle = stringResource(R.string.sys_web_opened_with, label), chrome = chrome, autoHide = false, onBack = onBack) {
         // A new theme makes a new web view; key on it so that one is shown, not the first one forever.
         androidx.compose.runtime.key(web) { AndroidView({ web }, Modifier.fillMaxSize().padding(top = top + 56.dp)) }
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             when {
-                error != null -> Text("$label couldn't open this file: $error", color = paper.muted)
+                error != null -> Text(stringResource(R.string.sys_web_couldnt_open, label, error!!), color = paper.muted)
                 loading -> CircularProgressIndicator()
             }
         }

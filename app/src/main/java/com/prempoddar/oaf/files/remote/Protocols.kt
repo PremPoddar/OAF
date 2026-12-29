@@ -55,7 +55,10 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         if (!c.login(user, if (server.user.isEmpty()) "oaf@" else password)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_login_refused, "Login refused (530)")) }
         (c as? FTPSClient)?.let {
             // Data must actually be encrypted; if the server refuses, don't continue in clear.
-            if (!FTPReply.isPositiveCompletion(it.execPBSZ(0)) || !FTPReply.isPositiveCompletion(it.execPROT("P"))) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_server_refused, "The FTP server refused the connection")) }
+            it.execPBSZ(0)
+            val pbszOk = FTPReply.isPositiveCompletion(it.replyCode)
+            if (pbszOk) it.execPROT("P")
+            if (!pbszOk || !FTPReply.isPositiveCompletion(it.replyCode)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_server_refused, "The FTP server refused the connection")) }
         }
         c.enterLocalPassiveMode()
         c.setFileType(FTP.BINARY_FILE_TYPE)

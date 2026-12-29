@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,7 +49,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
-fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
+fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit, onShowFolder: (File, String?) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val settings by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     val scope = rememberCoroutineScope()
@@ -91,6 +92,16 @@ fun RecentsScreen(onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
                                     onLongClick = { rowMenu = r.uri },
                                 ) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 DropdownMenu(rowMenu == r.uri, onDismissRequest = { rowMenu = null }) {
+                                    val uri = Uri.parse(r.uri)
+                                    val file = if (uri.scheme == "file") uri.path?.let(::File) else null
+                                    if (file?.parentFile != null) DropdownMenuItem(
+                                        text = { Text("Open in original directory") },
+                                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                        onClick = tap {
+                                            rowMenu = null
+                                            onShowFolder(file.parentFile!!, file.name)
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Remove from Recents") },
                                         leadingIcon = { Icon(Icons.Rounded.Close, null) },
@@ -125,7 +136,7 @@ fun ScanShortcutScreen(onOpen: (DocSource) -> Unit, onDone: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
-                Text("Opening the scanner…", modifier = Modifier.padding(top = 16.dp))
+                Text("Opening the scanner", modifier = Modifier.padding(top = 16.dp))
             }
         }
     }

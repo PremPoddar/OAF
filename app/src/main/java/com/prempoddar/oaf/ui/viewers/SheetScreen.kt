@@ -45,11 +45,31 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -183,7 +203,7 @@ fun SheetScreen(source: DocSource, onBack: () -> Unit) {
     }
     when (val l = loaded) {
         is SheetLoaded.Ready -> SheetBody(source, l, onBack)
-        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
             if (l is SheetLoaded.Failed) ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
@@ -365,15 +385,15 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Find…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true })
-                    DropdownMenuItem(text = { Text("Go to cell…") }, onClick = tap { menu = false; goTo = true })
-                    DropdownMenuItem(text = { Text("Reset zoom") }, onClick = tap { menu = false; grid.zoom = 1f })
+                    DropdownMenuItem(text = { Text("Find") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true })
+                    DropdownMenuItem(text = { Text("Go to cell") }, leadingIcon = { Icon(Icons.Rounded.MyLocation, null) }, onClick = tap { menu = false; goTo = true })
+                    DropdownMenuItem(text = { Text("Reset zoom") }, leadingIcon = { Icon(Icons.Rounded.ZoomOutMap, null) }, onClick = tap { menu = false; grid.zoom = 1f })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Save as Excel workbook…") }, onClick = tap { menu = false; saveAsXlsx.launch("$baseName.xlsx") })
-                    DropdownMenuItem(text = { Text("Export this sheet as CSV…") }, onClick = tap { menu = false; exportCsv.launch("$baseName - ${editor.sheet.name}.csv") })
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.sheet(source.name, editor.sheet)) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text("Save as Excel workbook") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = tap { menu = false; saveAsXlsx.launch("$baseName.xlsx") })
+                    DropdownMenuItem(text = { Text("Export this sheet as CSV") }, leadingIcon = { Icon(Icons.Rounded.FileDownload, null) }, onClick = tap { menu = false; exportCsv.launch("$baseName - ${editor.sheet.name}.csv") })
+                    DropdownMenuItem(text = { Text("Print or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.sheet(source.name, editor.sheet)) })
+                    DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -551,8 +571,8 @@ private fun FormatBar(editor: SheetEditor, tick: Int, act: (SheetEditor.() -> Un
             DropdownMenu(open == key, onDismissRequest = { open = null }) { content() }
         }
     }
-    fun item(text: String, run: SheetEditor.() -> Unit): @Composable () -> Unit = {
-        DropdownMenuItem(text = { Text(text) }, onClick = tap { open = null; act(run) })
+    fun item(text: String, icon: ImageVector = Icons.Rounded.Tune, run: SheetEditor.() -> Unit): @Composable () -> Unit = {
+        DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = tap { open = null; act(run) })
     }
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -578,6 +598,7 @@ private fun FormatBar(editor: SheetEditor, tick: Int, act: (SheetEditor.() -> Un
                     NUMBER_FORMATS.forEach { (label, code) ->
                         DropdownMenuItem(
                             text = { Text(label, fontWeight = if (style.numFmt == code) FontWeight.SemiBold else FontWeight.Normal) },
+                            leadingIcon = { if (style.numFmt == code) Icon(Icons.Rounded.Check, null) else Icon(Icons.Rounded.Tag, null) },
                             onClick = tap { open = null; act { style { it.copy(numFmt = code) } } },
                         )
                     }
@@ -590,23 +611,23 @@ private fun FormatBar(editor: SheetEditor, tick: Int, act: (SheetEditor.() -> Un
             IconButton(enabled = canPaste, onClick = tap(onPaste)) { Icon(Icons.Rounded.ContentPaste, "Paste") }
             VerticalDivider(Modifier.height(24.dp).padding(horizontal = 4.dp))
             Menu("rows", Icons.Rounded.TableRows, "Rows and columns") {
-                item("Insert row above") { insertRows(below = false) }()
-                item("Insert row below") { insertRows(below = true) }()
-                item("Delete row") { deleteRows() }()
+                item("Insert row above", Icons.Rounded.Add) { insertRows(below = false) }()
+                item("Insert row below", Icons.Rounded.Add) { insertRows(below = true) }()
+                item("Delete row", Icons.Rounded.DeleteOutline) { deleteRows() }()
                 HorizontalDivider()
-                item("Insert column left") { insertCols(right = false) }()
-                item("Insert column right") { insertCols(right = true) }()
-                item("Delete column") { deleteCols() }()
+                item("Insert column left", Icons.Rounded.Add) { insertCols(right = false) }()
+                item("Insert column right", Icons.Rounded.Add) { insertCols(right = true) }()
+                item("Delete column", Icons.Rounded.DeleteOutline) { deleteCols() }()
                 HorizontalDivider()
-                item("Fill down") { fill(down = true) }()
-                item("Fill right") { fill(down = false) }()
-                item("Clear contents") { clear() }()
-                item(if (editor.sheet.merges.any { m -> m.r1 <= editor.selection.r2 && m.r2 >= editor.selection.r1 && m.c1 <= editor.selection.c2 && m.c2 >= editor.selection.c1 }) "Unmerge cells" else "Merge cells") { toggleMerge() }()
-                item(if (editor.sheet.frozenRows + editor.sheet.frozenCols > 0) "Unfreeze panes" else "Freeze above and left of cursor") { toggleFreeze() }()
+                item("Fill down", Icons.Rounded.ArrowDownward) { fill(down = true) }()
+                item("Fill right", Icons.Rounded.ArrowForward) { fill(down = false) }()
+                item("Clear contents", Icons.Rounded.Clear) { clear() }()
+                item(if (editor.sheet.merges.any { m -> m.r1 <= editor.selection.r2 && m.r2 >= editor.selection.r1 && m.c1 <= editor.selection.c2 && m.c2 >= editor.selection.c1 }) "Unmerge cells" else "Merge cells", Icons.Rounded.GridOn) { toggleMerge() }()
+                item(if (editor.sheet.frozenRows + editor.sheet.frozenCols > 0) "Unfreeze panes" else "Freeze above and left of cursor", Icons.Rounded.AcUnit) { toggleFreeze() }()
             }
             Menu("sort", Icons.AutoMirrored.Rounded.Sort, "Sort") {
-                item("Sort A → Z by this column") { sort(ascending = true) }()
-                item("Sort Z → A by this column") { sort(ascending = false) }()
+                item("Sort A → Z by this column", Icons.Rounded.ArrowDownward) { sort(ascending = true) }()
+                item("Sort Z → A by this column", Icons.Rounded.ArrowUpward) { sort(ascending = false) }()
             }
             TextButton(onClick = tap { act { autoSum() } }) { Text("Σ", style = MaterialTheme.typography.titleMedium, color = paper.ink) }
             IconButton(onClick = tap { open = "replace" }) { Icon(Icons.Rounded.FindReplace, "Replace") }
@@ -721,10 +742,10 @@ private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (S
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                         DropdownMenu(menuFor == i, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menuFor = null; renaming = i })
-                            if (i > 0) DropdownMenuItem(text = { Text("Move left") }, onClick = tap { menuFor = null; act { moveSheet(i, i - 1) } })
-                            if (i < names.lastIndex) DropdownMenuItem(text = { Text("Move right") }, onClick = tap { menuFor = null; act { moveSheet(i, i + 1) } })
-                            if (names.size > 1) DropdownMenuItem(text = { Text("Delete") }, onClick = tap { menuFor = null; act { deleteSheet(i) } })
+                            DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menuFor = null; renaming = i })
+                            if (i > 0) DropdownMenuItem(text = { Text("Move left") }, leadingIcon = { Icon(Icons.Rounded.ChevronLeft, null) }, onClick = tap { menuFor = null; act { moveSheet(i, i - 1) } })
+                            if (i < names.lastIndex) DropdownMenuItem(text = { Text("Move right") }, leadingIcon = { Icon(Icons.Rounded.ChevronRight, null) }, onClick = tap { menuFor = null; act { moveSheet(i, i + 1) } })
+                            if (names.size > 1) DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) }, onClick = tap { menuFor = null; act { deleteSheet(i) } })
                         }
                     }
                 }

@@ -31,9 +31,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,10 +94,11 @@ private val thumbs = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
 }
 private val thumbDispatcher = Dispatchers.IO.limitedParallelism(4)
 
-/** What a tile can show: a picture, a lock for a file that needs a password, or null. */
+/** What a tile can show: a picture, a lock for a file that needs a password, nothing, or still loading. */
 sealed interface Thumb {
     class Image(val bitmap: ImageBitmap) : Thumb
     data object Locked : Thumb
+    data object Loading : Thumb
 }
 
 /**
@@ -108,20 +111,28 @@ fun rememberThumbnail(file: File, kind: FileKind?, px: Int = 256, media: android
     val context = LocalContext.current
     val types by AppGraph.thumbTypes.collectAsStateWithLifecycle()
     val canPreview = thumbTypeOf(kind)?.let { it in types } == true
-    val thumb by produceState<Thumb?>(null, file.path, file.lastModified(), canPreview) {
-        if (!canPreview) { value = null; return@produceState }
-        val key = file.path + ":" + file.lastModified() + ":" + px
-        thumbs.get(key)?.let { value = Thumb.Image(it.asImageBitmap()); return@produceState }
-        val k = kind ?: return@produceState
-        value = withContext(thumbDispatcher) {
-            val encrypted = needsPassword(file, k)
+    val key = file.path + ":" + file.lastModified() + ":" + px
+    // Seed from the memory cache during composition so a preview already made is on screen in
+    // the first frame instead of a type label flashing and then being replaced.
+    val initial = remember(key, canPreview, kind) {
+        when {
+            !canPreview || kind == null -> null
+            else -> thumbs.get(key)?.let { Thumb.Image(it.asImageBitmap()) } ?: Thumb.Loading
+        }
+    }
+    var thumb by remember(key, canPreview, kind) { mutableStateOf<Thumb?>(initial) }
+    LaunchedEffect(key, canPreview, kind, media) {
+        if (!canPreview || kind == null) { thumb = null; return@LaunchedEffect }
+        if (thumb is Thumb.Image) return@LaunchedEffect
+        thumb = withContext(thumbDispatcher) {
+            val encrypted = needsPassword(file, kind)
             // Office and OpenDocument files cannot be previewed while encrypted; a PDF may still
             // open when only its owner password is set, so let the renderer decide.
-            if (encrypted && k != FileKind.PDF) return@withContext Thumb.Locked
+            if (encrypted && kind != FileKind.PDF) return@withContext Thumb.Locked
             try {
-                (media?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(px, px), null) }.getOrNull() }
-                    ?: loadThumb(context, file, k, px))
-                    ?.also { thumbs.put(key, it) }?.let { Thumb.Image(it.asImageBitmap()) }
+                val made = media?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(px, px), null) }.getOrNull() }
+                    ?: loadThumb(context, file, kind, px)
+                made?.also { thumbs.put(key, it) }?.let { Thumb.Image(it.asImageBitmap()) }
             } catch (e: SecurityException) {
                 if (encrypted) Thumb.Locked else null
             } catch (e: Exception) {
@@ -179,11 +190,13 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
     val color = if (kind == null) MaterialTheme.colorScheme.primary else familyColor(kind, paper.dark)
     val thumb = if (file != null) rememberThumbnail(file, kind, media = media) else null
     // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
-    val labelTile = kind != null && thumb !is Thumb.Image
+    val labelTile = kind != null && thumb == null
+    val loading = thumb == Thumb.Loading
     Box(
         Modifier.size(size).clip(MaterialTheme.shapes.medium)
             .then(
                 if (labelTile) Modifier.background(color.copy(alpha = if (paper.dark) 0.22f else 0.16f))
+                else if (loading) Modifier.background(color.copy(alpha = if (paper.dark) 0.11f else 0.08f))
                 else Modifier
             ),
         contentAlignment = Alignment.Center,
@@ -192,6 +205,7 @@ fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: andro
             thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = if (kind == FileKind.APK) ContentScale.Fit else ContentScale.Crop, alignment = if (isPage(kind)) Alignment.TopCenter else Alignment.Center, modifier = Modifier.fillMaxSize().then(if (kind == FileKind.APK) Modifier.padding(6.dp) else Modifier))
             thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.4f))
             kind == null -> FolderGlyph(color, paper.dark, filled, Modifier.fillMaxSize())
+            thumb == Thumb.Loading -> Unit
             else -> Text(extLabel(kind), style = MaterialTheme.typography.labelSmall, color = color)
         }
     }
@@ -205,8 +219,8 @@ private fun FolderGlyph(color: Color, dark: Boolean, filled: Boolean, modifier: 
         val h = size.height
         val left = w * 0.06f
         val right = w * 0.94f
-        val top = h * 0.20f
-        val bottom = h * 0.80f
+        val top = h * 0.08f
+        val bottom = h * 0.92f
         val radius = w * 0.085f
         val tabEnd = left + (right - left) * 0.42f
         val bodyTop = top + (bottom - top) * 0.22f
@@ -347,7 +361,8 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
     val color = if (e.kind == null) MaterialTheme.colorScheme.primary else familyColor(e.kind, paper.dark)
     val thumb = rememberThumbnail(e.file, e.kind, 384, e.media)
     // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
-    val labelTile = e.kind != null && thumb !is Thumb.Image
+    val labelTile = e.kind != null && thumb == null
+    val loading = thumb == Thumb.Loading
     Column(
         Modifier.padding(4.dp).clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
@@ -357,6 +372,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
             Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
                 .then(
                     if (labelTile) Modifier.background(color.copy(alpha = if (paper.dark) 0.22f else 0.16f))
+                    else if (loading) Modifier.background(color.copy(alpha = if (paper.dark) 0.11f else 0.08f))
                     else Modifier
                 ),
             contentAlignment = Alignment.Center,
@@ -369,6 +385,7 @@ fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -
                 thumb is Thumb.Image -> Image(thumb.bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
                 thumb == Thumb.Locked -> Icon(Icons.Rounded.Lock, null, tint = color, modifier = Modifier.fillMaxSize(0.34f))
                 e.kind == null -> FolderGlyph(color, paper.dark, e.children > 0, Modifier.fillMaxSize())
+                thumb == Thumb.Loading -> Unit
                 else -> Text(extLabel(e.kind), style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, softWrap = false)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))

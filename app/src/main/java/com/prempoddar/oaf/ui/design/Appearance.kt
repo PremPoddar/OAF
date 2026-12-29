@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TouchApp
@@ -48,6 +49,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * Appearance, chosen by picture rather than by name: the themes as little phones drawn in their
@@ -72,7 +75,7 @@ import androidx.compose.ui.unit.dp
  * the corners as shapes. Toggles for the rest sit in rounded groups below.
  */
 @Composable
-fun AppearanceScreen(appearance: Appearance, brand: Int, onChange: (Appearance) -> Unit, onBack: () -> Unit) {
+fun AppearanceScreen(appearance: Appearance, brand: Int, onChange: (Appearance) -> Unit, onBack: () -> Unit, gridLayout: Boolean = true) {
     val a = appearance
     var fonts by remember { mutableStateOf(false) }
     ExpressiveScaffold("Appearance", onBack = onBack) { pad ->
@@ -99,6 +102,7 @@ fun AppearanceScreen(appearance: Appearance, brand: Int, onChange: (Appearance) 
                 Group("Motion & feel") {
                     ToggleRow(Icons.Rounded.TouchApp, "Haptic feedback", "Gentle taps on buttons, switches and sliders", a.haptics) { onChange(a.copy(haptics = it)) }
                     ToggleRow(Icons.Rounded.SwapHoriz, "Scroll long names", "Slide file names that don't fit instead of shortening them", a.scrollNames) { onChange(a.copy(scrollNames = it)) }
+                    SpacingRow(gridLayout, a.spacingFor(gridLayout)) { onChange(a.withSpacing(gridLayout, it)) }
                     ToggleRow(Icons.Rounded.UnfoldLess, "Compact", "Tighter spacing, more on screen", a.compact) { onChange(a.copy(compact = it)) }
                 }
             }
@@ -161,6 +165,29 @@ private fun PickRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
             trailing()
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** One slider for the layout in use; grid and list keep their own values. */
+@Composable
+private fun SpacingRow(gridLayout: Boolean, spacing: Int, onChange: (Int) -> Unit) {
+    val s = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(s.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            IconTile(Icons.Rounded.SpaceBar, size = 42.dp)
+            Column(Modifier.weight(1f)) {
+                Text("Spacing", style = MaterialTheme.typography.titleMedium)
+                Text("Gap between items in the ${if (gridLayout) "grid" else "list"} layout", style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant)
+            }
+            Text("$spacing dp", style = MaterialTheme.typography.labelLarge, color = s.primary)
+        }
+        Slider(
+            value = spacing.toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
+            valueRange = Appearance.MIN_SPACING.toFloat()..Appearance.MAX_SPACING.toFloat(),
+            steps = Appearance.MAX_SPACING - Appearance.MIN_SPACING - 1,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
     }
 }
 
@@ -303,7 +330,8 @@ private fun AccentPicker(a: Appearance, brand: Int, onChange: (Appearance) -> Un
     Group("Accent") {
         Tray {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                (listOf<Int?>(null) + ACCENTS.filter { it != brand }).forEach { c ->
+                (listOf<AccentChoice?>(null) + ACCENT_OPTIONS.filter { it.rgb != brand }).forEach { choice ->
+                    val c = choice?.rgb
                     val on = usingAccent && a.accent == c
                     val s = schemeFor(a.copy(accent = c, dynamic = false), brand, dark)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -312,7 +340,14 @@ private fun AccentPicker(a: Appearance, brand: Int, onChange: (Appearance) -> Un
                             Swatch3(s)
                             if (on) Box(Modifier.size(22.dp).clip(CircleShape).background(s.surface), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = s.primary) }
                         }
-                        Text(if (c == null) "App" else "", style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        Text(
+                            choice?.name ?: "App",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                            maxLines = 1,
+                        )
                     }
                 }
             }

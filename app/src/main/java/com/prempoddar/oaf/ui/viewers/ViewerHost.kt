@@ -59,7 +59,7 @@ fun ViewerHost(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Uni
     if (failed != null) {
         // Usually a file from another app whose permission has run out, opened from Recents.
         LaunchedEffect(source) { AppGraph.prefs.update { st -> st.copy(recents = st.recents.filter { it.uri != source.uri.toString() }) } }
-        ViewerScaffold(title = source.name, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        ViewerScaffold(title = source.name, chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
             com.prempoddar.oaf.ui.design.EmptyState(
                 androidx.compose.material.icons.Icons.Rounded.Lock, "OAF can't open this file any more",
                 if (failed is SecurityException) "The app it came from no longer lets OAF read it. Open it again from that app." else (failed.message ?: "The file may have been moved or deleted."),

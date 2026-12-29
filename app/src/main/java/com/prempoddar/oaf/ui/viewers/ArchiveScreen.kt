@@ -26,8 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -60,6 +66,7 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.browser.KindMark
 import com.prempoddar.oaf.ui.browser.humanSize
+import com.prempoddar.oaf.ui.browser.thumbTypeOf
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,6 +84,41 @@ private sealed interface ArchiveState {
 
 /** Kind from the name alone, for showing what's inside without unpacking it. */
 private fun kindOf(name: String): FileKind = runCatching { Detector.detect(name, null, ByteArray(0), { emptyList() }, { null }).kind }.getOrDefault(FileKind.UNKNOWN)
+
+/** Entries larger than this keep their type mark instead of being unpacked just for a preview. */
+private const val MAX_PREVIEW_BYTES = 64L * 1024 * 1024
+
+/** The cache path for an entry; [ArchiveEntry.path] is already cleaned of escapes. */
+internal fun archivePreviewPath(cache: File, entry: ArchiveEntry): File = File(cache, entry.path)
+
+/**
+ * A preview for one entry inside an archive: unpacked into the cache on demand when the entry
+ * has a preview type and is not too big. The type mark shows immediately while it unpacks.
+ */
+@Composable
+private fun ArchiveEntryMark(
+    entry: ArchiveEntry, kind: FileKind?, source: File, type: ArchiveType, cache: File, password: String?, filled: Boolean,
+) {
+    val previewable = kind != null && thumbTypeOf(kind) != null && entry.size in 0..MAX_PREVIEW_BYTES
+    val target = remember(cache.path, entry.path) { archivePreviewPath(cache, entry) }
+    var local by remember(cache.path, entry.path, entry.size) {
+        mutableStateOf(if (previewable && target.isFile && target.length() == entry.size) target else null)
+    }
+    LaunchedEffect(cache.path, entry.path, entry.size, previewable) {
+        if (!previewable || local != null) return@LaunchedEffect
+        local = withContext(Dispatchers.IO) {
+            runCatching {
+                if (target.isFile && target.length() == entry.size) return@runCatching target
+                target.parentFile?.mkdirs()
+                val part = File(target.parentFile, target.name + ".part")
+                Archives.extract(source, type, entry.path, part, password)
+                if (entry.size >= 0 && part.length() != entry.size) { part.delete(); null }
+                else if (part.renameTo(target) || target.length() == entry.size) target else null
+            }.getOrNull()
+        }
+    }
+    KindMark(if (entry.isDirectory) null else kind, local, filled = filled)
+}
 
 /** Browses an archive like a folder; files open straight from it, and it can be unpacked. */
 @Composable
@@ -150,7 +192,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
             is ArchiveState.Ready -> (if (folder.isEmpty()) "" else "/${folder.trimEnd('/')} · ") + "${s.entries.count { !it.isDirectory }} files · ${s.type.name.replace('_', ' ').lowercase()}"
             else -> "Archive"
         },
-        chrome = rememberChrome(), autoHide = false, onBack = onBack,
+        chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack,
         actions = {
             val s = state as? ArchiveState.Ready
             if (working) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
@@ -160,9 +202,9 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                     val what = if (folder.isEmpty()) "everything" else "this folder"
                     val parentWritable = source.file?.parentFile?.canWrite() == true
                     if (parentWritable) DropdownMenuItem(text = { Text("Extract $what here") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extractHere(s) })
-                    DropdownMenuItem(text = { Text("Extract $what to…") }, onClick = tap { menu = false; extractTree.launch(null) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text("Extract $what to") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) }, onClick = tap { menu = false; extractTree.launch(null) })
+                    DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -184,8 +226,9 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                             Modifier.fillMaxWidth().clickable { if (e.isDirectory) folder = e.path.trimEnd('/') + "/" else open(s, e) }.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            KindMark(
-                                if (e.isDirectory) null else kindOf(e.name),
+                            val entryKind = remember(e.name) { kindOf(e.name) }
+                            ArchiveEntryMark(
+                                e, if (e.isDirectory) null else entryKind, s.file, s.type, cache, password,
                                 filled = e.isDirectory && s.entries.any { it.parent == e.path.trimEnd('/') },
                             )
                             Column(Modifier.weight(1f)) {

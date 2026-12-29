@@ -66,6 +66,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
 import androidx.compose.material.icons.automirrored.rounded.FormatIndentDecrease
@@ -73,9 +74,15 @@ import androidx.compose.material.icons.automirrored.rounded.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.FitScreen
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignJustify
 import androidx.compose.material.icons.rounded.FormatBold
@@ -87,11 +94,19 @@ import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.Toc
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -226,7 +241,7 @@ fun DocScreen(source: DocSource, onBack: () -> Unit) {
     }
     when (val s = state) {
         is DocState.Ready -> DocBodyScreen(source, s.loaded, s.position, onBack)
-        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+        else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
             if (s is DocState.Failed) ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
@@ -492,20 +507,20 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (!editing) DropdownMenuItem(text = { Text("Find…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true; chrome.show() })
+                    if (!editing) DropdownMenuItem(text = { Text("Find") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; finding = true; chrome.show() })
                     if (editing) {
-                        DropdownMenuItem(text = { Text("Replace…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, onClick = tap { menu = false; replacing = true })
+                        DropdownMenuItem(text = { Text("Replace") }, leadingIcon = { Icon(Icons.Rounded.FindReplace, null) }, onClick = tap { menu = false; replacing = true })
                         val here = focused
-                        DropdownMenuItem(text = { Text("Insert table…") }, enabled = here != null, onClick = tap { menu = false; newTable = true })
+                        DropdownMenuItem(text = { Text("Insert table") }, leadingIcon = { Icon(Icons.Rounded.TableChart, null) }, enabled = here != null, onClick = tap { menu = false; newTable = true })
                         if (here != null && editor.tableOf(here) != null) {
-                            DropdownMenuItem(text = { Text("Add row above") }, onClick = tap { menu = false; editor.addRow(here, below = false)?.let { caretTarget = it to 0 }; tick = editor.version })
-                            DropdownMenuItem(text = { Text("Add row below") }, onClick = tap { menu = false; editor.addRow(here, below = true)?.let { caretTarget = it to 0 }; tick = editor.version })
-                            DropdownMenuItem(text = { Text("Delete row") }, onClick = tap { menu = false; focused = null; act { deleteRow(here) } })
-                            DropdownMenuItem(text = { Text("Delete table") }, onClick = tap { menu = false; focused = null; act { deleteTable(here) } })
+                            DropdownMenuItem(text = { Text("Add row above") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; editor.addRow(here, below = false)?.let { caretTarget = it to 0 }; tick = editor.version })
+                            DropdownMenuItem(text = { Text("Add row below") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; editor.addRow(here, below = true)?.let { caretTarget = it to 0 }; tick = editor.version })
+                            DropdownMenuItem(text = { Text("Delete row") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) }, onClick = tap { menu = false; focused = null; act { deleteRow(here) } })
+                            DropdownMenuItem(text = { Text("Delete table") }, leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) }, onClick = tap { menu = false; focused = null; act { deleteTable(here) } })
                         }
                         HorizontalDivider()
                     }
-                    DropdownMenuItem(text = { Text("Contents") }, onClick = tap { menu = false; contents = true })
+                    DropdownMenuItem(text = { Text("Contents") }, leadingIcon = { Icon(Icons.Rounded.Toc, null) }, onClick = tap { menu = false; contents = true })
                     DropdownMenuItem(
                         text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
                         leadingIcon = { Icon(if (speaker.speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, null) },
@@ -517,17 +532,17 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                         onClick = tap { menu = false; pageView = !pageView; zoom = 1f },
                     )
                     if (pageView) {
-                        DropdownMenuItem(text = { Text("Zoom in") }, onClick = tap { menu = false; zoom = (zoom * 1.25f).coerceAtMost(4f) })
-                        DropdownMenuItem(text = { Text("Fit width") }, enabled = zoom != 1f, onClick = tap { menu = false; zoom = 1f })
+                        DropdownMenuItem(text = { Text("Zoom in") }, leadingIcon = { Icon(Icons.Rounded.ZoomIn, null) }, onClick = tap { menu = false; zoom = (zoom * 1.25f).coerceAtMost(4f) })
+                        DropdownMenuItem(text = { Text("Fit width") }, leadingIcon = { Icon(Icons.Rounded.FitScreen, null) }, enabled = zoom != 1f, onClick = tap { menu = false; zoom = 1f })
                     } else {
-                        DropdownMenuItem(text = { Text("Larger text") }, onClick = tap { menu = false; scale = (scale + 0.12f).coerceAtMost(2f) })
-                        DropdownMenuItem(text = { Text("Smaller text") }, onClick = tap { menu = false; scale = (scale - 0.12f).coerceAtLeast(0.6f) })
+                        DropdownMenuItem(text = { Text("Larger text") }, leadingIcon = { Icon(Icons.Rounded.TextIncrease, null) }, onClick = tap { menu = false; scale = (scale + 0.12f).coerceAtMost(2f) })
+                        DropdownMenuItem(text = { Text("Smaller text") }, leadingIcon = { Icon(Icons.Rounded.TextDecrease, null) }, onClick = tap { menu = false; scale = (scale - 0.12f).coerceAtLeast(0.6f) })
                     }
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text(if (loaded.native) "Save a copy…" else "Save as Word document…") }, onClick = tap { menu = false; saveAs.launch("$baseName.docx") })
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.document(source.name, editor.body, doc.styles, doc.numbering) { doc.bytes(it) }) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text(if (loaded.native) "Save a copy" else "Save as Word document") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = tap { menu = false; saveAs.launch("$baseName.docx") })
+                    DropdownMenuItem(text = { Text("Print or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.document(source.name, editor.body, doc.styles, doc.numbering) { doc.bytes(it) }) })
+                    DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -880,6 +895,7 @@ private fun FormatToolbar(
                         val lvl = styles.headingLevel(id)
                         DropdownMenuItem(
                             text = { Text(name, style = when (lvl) { 0 -> MaterialTheme.typography.headlineSmall; 1 -> MaterialTheme.typography.titleLarge; 2 -> MaterialTheme.typography.titleMedium; 3 -> MaterialTheme.typography.titleSmall; else -> MaterialTheme.typography.bodyLarge }) },
+                            leadingIcon = { Icon(if (lvl == 0) Icons.AutoMirrored.Rounded.Notes else Icons.Rounded.Title, null) },
                             onClick = tap { open = null; onParagraph { it.copy(styleId = id) } },
                         )
                     }
@@ -904,7 +920,7 @@ private fun FormatToolbar(
                 TextButton(enabled = enabled, onClick = tap { open = "size" }) { Text("${(effective.size ?: styles.baseSize).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }}pt", color = paper.ink) }
                 DropdownMenu(open == "size", onDismissRequest = { open = null }) {
                     listOf(8f, 9f, 10f, 11f, 12f, 14f, 16f, 18f, 20f, 24f, 28f, 36f).forEach { pt ->
-                        DropdownMenuItem(text = { Text("${pt.toInt()} pt") }, onClick = tap { open = null; onRun { it.copy(size = pt) } })
+                        DropdownMenuItem(text = { Text("${pt.toInt()} pt") }, leadingIcon = { Icon(Icons.Rounded.FormatSize, null) }, onClick = tap { open = null; onRun { it.copy(size = pt) } })
                     }
                 }
             }

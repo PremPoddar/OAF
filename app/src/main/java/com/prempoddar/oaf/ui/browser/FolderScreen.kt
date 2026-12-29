@@ -7,6 +7,8 @@ import com.prempoddar.oaf.data.gridAt
 import com.prempoddar.oaf.ui.design.tap
 import androidx.activity.compose.BackHandler
 import android.os.FileObserver
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +20,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -36,7 +41,21 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Slideshow
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Star
@@ -44,17 +63,17 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,6 +171,15 @@ private object FolderScroll {
     private val at = HashMap<String, Pair<Int, Int>>()
     fun get(path: String) = at[path]
     fun put(path: String, index: Int, offset: Int) { at[path] = index to offset }
+}
+
+/** The last listing of each folder, so going back can show it in the first frame. */
+private object FolderCache {
+    private val at = object : LinkedHashMap<String, List<Entry>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Entry>>?) = size > 24
+    }
+    @Synchronized fun get(path: String): List<Entry>? = at[path]
+    @Synchronized fun put(path: String, entries: List<Entry>) { at[path] = entries }
 }
 
 /**
@@ -266,13 +295,20 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     // The folder's own list, kept current by file events and the slow refresh. Not keyed on the
     // search, so a running search is never restarted by a refresh.
     var live by remember { mutableStateOf<List<Entry>?>(null) }
-    // Which folder [live] belongs to; a change of folder hides the old list until the new one is in.
+    // Which folder [live] belongs to; a change of folder falls back to the last listing in memory
+    // until the new one is in, so going back never flashes an empty screen.
     var liveFor by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(path, settings.showHidden, sortBy, sortDown, settings.foldersFirst, changes, tick) {
-        live = withContext(Dispatchers.IO) {
-            val files = dir.listFiles()?.toList().orEmpty()
-            sortEntries(files.filter { settings.showHidden || !it.name.startsWith(".") }.map(::entryOf), sortBy, settings.foldersFirst, sortDown)
+    val cached = remember(path, settings.showHidden, sortBy, sortDown, settings.foldersFirst) {
+        FolderCache.get(path)?.let { raw ->
+            sortEntries(raw.filter { settings.showHidden || !it.file.name.startsWith(".") }, sortBy, settings.foldersFirst, sortDown)
         }
+    }
+    LaunchedEffect(path, settings.showHidden, sortBy, sortDown, settings.foldersFirst, changes, tick) {
+        val all = withContext(Dispatchers.IO) {
+            dir.listFiles()?.toList().orEmpty().map(::entryOf)
+        }
+        FolderCache.put(path, all)
+        live = sortEntries(all.filter { settings.showHidden || !it.file.name.startsWith(".") }, sortBy, settings.foldersFirst, sortDown)
         liveFor = path
     }
     // One run per query: results survive refreshes, and a big folder is walked only once.
@@ -347,11 +383,16 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         }
     }
     val querying = !debounced.isNullOrBlank()
-    val allEntries = if (querying) found?.entries else live?.takeIf { liveFor == path }
+    val allEntries = if (querying) found?.entries else live?.takeIf { liveFor == path } ?: cached
     val now = remember(filter, allEntries) { System.currentTimeMillis() }
     val entries = if (querying) allEntries?.filter { filter.matches(it.kind, it.size, it.modified, now) } else allEntries
     val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
-    val list = entries
+    // While a newly entered folder is being read, keep the previous list in place instead of
+    // flashing a blank area; the crossfade below swaps in the new list when it arrives.
+    var lastShown by remember { mutableStateOf<List<Entry>?>(null) }
+    LaunchedEffect(entries, querying) { if (entries != null && !querying) lastShown = entries }
+    val list = entries ?: if (!querying) lastShown else null
+    val gap = settings.appearance.spacingFor(grid).dp
     // Keep the folder's latest position, so the next visit can start there.
     LaunchedEffect(path) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
@@ -380,9 +421,16 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     IconButton(onClick = tap { list?.forEach { if (it.file !in selected) selected.add(it.file) } }) { Icon(Icons.Rounded.SelectAll, "Select all") }
                 } else {
                     IconButton(onClick = tap { if (dir.path == start.path || !up()) onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).height(46.dp)) {
                         Text(if (root?.dir?.path == dir.path) root.label else dir.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        list?.let { Text(if (query.isNullOrBlank()) "${it.size} item${if (it.size == 1) "" else "s"}" else "${it.size} found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(
+                            when {
+                                list == null -> " "
+                                query.isNullOrBlank() -> "${list.size} item${if (list.size == 1) "" else "s"}"
+                                else -> "${list.size} found"
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, minLines = 1,
+                        )
                     }
                     IconButton(onClick = tap { query = if (query == null) "" else null }) { Icon(if (query == null) Icons.Rounded.Search else Icons.Rounded.SearchOff, if (query == null) "Search" else "Stop searching") }
                     IconButton(onClick = tap { sheet = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort and view") }
@@ -431,7 +479,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (p == null) "Looking in files…" else "Looking in ${p.first} of ${p.second} files",
+                                    if (p == null) "Looking in files" else "Looking in ${p.first} of ${p.second} files",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 androidx.compose.material3.LinearProgressIndicator(
@@ -448,41 +496,51 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             }
             if (root != null) Breadcrumbs(dir, root) { go(it) }
 
-            when {
-                list == null -> Box(Modifier.weight(1f).fillMaxWidth())
-                list.isEmpty() -> {
-                    val filteredOut = querying && filter.active && found?.entries?.isNotEmpty() == true
-                    EmptyState(
-                        if (query.isNullOrBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
-                        if (query.isNullOrBlank()) "This folder is empty" else if (filteredOut) "No results fit these filters" else "Nothing matches “$query”",
-                        when {
-                            query.isNullOrBlank() -> "Paste something here or create a new folder."
-                            filteredOut -> "Try another type, date or size, or clear the filters."
-                            inside -> "Looked inside documents, sheets, slides, PDFs and text in this folder and below."
-                            else -> "Search looks in this folder and every folder inside it."
-                        },
-                        Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
-                else -> LazyVerticalGrid(
-                    state = gridState,
-                    columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = if (grid) 12.dp else 0.dp, end = if (grid) 12.dp else 0.dp, top = 4.dp, bottom = 120.dp),
-                ) {
-                    sectioned(list, sortBy, settings.foldersFirst, marked = snippets.isEmpty()) { e ->
-                        val isSel = e.file in selected || e.file.name == lit
-                        val click: () -> Unit = {
+            // A quick fade when a new listing arrives, without keeping two grids around (which
+            // would share one scroll state and lose the folder's spot).
+            val listAlpha = remember { Animatable(1f) }
+            LaunchedEffect(list) {
+                listAlpha.snapTo(0.88f)
+                listAlpha.animateTo(1f, tween(150))
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = listAlpha.value }) { when {
+                    list == null -> Box(Modifier.fillMaxSize())
+                    list.isEmpty() -> {
+                        val filteredOut = querying && filter.active && found?.entries?.isNotEmpty() == true
+                        EmptyState(
+                            if (query.isNullOrBlank()) Icons.Rounded.FolderOpen else Icons.Rounded.SearchOff,
+                            if (query.isNullOrBlank()) "This folder is empty" else if (filteredOut) "No results fit these filters" else "Nothing matches “$query”",
                             when {
-                                selecting -> { if (isSel) selected.remove(e.file) else selected.add(e.file) }
-                                e.isDir -> go(e.file)
-                                else -> { AppGraph.browsing = list.filter { !it.isDir }.map { it.file }; onOpen(DocSource.fromFile(e.file)) }
+                                query.isNullOrBlank() -> "Paste something here or create a new folder."
+                                filteredOut -> "Try another type, date or size, or clear the filters."
+                                inside -> "Looked inside documents, sheets, slides, PDFs and text in this folder and below."
+                                else -> "Search looks in this folder and every folder inside it."
+                            },
+                            Modifier.fillMaxSize(),
+                        )
+                    }
+                    else -> LazyVerticalGrid(
+                        state = gridState,
+                        columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = if (grid) 12.dp else 0.dp, end = if (grid) 12.dp else 0.dp, top = 4.dp, bottom = 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        sectioned(list, sortBy, settings.foldersFirst, marked = snippets.isEmpty()) { e ->
+                            val isSel = e.file in selected || e.file.name == lit
+                            val click: () -> Unit = {
+                                when {
+                                    selecting -> { if (isSel) selected.remove(e.file) else selected.add(e.file) }
+                                    e.isDir -> go(e.file)
+                                    else -> { AppGraph.browsing = list.filter { !it.isDir }.map { it.file }; onOpen(DocSource.fromFile(e.file)) }
+                                }
                             }
-                        }
-                        val long: () -> Unit = { if (isSel) selected.remove(e.file) else selected.add(e.file) }
-                        if (grid) FileCell(e, isSel, click, long)
-                        else FileRow(e, isSel, selecting, click, long, extra = snippets[e.file.path] ?: if (!query.isNullOrBlank()) e.file.parentFile?.name else null) {
-                            if (e.isDir) Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val long: () -> Unit = { if (isSel) selected.remove(e.file) else selected.add(e.file) }
+                            if (grid) FileCell(e, isSel, click, long)
+                            else FileRow(e, isSel, selecting, click, long, extra = snippets[e.file.path] ?: if (!query.isNullOrBlank()) e.file.parentFile?.name else null) {
+                                if (e.isDir) Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -546,24 +604,64 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
 private fun SearchFilterBar(filter: SearchFilter, onChange: (SearchFilter) -> Unit) {
     val types: List<Pair<String, SearchType?>> = listOf<Pair<String, SearchType?>>("Any type" to null) + SearchType.entries.map { it.label to (it as SearchType?) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterMenuChip(if (filter.type != null) filter.type!!.label else "Type", filter.type != null, types) { t -> onChange(filter.copy(type = t)) }
-        FilterMenuChip(if (filter.date != SearchDate.ANY) filter.date.label else "Date", filter.date != SearchDate.ANY, SearchDate.entries.map { it.label to it }) { d -> onChange(filter.copy(date = d)) }
-        FilterMenuChip(if (filter.size != SearchSize.ANY) filter.size.label else "Size", filter.size != SearchSize.ANY, SearchSize.entries.map { it.label to it }) { s -> onChange(filter.copy(size = s)) }
-        if (filter.active) AssistChip(onClick = tap { onChange(SearchFilter()) }, label = { Text("Clear") })
+        FilterMenuChip(
+            if (filter.type != null) filter.type!!.label else "Type", filter.type != null,
+            types, { t -> onChange(filter.copy(type = t)) }, Modifier.weight(1f),
+        ) { t ->
+            when (t) {
+                SearchType.DOCUMENTS -> Icons.Rounded.Description
+                SearchType.SPREADSHEETS -> Icons.Rounded.TableChart
+                SearchType.SLIDES -> Icons.Rounded.Slideshow
+                SearchType.IMAGES -> Icons.Rounded.Image
+                SearchType.AUDIO -> Icons.Rounded.MusicNote
+                SearchType.VIDEO -> Icons.Rounded.Movie
+                SearchType.ARCHIVES -> Icons.Rounded.FolderZip
+                SearchType.OTHER -> Icons.Rounded.InsertDriveFile
+                null -> Icons.Rounded.Description
+            }
+        }
+        FilterMenuChip(
+            if (filter.date != SearchDate.ANY) filter.date.label else "Date", filter.date != SearchDate.ANY,
+            SearchDate.entries.map { it.label to it }, { d -> onChange(filter.copy(date = d)) }, Modifier.weight(1f),
+        ) { Icons.Rounded.CalendarMonth }
+        FilterMenuChip(
+            if (filter.size != SearchSize.ANY) filter.size.label else "Size", filter.size != SearchSize.ANY,
+            SearchSize.entries.map { it.label to it }, { s -> onChange(filter.copy(size = s)) }, Modifier.weight(1f),
+        ) { Icons.Rounded.SdStorage }
+        if (filter.active) IconButton(onClick = tap { onChange(SearchFilter()) }, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.Close, "Clear filters")
+        }
     }
 }
 
 @Composable
-private fun <T> FilterMenuChip(label: String, selected: Boolean, options: List<Pair<String, T>>, onPick: (T) -> Unit) {
+private fun <T> FilterMenuChip(
+    label: String, selected: Boolean, options: List<Pair<String, T>>, onPick: (T) -> Unit, modifier: Modifier = Modifier,
+    icon: (T) -> androidx.compose.ui.graphics.vector.ImageVector,
+) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        FilterChip(selected = selected, onClick = tap { open = true }, label = { Text(label, maxLines = 1) })
+    val s = MaterialTheme.colorScheme
+    Box(modifier) {
+        Surface(
+            onClick = tap { open = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(40.dp),
+            color = if (selected) s.primary else s.secondaryContainer,
+            contentColor = if (selected) s.onPrimary else s.onSecondaryContainer,
+        ) {
+            Row(Modifier.padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(20.dp))
+            }
+        }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             options.forEach { (text, value) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = tap { open = false; onPick(value) })
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    leadingIcon = { Icon(if (text == label) Icons.Rounded.Check else icon(value), null) },
+                    onClick = tap { open = false; onPick(value) },
+                )
             }
         }
     }

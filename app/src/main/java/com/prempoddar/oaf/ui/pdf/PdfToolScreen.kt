@@ -366,7 +366,7 @@ fun PdfToolScreen(tool: PdfTool, onBack: () -> Unit) {
     if (busy) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Working…") },
+            title = { Text("Working") },
             text = { CircularProgressIndicator(Modifier.size(36.dp)) },
             confirmButton = {},
         )
@@ -451,7 +451,7 @@ private fun CompressionLevel(
     val detail = when {
         size != null && sourceSize != null && size >= sourceSize -> "$summary · No smaller"
         size != null -> "$summary · ${humanSize(size)}"
-        measuring && sourceSize != null -> "$summary · Measuring..."
+        measuring && sourceSize != null -> "$summary · Measuring"
         else -> summary
     }
     SettingsRow(
@@ -485,7 +485,7 @@ private fun TargetSizeCard(
                     Text("Then slide to the size you want.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }
                 measuring -> {
-                    Text("Measuring...", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
+                    Text("Measuring", style = MaterialTheme.typography.headlineMedium, color = s.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     Text("Finding the smallest size this PDF can make.", style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant)
                 }

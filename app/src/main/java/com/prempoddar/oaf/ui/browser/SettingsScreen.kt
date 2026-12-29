@@ -17,7 +17,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -27,8 +27,11 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.data.OafSettings
 import com.prempoddar.oaf.data.SortBy
+import com.prempoddar.oaf.data.restoredDefaults
 import com.prempoddar.oaf.data.ThumbType
 import com.prempoddar.oaf.ui.design.ExpressiveScaffold
 import com.prempoddar.oaf.ui.design.PillTextField
@@ -69,18 +73,19 @@ private class SettingHit(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit, onAppearance: () -> Unit, onThumbnails: () -> Unit,
-    onAbout: () -> Unit, onBin: () -> Unit, onStorage: () -> Unit, onCheckUpdates: () -> Unit,
+    onAbout: () -> Unit, onCheckUpdates: () -> Unit,
     checking: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by AppGraph.prefs.settings.collectAsStateWithLifecycle(OafSettings())
     var query by rememberSaveable { mutableStateOf("") }
+    var confirmReset by remember { mutableStateOf(false) }
     val update: ((OafSettings) -> OafSettings) -> Unit = { f -> scope.launch { AppGraph.prefs.update(f) } }
     // Stores update their own apps, so OAF doesn't offer to do it for them.
     val selfUpdate = remember { !Updater.managedByStore(context) }
     val q = query.trim()
-    val hits = if (q.isEmpty()) emptyList() else settingsHits(s, update, onAppearance, onThumbnails, onAbout, onBin, onStorage, selfUpdate, onCheckUpdates).filter { hit ->
+    val hits = if (q.isEmpty()) emptyList() else settingsHits(s, update, onAppearance, onThumbnails, onAbout, selfUpdate, onCheckUpdates) { confirmReset = true }.filter { hit ->
         val text = "${hit.title} ${hit.summary.orEmpty()} ${hit.keywords}".lowercase()
         q.lowercase().split(' ').filter { it.isNotBlank() }.all { text.contains(it) }
     }
@@ -130,22 +135,21 @@ fun SettingsScreen(
                         SettingsRow("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } })
                     }
                 }
-                item {
-                    SettingsGroup("Tools") {
-                        SettingsRow("Bin", "Restore or empty", Icons.Rounded.DeleteOutline, onClick = onBin) { Chevron() }
-                        SettingsRow("Storage", "What's using space", Icons.Rounded.PieChart, onClick = onStorage) { Chevron() }
-                    }
-                }
                 if (selfUpdate) item {
                     SettingsGroup("Updates") {
                         SettingsRow(
-                            "Check for updates", if (checking) "Checking…" else "Version ${Updater.installedName(context)}",
+                            "Check for updates", if (checking) "Checking" else "Version ${Updater.installedName(context)}",
                             Icons.Rounded.SystemUpdate, enabled = !checking, onClick = onCheckUpdates,
                         )
                         SwitchRow(
                             "Check automatically", "Once a day, from this website",
                             Icons.Rounded.Autorenew, s.autoUpdate,
                         ) { v -> update { it.copy(autoUpdate = v) } }
+                    }
+                }
+                item {
+                    SettingsGroup("Defaults") {
+                        SettingsRow("Restore defaults", "Reset appearance, layout and other settings", Icons.Rounded.RestartAlt, onClick = { confirmReset = true })
                     }
                 }
                 item {
@@ -156,6 +160,20 @@ fun SettingsScreen(
             }
         }
     }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Restore defaults?") },
+            text = { Text("Appearance, layout, sorting and other settings go back to how they started. Your files, favourites and recent list stay.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    update { it.restoredDefaults() }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 /** Every setting the search can find, from this screen and from Appearance. */
@@ -165,10 +183,9 @@ private fun settingsHits(
     onAppearance: () -> Unit,
     onThumbnails: () -> Unit,
     onAbout: () -> Unit,
-    onBin: () -> Unit,
-    onStorage: () -> Unit,
     selfUpdate: Boolean,
     onCheckUpdates: () -> Unit,
+    onRestoreDefaults: () -> Unit,
 ): List<SettingHit> = buildList {
     add(SettingHit("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, "dark mode night color colour theme font shape haptic", onClick = onAppearance))
     add(SettingHit("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, "layout tiles", checked = s.grid, onToggle = { v -> update { it.copy(grid = v) } }))
@@ -180,12 +197,11 @@ private fun settingsHits(
     add(SettingHit("Ask before deleting", "Choose bin or forever each time. Off: straight to the bin", Icons.Rounded.DeleteOutline, "confirm bin trash", checked = s.confirmDelete, onToggle = { v -> update { it.copy(confirmDelete = v) } }))
     add(SettingHit("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, "history", enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } }))
     add(SettingHit("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, "history queries", enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } }))
-    add(SettingHit("Bin", "Restore or empty", Icons.Rounded.DeleteOutline, "trash deleted", onClick = onBin))
-    add(SettingHit("Storage", "What's using space", Icons.Rounded.PieChart, "space size", onClick = onStorage))
     if (selfUpdate) {
         add(SettingHit("Check for updates", "Look for a newer release", Icons.Rounded.SystemUpdate, "upgrade version new release", onClick = onCheckUpdates))
         add(SettingHit("Check for updates automatically", "Once a day, from this website", Icons.Rounded.Autorenew, "daily automatic upgrade", checked = s.autoUpdate, onToggle = { v -> update { it.copy(autoUpdate = v) } }))
     }
+    add(SettingHit("Restore defaults", "Reset appearance, layout and other settings", Icons.Rounded.RestartAlt, "reset default factory settings", onClick = onRestoreDefaults))
     add(SettingHit("About OAF", "Version, licences", Icons.Rounded.Info, "version credits licence", onClick = onAbout))
 
     add(SettingHit("Theme", "Light, dark, OLED and more", Icons.Rounded.Wallpaper, "dark mode night auto oled", onClick = onAppearance))

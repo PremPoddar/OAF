@@ -195,7 +195,7 @@ internal fun OafNav(
         popEnterTransition = { fadeIn() }, popExitTransition = { slideOutHorizontally { it / 6 } + fadeOut() },
     ) {
         composable("browser") { FilesHome(onOpen = ::open, onGo = ::go) }
-        composable("recents") { RecentsScreen(onOpen = ::open, onBack = back) }
+        composable("recents") { RecentsScreen(onOpen = ::open, onBack = back, onShowFolder = { dir, focus -> go(HomeTarget.Folder(dir, focus = focus)) }) }
         composable("scan") {
             ScanShortcutScreen(
                 onOpen = { source ->
@@ -213,7 +213,7 @@ internal fun OafNav(
             val focus = java.net.URLDecoder.decode(e.arguments!!.getString("focus").orEmpty(), "UTF-8").ifEmpty { null }
             FolderScreen(java.io.File(path), e.arguments!!.getBoolean("search"), focus, onOpen = ::open, onBack = back)
         }
-        composable("category/{c}") { e -> CategoryScreen(Category.valueOf(e.arguments!!.getString("c")!!), onOpen = ::open, onBack = back) }
+        composable("category/{c}") { e -> CategoryScreen(Category.valueOf(e.arguments!!.getString("c")!!), onOpen = ::open, onBack = back, onShowFolder = { dir, focus -> go(HomeTarget.Folder(dir, focus = focus)) }) }
         composable("apps") { AppsScreen(onBack = back) }
         composable("bin") { BinScreen(onBack = back, onShow = { f -> go(HomeTarget.Folder(f.parentFile ?: f, focus = f.name)) }) }
         composable("batch") { com.prempoddar.oaf.ui.edit.BatchScreen(onBack = back) }
@@ -237,7 +237,6 @@ internal fun OafNav(
         composable("settings") {
             SettingsScreen(
                 onBack = back, onAppearance = { nav.navigate("appearance") }, onAbout = { nav.navigate("about") },
-                onBin = { nav.navigate("bin") }, onStorage = { nav.navigate("storage") },
                 onThumbnails = { nav.navigate("thumbnails") }, onCheckUpdates = checkNow,
                 checking = checking,
             )
@@ -247,7 +246,7 @@ internal fun OafNav(
         }
         composable("appearance") {
             val scope = rememberCoroutineScope()
-            AppearanceScreen(s.appearance, OAF_BRAND, onChange = { a -> scope.launch { AppGraph.prefs.update { it.copy(appearance = a) } } }, onBack = back)
+            AppearanceScreen(s.appearance, OAF_BRAND, onChange = { a -> scope.launch { AppGraph.prefs.update { it.copy(appearance = a) } } }, onBack = back, gridLayout = s.grid)
         }
         composable("about") {
             AboutScreen(
@@ -290,7 +289,9 @@ internal fun OafNav(
             }
             BackHandler(leave) { onBack() }
             // Pages can be light or dark on their own; the app around them keeps its look.
-            val pageMode = s.viewerModeFor(source.uri.toString())
+            // HTML pages always decide their own theme, so OAF never recolours them.
+            val isHtml = source.kind == com.prempoddar.oaf.format.FileKind.HTML || source.name.endsWith(".html", true) || source.name.endsWith(".htm", true) || source.mime == "text/html"
+            val pageMode = if (isHtml) Appearance.Mode.SYSTEM else s.viewerModeFor(source.uri.toString())
             OafTheme(s.appearance.copy(mode = if (pageMode == Appearance.Mode.SYSTEM) s.appearance.mode else pageMode)) {
                 ViewerHost(source, onBack = onBack, onOpen = ::open)
             }

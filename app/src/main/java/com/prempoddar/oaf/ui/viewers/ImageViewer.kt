@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -194,16 +196,16 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     listOf("PNG" to "image/png", "JPEG" to "image/jpeg", "WebP" to "image/webp").forEach { (label, mime) ->
-                        DropdownMenuItem(text = { Text("Save as $label…") }, onClick = tap { menu = false; pendingMime = mime; convert.launch(source.name.substringBeforeLast('.') + "." + label.lowercase().replace("jpeg", "jpg")) })
+                        DropdownMenuItem(text = { Text("Save as $label") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = tap { menu = false; pendingMime = mime; convert.launch(source.name.substringBeforeLast('.') + "." + label.lowercase().replace("jpeg", "jpg")) })
                     }
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap {
+                    DropdownMenuItem(text = { Text("Print or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = tap {
                         menu = false
                         scope.launch {
                             val bytes = withContext(Dispatchers.IO) { runCatching { source.open(context).use { it.readBytes() } }.getOrNull() }
                             if (bytes != null) Printing.printHtml(context, source.name, PrintHtml.image(source.name, bytes, source.mime ?: "image/*"))
                         }
                     })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },

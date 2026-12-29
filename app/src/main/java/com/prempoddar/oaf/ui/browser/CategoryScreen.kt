@@ -9,6 +9,7 @@ import android.content.Context
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,7 +122,7 @@ fun queryCategory(context: Context, category: Category): List<Entry> {
 }
 
 @Composable
-fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -> Unit) {
+fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -> Unit, onShowFolder: (File, String?) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -148,6 +151,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
 
     val place = "category:${category.name}"
     val grid = settings.gridFor(place, category.grid)
+    val gap = settings.appearance.spacingFor(grid).dp
     val all by produceState<List<Entry>?>(null, changes, settings.showHidden, reload) {
         value = withContext(Dispatchers.IO) {
             queryCategory(context, category).filter { settings.showHidden || !it.file.path.contains("/.") }
@@ -187,6 +191,8 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                     columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Adaptive(360.dp),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(start = if (grid) 12.dp else 0.dp, end = if (grid) 12.dp else 0.dp, bottom = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     sectioned(list, settings.sortFor(place).first, foldersFirst = false) { e ->
                         val isSel = e.file in selected
@@ -196,7 +202,23 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                     }
                 }
             }
-            if (selecting) SelectionBar(selected.toList(), onDone = { selected.clear() }, onRename = { renaming = it }, onBatchRename = { batch = it }, onDetails = { details = it }, onMessage = ::tell)
+            if (selecting) SelectionBar(
+                selected.toList(), onDone = { selected.clear() },
+                onRename = { renaming = it }, onBatchRename = { batch = it }, onDetails = { details = it }, onMessage = ::tell,
+                extra = { closeMenu ->
+                    val dir = originalDirectory(selected)
+                    if (dir != null) DropdownMenuItem(
+                        text = { Text("Open in original directory") },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                        onClick = tap {
+                            closeMenu()
+                            val one = selected.singleOrNull()
+                            selected.clear()
+                            onShowFolder(dir, one?.name)
+                        },
+                    )
+                },
+            )
         }
         SnackbarHost(
             snackbar,

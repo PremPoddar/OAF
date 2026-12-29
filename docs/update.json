@@ -1,6 +1,7 @@
 {
-  "versionCode": 29,
-  "versionName": "4.0.0",
+  "versionCode": 30,
+  "versionName": "5.0.0",
   "url": "https://github.com/PremPoddar/OAF/releases/latest/download/OAF.apk",
-  "size": 69304655
+  "size": 69353811,
+  "notes": "\u2022 Bin and Storage have a new layout with previews and clearer clean-up cards.\n\u2022 Archives, folders and Bin show real previews instead of type labels.\n\u2022 HTML opens as a web page with its own theme; each file type shows only its own modes.\n\u2022 Menus have icons everywhere and labels without stray dots; the editor bar is rebuilt.\n\u2022 Folder changes fade quickly and search filter chips fit on one row.\n\u2022 Spacing remembers grid and list separately; accent names return and Restore defaults joins Settings.\n\u2022 Open in original directory for selected files; Collections removed.\n\u2022 Update popup has collapsible release notes."
 }

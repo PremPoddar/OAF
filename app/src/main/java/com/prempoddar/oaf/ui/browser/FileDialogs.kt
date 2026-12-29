@@ -132,7 +132,7 @@ fun BatchRenameDialog(files: List<File>, onDismiss: () -> Unit, onRename: (patte
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NameField(pattern, { pattern = it }, "Pattern", onDone = {}, error = if (clash) "Add # so every name is different" else null)
-                Text("* is the current name, # is a number (## pads to 01, 02 …). Extensions stay.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("* is the current name, # is a number (## pads to 01, 02). Extensions stay.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 NameField(TextFieldValue(start, TextRange(start.length)), { start = it.text.filter(Char::isDigit).take(6) }, "Start at", onDone = {})
                 Text("Preview", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
                 preview.take(4).zip(files).forEach { (n, f) ->
@@ -245,7 +245,7 @@ fun DetailsSheet(file: File, onDismiss: () -> Unit) {
                         if (h == "…") LaunchedEffect(algo) { hashes[algo] = withContext(Dispatchers.IO) { runCatching { FileOps.hash(file, algo) }.getOrElse { "Couldn't read the file" } } }
                         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
                             Text(algo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            SelectionContainer { Text(if (h == "…") "Working…" else h, style = CodeStyle) }
+                            SelectionContainer { Text(if (h == "…") "Working" else h, style = CodeStyle) }
                         }
                     }
                 }

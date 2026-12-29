@@ -215,7 +215,7 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                 IconTile(Icons.Rounded.WifiTethering, container = if (on) scheme.primary else scheme.surfaceContainerHighest, tint = if (on) scheme.onPrimary else scheme.onSurfaceVariant, size = 52.dp)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
-                        when { on -> "Sharing is on"; state.starting -> "Starting…"; else -> "Sharing is off" },
+                        when { on -> "Sharing is on"; state.starting -> "Starting"; else -> "Sharing is off" },
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
@@ -261,7 +261,7 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
             }
             state.error?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
             if (on) OutlinedBigButton("Stop sharing", onStop, icon = Icons.Rounded.Stop)
-            else BigButton(if (state.starting) "Starting…" else "Start sharing", onStart, icon = Icons.Rounded.WifiTethering, enabled = enabled && !state.starting && (s.anonymous || s.user.isNotBlank()))
+            else BigButton(if (state.starting) "Starting" else "Start sharing", onStart, icon = Icons.Rounded.WifiTethering, enabled = enabled && !state.starting && (s.anonymous || s.user.isNotBlank()))
         }
     }
 }

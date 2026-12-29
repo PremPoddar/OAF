@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,21 +35,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -120,6 +131,18 @@ private sealed interface TextLoaded {
     data class Failed(val reason: String) : TextLoaded
 }
 
+/**
+ * What a text file can actually offer: a rendered reader (HTML, Markdown), formatting for
+ * structured text (JSON, XML), and editing when the file is small enough. XML has no reader.
+ */
+internal data class TextAbilities(val reader: Boolean = false, val format: Boolean = false, val edit: Boolean = false)
+
+internal fun textAbilities(kind: FileKind, small: Boolean): TextAbilities = when (kind) {
+    FileKind.HTML, FileKind.MARKDOWN -> TextAbilities(reader = true, edit = small)
+    FileKind.JSON, FileKind.XML -> TextAbilities(format = true, edit = small)
+    else -> TextAbilities(edit = small)
+}
+
 private fun tokenColor(t: Token, p: Paper): SpanStyle = when (t) {
     Token.KEYWORD -> SpanStyle(color = if (p.dark) Color(0xFFC792EA) else Color(0xFF8E3FA8))
     Token.TYPE -> SpanStyle(color = if (p.dark) Color(0xFF82AAFF) else Color(0xFF2F5D8C))
@@ -180,6 +203,8 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     var confirmLeave by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var fontScale by remember { mutableStateOf(1f) }
+    val abilities = textAbilities(source.kind, loaded is TextLoaded.Small)
+    val htmlPage = source.kind == FileKind.HTML && rendered && !editing
 
     LaunchedEffect(loaded) { (loaded as? TextLoaded.Small)?.let { value = TextFieldValue(it.text); saved = it.text } }
     // Unsaved changes stay unsaved when switching back to View, so View shows them too.
@@ -224,7 +249,13 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
         }
     }
 
-    BackHandler(enabled = dirty || findOpen) { if (findOpen) findOpen = false else confirmLeave = true }
+    BackHandler(enabled = editing || dirty || findOpen) {
+        when {
+            findOpen -> findOpen = false
+            editing && !dirty -> editing = false
+            else -> confirmLeave = true
+        }
+    }
 
     ViewerScaffold(
         title = (if (dirty) "• " else "") + source.name,
@@ -233,32 +264,50 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             is TextLoaded.Big -> "${source.kind.label} · ${l.index.count} lines · read-only (large file)"
             else -> source.kind.label
         },
-        chrome = chrome, autoHide = !editing, onBack = { if (dirty) confirmLeave = true else onBack() },
-        actions = {
-            val twoModes = loaded is TextLoaded.Small && (source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML)
-            if (editing) {
+        chrome = chrome, autoHide = !editing, themeToggle = source.kind != FileKind.HTML,
+        onBack = { if (dirty) confirmLeave = true else onBack() },
+        toolbar = if (editing) {
+            {
                 IconButton(enabled = undo.isNotEmpty(), onClick = tap { redo += value; value = undo.removeAt(undo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
                 IconButton(enabled = redo.isNotEmpty(), onClick = tap { undo += value; value = redo.removeAt(redo.lastIndex) }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
                 IconButton(onClick = tap { findOpen = !findOpen }) { Icon(Icons.Rounded.Search, "Find and replace") }
-                IconButton(enabled = dirty, onClick = tap(::save)) { Icon(Icons.Rounded.Save, "Save") }
-            } else if (loaded is TextLoaded.Small && !twoModes) {
-                IconButton(onClick = tap { editing = true; rendered = false; pretty = false; chrome.show() }) { Icon(Icons.Rounded.Edit, "Edit") }
+                IconButton(enabled = dirty, onClick = tap(::save)) { Icon(Icons.Rounded.Save, if (dirty) "Save changes" else "Saved", tint = if (dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            // Placed after the edit-only icons: those grow leftwards, so View | Edit stays put.
-            if (twoModes) ModeSwitch(editing, onView = { editing = false; rendered = true; findOpen = false }, onEdit = { editing = true; rendered = false; chrome.show() })
+        } else null,
+        actions = {
+            if (abilities.edit) ModeSwitch(
+                editing,
+                onView = { editing = false; rendered = abilities.reader; findOpen = false },
+                onEdit = { editing = true; rendered = false; chrome.show() },
+            )
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (!editing && (source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML)) {
-                        DropdownMenuItem(text = { Text(if (rendered) "Show source" else "Show formatted") }, onClick = tap { menu = false; rendered = !rendered })
+                    if (!editing && abilities.reader) {
+                        DropdownMenuItem(
+                            text = { Text(if (rendered) "Show source" else "Show rendered page") },
+                            leadingIcon = { Icon(if (rendered) Icons.Rounded.Code else Icons.Rounded.Article, null) },
+                            onClick = tap { menu = false; rendered = !rendered },
+                        )
                     }
-                    if (!editing && (source.kind == FileKind.JSON || source.kind == FileKind.XML)) {
-                        DropdownMenuItem(text = { Text(if (pretty) "Show as saved" else "Format nicely") }, onClick = tap { menu = false; pretty = !pretty })
+                    if (!editing && abilities.format) {
+                        DropdownMenuItem(
+                            text = { Text(if (pretty) "Show as saved" else "Format nicely") },
+                            leadingIcon = { Icon(if (pretty) Icons.Rounded.Article else Icons.Rounded.AutoFixHigh, null) },
+                            onClick = tap { menu = false; pretty = !pretty },
+                        )
                     }
-                    DropdownMenuItem(text = { Text(if (wrap) "Don't wrap lines" else "Wrap lines") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.WrapText, null) }, onClick = tap { menu = false; wrap = !wrap })
-                    DropdownMenuItem(text = { Text("Larger text") }, onClick = tap { menu = false; fontScale = (fontScale + 0.15f).coerceAtMost(2.5f) })
-                    DropdownMenuItem(text = { Text("Smaller text") }, onClick = tap { menu = false; fontScale = (fontScale - 0.15f).coerceAtLeast(0.6f) })
-                    if (editing) DropdownMenuItem(text = { Text("Save a copy…") }, onClick = tap { menu = false; saveCopy.launch(source.name) })
+                    if (!htmlPage) {
+                        DropdownMenuItem(
+                            text = { Text(if (wrap) "Don't wrap lines" else "Wrap lines") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.WrapText, null) },
+                            onClick = tap { menu = false; wrap = !wrap },
+                        )
+                        if (!editing) {
+                            DropdownMenuItem(text = { Text("Larger text") }, leadingIcon = { Icon(Icons.Rounded.TextIncrease, null) }, onClick = tap { menu = false; fontScale = (fontScale + 0.15f).coerceAtMost(2.5f) })
+                            DropdownMenuItem(text = { Text("Smaller text") }, leadingIcon = { Icon(Icons.Rounded.TextDecrease, null) }, onClick = tap { menu = false; fontScale = (fontScale - 0.15f).coerceAtLeast(0.6f) })
+                        }
+                    }
                     if (loaded is TextLoaded.Small || loaded is TextLoaded.Big) {
                         DropdownMenuItem(
                             text = { Text(if (speaker.speaking) "Stop reading" else "Read aloud") },
@@ -266,9 +315,19 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                             onClick = tap { menu = false; readAloud() },
                         )
                     }
-                    DropdownMenuItem(text = { Text("Print or save as PDF…") }, onClick = tap { menu = false; (loaded as? TextLoaded.Small)?.let { l -> Printing.printHtml(context, source.name, PrintHtml.text(source.name, if (editing) value.text else l.text, markdown = source.kind == FileKind.MARKDOWN)) } })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with…") }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    HorizontalDivider()
+                    if (abilities.edit) {
+                        DropdownMenuItem(text = { Text("Save a copy") }, leadingIcon = { Icon(Icons.Rounded.Save, null) }, onClick = tap { menu = false; saveCopy.launch(source.name) })
+                    }
+                    if (loaded is TextLoaded.Small) {
+                        DropdownMenuItem(
+                            text = { Text("Print or save as PDF") },
+                            leadingIcon = { Icon(Icons.Rounded.Print, null) },
+                            onClick = tap { menu = false; (loaded as? TextLoaded.Small)?.let { l -> Printing.printHtml(context, source.name, PrintHtml.text(source.name, if (editing) value.text else l.text, markdown = source.kind == FileKind.MARKDOWN)) } },
+                        )
+                    }
+                    DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -280,7 +339,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             is TextLoaded.Failed -> Text(l.reason, color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = 80.dp))
             is TextLoaded.Big -> LinesView(count = l.index.count, line = { l.index.line(it) }, style = style, numbers = isCode, wrap = wrap, insets = insets, onTap = chrome::toggle, highlighter = null, paper = paper, initial = l.position, uri = source.uri.toString())
             is TextLoaded.Small -> when {
-                editing -> Column(Modifier.fillMaxSize().imePadding().padding(top = insets.calculateTopPadding() + 64.dp)) {
+                editing -> Column(Modifier.fillMaxSize().imePadding().padding(top = insets.calculateTopPadding() + 64.dp, bottom = 72.dp)) {
                     if (findOpen) FindBar(value, onChange = { v -> undo += value; value = v }, onClose = { findOpen = false })
                     Editor(value, onChange = { v ->
                         if (v.text != value.text) {
@@ -301,8 +360,8 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                     base = source.file?.parentFile?.let { android.net.Uri.fromFile(it).toString() + "/" },
                 )
                 else -> {
-                    val shown = remember(l.text, pretty) {
-                        val p = if (pretty) (if (source.kind == FileKind.JSON) Pretty.json(l.text) else Pretty.xml(l.text)) else null
+                    val shown = remember(l.text, pretty, abilities.format) {
+                        val p = if (pretty && abilities.format) (if (source.kind == FileKind.JSON) Pretty.json(l.text) else Pretty.xml(l.text)) else null
                         (p ?: l.text).split('\n')
                     }
                     val modes = remember(shown, highlighter) { lineModes(shown, highlighter) }
@@ -502,20 +561,24 @@ fun readerHtml(body: String, p: Paper, scale: Float = 1f): String {
         </style></head><body>$body</body></html>"""
 }
 
-/** View | Edit, for files that read one way and are written another (Markdown, HTML). */
+/** The one view/edit switch used for every editable text file: eye for reading, pen for editing. */
 @Composable
 private fun ModeSwitch(editing: Boolean, onView: () -> Unit, onEdit: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    androidx.compose.foundation.layout.Row(
+    Row(
         Modifier.padding(end = 4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surfaceContainerHighest).padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf(false to "View", true to "Edit").forEach { (mode, label) ->
+        listOf(false to ("View" to Icons.Rounded.Visibility), true to ("Edit" to Icons.Rounded.Edit)).forEach { (mode, spec) ->
+            val (label, icon) = spec
             val on = editing == mode
-            Text(
-                label, style = MaterialTheme.typography.labelLarge, color = if (on) c.onSecondaryContainer else c.onSurfaceVariant,
-                modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(if (on) c.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { if (!on) { if (mode) onEdit() else onView() } }.padding(horizontal = 14.dp, vertical = 6.dp),
-            )
+            IconButton(
+                onClick = { if (!on) { if (mode) onEdit() else onView() } },
+                modifier = Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (on) c.secondaryContainer else Color.Transparent),
+            ) {
+                Icon(icon, label, Modifier.size(20.dp), tint = if (on) c.onSecondaryContainer else c.onSurfaceVariant)
+            }
         }
     }
 }

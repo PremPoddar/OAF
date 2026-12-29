@@ -123,7 +123,7 @@ fun OafPicker(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         CircularProgressIndicator(Modifier.padding(end = 14.dp), strokeWidth = 2.dp)
-                        Text(if (searching) "Searching…" else "Looking in ${dir.name}…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (searching) "Searching" else "Looking in ${dir.name}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 list.isEmpty() -> item {

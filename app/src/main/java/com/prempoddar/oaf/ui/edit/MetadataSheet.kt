@@ -153,7 +153,7 @@ fun MetadataSheet(
         )
         SheetLabel("Copy from a file")
         TonalBigButton(
-            if (copying) "Reading the file..." else "Copy date, time and location from a file",
+            if (copying) "Reading the file" else "Copy date, time and location from a file",
             onPickFile, icon = Icons.Rounded.ContentCopy, enabled = !copying,
         )
         if (message != null) {

@@ -283,7 +283,7 @@ fun BatchScreen(onBack: () -> Unit) {
                 androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         progress?.let { (done, total) ->
-                            Text("Working on $done of $total…", style = MaterialTheme.typography.titleMedium)
+                            Text("Working on $done of $total", style = MaterialTheme.typography.titleMedium)
                             LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
                         }
                         result?.let {

@@ -50,6 +50,9 @@ data class Appearance(
     val haptics: Boolean = true,
     /** Slide file names that don't fit instead of shortening them. */
     val scrollNames: Boolean = true,
+    /** Gap between grid items, in dp. Grid and list keep their own so switching restores each. */
+    val gridSpacing: Int = DEFAULT_GRID_SPACING,
+    val listSpacing: Int = DEFAULT_LIST_SPACING,
 ) {
     enum class Mode { SYSTEM, LIGHT, DARK }
     enum class Font(val label: String) { APP("App's own"), SYSTEM("System"), GROTESK("Grotesk"), ROUNDED("Rounded"), GEOMETRIC("Geometric"), SERIF("Serif") }
@@ -59,12 +62,18 @@ data class Appearance(
     enum class Corners(val label: String, val scale: Float) { SHARP("Sharp", 0.4f), SOFT("Soft", 0.75f), ROUND("Round", 1f), PILL("Extra round", 1.4f) }
     enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.92f), DEFAULT("Default", 1f), LARGE("Large", 1.1f), HUGE("Huge", 1.22f) }
 
+    fun spacingFor(grid: Boolean): Int = (if (grid) gridSpacing else listSpacing).coerceIn(MIN_SPACING, MAX_SPACING)
+    fun withSpacing(grid: Boolean, spacing: Int): Appearance {
+        val v = spacing.coerceIn(MIN_SPACING, MAX_SPACING)
+        return if (grid) copy(gridSpacing = v) else copy(listSpacing = v)
+    }
+
     /** The settings added after the first four, as one line for an app's preferences. */
     fun extras(): String = listOf(
         "dusk=${if (dusk) 1 else 0}", "font=${font.name}", "palette=${palette.name}", "contrast=${contrast.name}",
         "corners=${corners.name}", "compact=${if (compact) 1 else 0}", "text=${textSize.name}", "haptics=${if (haptics) 1 else 0}",
         // Saved as "scroll", not the older "names", so the value 2.1.6 wrote by default is ignored.
-        "scroll=${if (scrollNames) 1 else 0}",
+        "scroll=${if (scrollNames) 1 else 0}", "gridGap=$gridSpacing", "listGap=$listSpacing",
     ).joinToString(";")
 
     /** These settings with the extras saved by [extras] read back; unknown or missing ones keep their defaults. */
@@ -82,15 +91,32 @@ data class Appearance(
             textSize = pick("text", TextSize.entries.toTypedArray(), textSize),
             haptics = m["haptics"]?.let { it == "1" } ?: haptics,
             scrollNames = m["scroll"]?.let { it == "1" } ?: scrollNames,
+            gridSpacing = m["gridGap"]?.toIntOrNull()?.coerceIn(MIN_SPACING, MAX_SPACING) ?: gridSpacing,
+            listSpacing = m["listGap"]?.toIntOrNull()?.coerceIn(MIN_SPACING, MAX_SPACING) ?: listSpacing,
         )
+    }
+
+    companion object {
+        const val MIN_SPACING = 0
+        const val MAX_SPACING = 24
+        const val DEFAULT_GRID_SPACING = 8
+        const val DEFAULT_LIST_SPACING = 4
     }
 }
 
-/** Accent choices offered in Appearance (RGB). */
-val ACCENTS = listOf(
-    0xD84315, 0xE8763A, 0xF2A900, 0x7CB342, 0x2E7D32, 0x00897B,
-    0x00ACC1, 0x1E88E5, 0x3949AB, 0x6D4AFF, 0x8E24AA, 0xD81B60,
+data class AccentChoice(val name: String, val rgb: Int)
+
+/** Accent choices offered in Appearance, each with the name shown under its swatch. */
+val ACCENT_OPTIONS = listOf(
+    AccentChoice("Ember", 0xD84315), AccentChoice("Tangerine", 0xE8763A), AccentChoice("Amber", 0xF2A900),
+    AccentChoice("Leaf", 0x7CB342), AccentChoice("Forest", 0x2E7D32), AccentChoice("Teal", 0x00897B),
+    AccentChoice("Lagoon", 0x00ACC1), AccentChoice("Ocean", 0x1E88E5), AccentChoice("Indigo", 0x3949AB),
+    AccentChoice("Violet", 0x6D4AFF), AccentChoice("Plum", 0x8E24AA), AccentChoice("Rose", 0xD81B60),
 )
+
+val ACCENTS = ACCENT_OPTIONS.map { it.rgb }
+
+fun accentName(rgb: Int): String = ACCENT_OPTIONS.firstOrNull { it.rgb == rgb }?.name ?: "Custom"
 
 val dynamicColourSupported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 

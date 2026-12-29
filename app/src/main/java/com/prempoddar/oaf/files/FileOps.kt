@@ -174,6 +174,8 @@ class Bin(private val binDir: File) {
 
     init { binDir.mkdirs() }
 
+    fun file(item: Item): File = File(binDir, item.id)
+
     @Synchronized fun items(): List<Item> = if (!index.exists()) emptyList() else index.readLines().mapNotNull { line ->
         val p = line.split('\t')
         if (p.size != 5) null else Item(p[0], p[1], p[2], p[3].toLongOrNull() ?: 0, p[4].toLongOrNull() ?: 0)

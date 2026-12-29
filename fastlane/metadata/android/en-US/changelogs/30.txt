@@ -1,0 +1,8 @@
+• Bin and Storage have a new layout with previews and clearer clean-up cards.
+• Archives, folders and Bin show real previews instead of type labels.
+• HTML opens as a web page with its own theme; each file type shows only its own modes.
+• Menus have icons everywhere and labels without stray dots; the editor bar is rebuilt.
+• Folder changes fade quickly and search filter chips fit on one row.
+• Spacing remembers grid and list separately; accent names return and Restore defaults joins Settings.
+• Open in original directory for selected files; Collections removed.
+• Update popup has collapsible release notes.

@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -123,9 +127,26 @@ fun ViewerScaffold(
             ) {
                 Surface(
                     color = paper.chrome, shadowElevation = 6.dp, shape = CircleShape,
-                    modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp).clip(CircleShape),
+                    modifier = Modifier.navigationBarsPadding().imePadding().padding(bottom = 16.dp).clip(CircleShape),
                 ) {
                     Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, content = toolbar)
+                }
+            }
+        }
+        // After the bars hide themselves, keep a small grab handle on screen so they are always
+        // one tap away even when the page or document takes the rest of the touches.
+        AnimatedVisibility(
+            autoHide && !chrome.visible.value, modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(), exit = fadeOut(),
+        ) {
+            Surface(
+                onClick = { chrome.show() },
+                shape = CircleShape, color = paper.chrome, shadowElevation = 3.dp,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp)
+                    .semantics { contentDescription = "Show controls" },
+            ) {
+                Box(Modifier.padding(horizontal = 20.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 22.dp, height = 3.dp).clip(CircleShape).background(paper.muted))
                 }
             }
         }

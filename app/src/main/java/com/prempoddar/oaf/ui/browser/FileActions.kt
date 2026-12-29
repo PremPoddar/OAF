@@ -34,8 +34,13 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,6 +108,27 @@ fun openWith(context: Context, file: File) {
 }
 
 private fun isArchive(f: File) = f.isFile && kindOf(f).family == FileKind.Family.ARCHIVE
+
+/** The folder that holds [files], or their nearest shared parent folder when there are several. */
+fun originalDirectory(files: List<File>): File? {
+    val dirs = files.mapNotNull { it.parentFile?.absoluteFile }.distinct()
+    if (dirs.isEmpty()) return null
+    var common = dirs.first()
+    for (dir in dirs.drop(1)) {
+        while (common != null && !isInside(dir, common)) common = common.parentFile
+        if (common == null) return null
+    }
+    return common
+}
+
+private fun isInside(dir: File, parent: File): Boolean {
+    var at: File? = dir
+    while (at != null) {
+        if (at == parent) return true
+        at = at.parentFile
+    }
+    return false
+}
 
 fun toast(context: Context): (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
 
@@ -275,19 +301,19 @@ fun SelectionBar(
             androidx.compose.foundation.layout.Box {
                 Action(Icons.Rounded.MoreVert, "More") { menu = true }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (one != null) DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menu = false; onRename(one) })
-                    if (selected.size > 1) DropdownMenuItem(text = { Text("Rename all…") }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
-                    DropdownMenuItem(text = { Text("Compress") }, onClick = tap { menu = false; compressing = selected.toList() })
-                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text("Extract here") }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
-                    if (one != null && one.isFile) DropdownMenuItem(text = { Text("Open with") }, onClick = tap { menu = false; openWith(context, one) })
-                    DropdownMenuItem(text = { Text("Copy pathname") }, onClick = tap {
+                    if (one != null) DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onRename(one) })
+                    if (selected.size > 1) DropdownMenuItem(text = { Text("Rename all") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
+                    DropdownMenuItem(text = { Text("Compress") }, leadingIcon = { Icon(Icons.Rounded.FolderZip, null) }, onClick = tap { menu = false; compressing = selected.toList() })
+                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text("Extract here") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
+                    if (one != null && one.isFile) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openWith(context, one) })
+                    DropdownMenuItem(text = { Text("Copy pathname") }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = tap {
                         menu = false
                         val text = selected.joinToString("\n") { it.absolutePath }
                         context.getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(android.content.ClipData.newPlainText("Path", text))
                         android.widget.Toast.makeText(context, if (selected.size == 1) "Path copied" else "${selected.size} paths copied", android.widget.Toast.LENGTH_SHORT).show()
                     })
-                    if (one != null) DropdownMenuItem(text = { Text("Details") }, onClick = tap { menu = false; onDetails(one) })
+                    if (one != null) DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = tap { menu = false; onDetails(one) })
                     extra { menu = false }
                 }
             }
@@ -340,7 +366,7 @@ fun ClipAndJobBar(pasteInto: File?) {
                 val p = j.progress
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(j.label + "…", style = MaterialTheme.typography.titleSmall)
+                        Text(j.label, style = MaterialTheme.typography.titleSmall)
                         if (p != null && p.total > 0) Text("${humanSize(p.done)} of ${humanSize(p.total)}" + if (p.current.isNotEmpty()) " · ${p.current}" else "", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onClick = tap { AppGraph.clipboard.cancel() }) { Text("Cancel") }

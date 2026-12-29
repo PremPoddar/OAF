@@ -2,6 +2,8 @@ package com.prempoddar.oaf.ui.browser
 
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Key
@@ -356,9 +358,9 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                                 IconButton(onClick = tap { menuFor = e }) { Icon(Icons.Rounded.MoreVert, "More for ${e.name}") }
                             }
                             DropdownMenu(menuFor == e, onDismissRequest = { menuFor = null }) {
-                                if (!e.dir) DropdownMenuItem(text = { Text("Download to phone") }, onClick = tap { menuFor = null; fetch(e, keep = true) })
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = tap { menuFor = null; renaming = e })
-                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = tap { menuFor = null; deleting = e })
+                                if (!e.dir) DropdownMenuItem(text = { Text("Download to phone") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = tap { menuFor = null; fetch(e, keep = true) })
+                                DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menuFor = null; renaming = e })
+                                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = tap { menuFor = null; deleting = e })
                             }
                         }
                     }

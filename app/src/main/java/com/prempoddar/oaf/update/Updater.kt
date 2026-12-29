@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit
  */
 object Updater {
     const val MANIFEST = "https://prempoddar.is-a.dev/OAF/update.json"
-    const val NOTES = "https://prempoddar.is-a.dev/OAF/changelog/"
 
     private const val DAY = 24L * 60 * 60 * 1000
     private const val PREFS = "update"
@@ -36,9 +35,9 @@ object Updater {
     )
 
     @Serializable
-    internal data class Manifest(val versionCode: Int = 0, val versionName: String = "", val url: String = "", val size: Long = 0)
+    internal data class Manifest(val versionCode: Int = 0, val versionName: String = "", val url: String = "", val size: Long = 0, val notes: String = "")
 
-    data class Update(val versionCode: Int, val versionName: String, val url: String, val size: Long)
+    data class Update(val versionCode: Int, val versionName: String, val url: String, val size: Long, val notes: String = "")
 
     data class Download(val id: Long, val file: File)
 
@@ -79,7 +78,7 @@ object Updater {
             r.body?.string().orEmpty()
         }
         val m = parseManifest(body) ?: error("The update file is not readable")
-        if (m.versionCode > installedCode(context)) Update(m.versionCode, m.versionName, m.url, m.size) else null
+        if (m.versionCode > installedCode(context)) Update(m.versionCode, m.versionName, m.url, m.size, m.notes) else null
     }
 
     /** A manifest, or null when the body is not one we can trust. */

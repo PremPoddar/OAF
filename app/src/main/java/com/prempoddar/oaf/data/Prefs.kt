@@ -183,6 +183,13 @@ class Prefs(private val context: Context) {
     }
 }
 
+/** Default settings, keeping the user's files, favourites and history. */
+fun OafSettings.restoredDefaults(): OafSettings = OafSettings(
+    recents = recents,
+    favourites = favourites,
+    recentSearches = recentSearches,
+)
+
 /** The sort for [place]: its own if one was picked there, else the app-wide one. */
 fun OafSettings.sortFor(place: String): Pair<SortBy, Boolean> = sorts[place] ?: (sort to descending)
 

@@ -80,6 +80,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ClosedCaptionDisabled
@@ -320,7 +321,13 @@ private fun SpeedButton(state: PlayerState, tint: Color) {
     Box {
         TextButton(onClick = tap { open = true }) { Text(speedLabel(state.speed), color = tint, style = MaterialTheme.typography.labelLarge) }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            speeds.forEach { s -> DropdownMenuItem(text = { Text(if (s == 1f) "Normal" else speedLabel(s)) }, onClick = tap { open = false; state.player.setPlaybackSpeed(s) }) }
+            speeds.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(if (s == 1f) "Normal" else speedLabel(s)) },
+                    leadingIcon = { if (s == state.speed) Icon(Icons.Rounded.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = tap { open = false; state.player.setPlaybackSpeed(s) },
+                )
+            }
         }
     }
 }
@@ -432,7 +439,7 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                         DropdownMenuItem(text = { Text("Trim or convert") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onEdit(null) })
                         DropdownMenuItem(text = { Text("Make a video") }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = tap { menu = false; onEdit(MediaOutput.PICTURE_VIDEO) })
                         DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                        DropdownMenuItem(text = { Text("Open with…") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                        DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                     }
                 }
             }

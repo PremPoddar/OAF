@@ -73,7 +73,7 @@ fun ExportDialog(progress: Float?, saved: File?, error: String?, onCancel: () ->
     AlertDialog(
         onDismissRequest = { if (saved != null || error != null) onDone() },
         icon = if (saved != null) ({ Icon(Icons.Rounded.CheckCircle, null) }) else null,
-        title = { Text(when { error != null -> "Couldn't save"; saved != null -> "Saved"; else -> "Saving…" }) },
+        title = { Text(when { error != null -> "Couldn't save"; saved != null -> "Saved"; else -> "Saving" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {

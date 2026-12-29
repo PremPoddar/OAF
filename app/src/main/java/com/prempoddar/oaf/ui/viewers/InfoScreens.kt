@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -122,14 +123,14 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
         }
     }
     ViewerScaffold(
-        title = source.name, subtitle = "Android app", chrome = rememberChrome(), autoHide = false, onBack = onBack,
+        title = source.name, subtitle = "Android app", chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack,
         actions = {
             IconButton(onClick = tap { browsing = true }) { Icon(Icons.Rounded.FolderZip, "Browse files inside") }
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Install with another app…") }, onClick = tap { menu = false; openElsewhere(context, source) })
-                    DropdownMenuItem(text = { Text("Share") }, onClick = tap { menu = false; shareSource(context, source) })
+                    DropdownMenuItem(text = { Text("Install with another app") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
                 }
             }
         },
@@ -230,7 +231,7 @@ fun NoticesScreen(onBack: () -> Unit) {
                 }
         }
     }
-    ViewerScaffold(title = "PdfCraft notices", subtitle = "Licences", chrome = rememberChrome(), autoHide = false, onBack = onBack) {
+    ViewerScaffold(title = "PdfCraft notices", subtitle = "Licences", chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when (val f = files) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -263,7 +264,7 @@ fun FontScreen(source: DocSource, onBack: () -> Unit) {
             }
         }
     }
-    ViewerScaffold(title = source.name, subtitle = "Font", chrome = rememberChrome(), autoHide = false, onBack = onBack, actions = {
+    ViewerScaffold(title = source.name, subtitle = "Font", chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack, actions = {
         IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, "Share") }
     }) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
@@ -315,7 +316,7 @@ private fun InstallButton(source: DocSource, a: ApkInfo) {
         else -> "Install older version"
     }
     com.prempoddar.oaf.ui.design.BigButton(
-        if (working) "Preparing…" else label,
+        if (working) "Preparing" else label,
         onClick = {
             val bundle = source.file?.let(Installer::isBundle) ?: (source.name.substringAfterLast('.').lowercase() in Installer.BUNDLES)
             if (!bundle) {

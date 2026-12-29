@@ -17,8 +17,15 @@ class UpdaterTest {
         assertEquals(69088543L, m.size)
     }
 
+    @Test fun readsReleaseNotes() {
+        val m = Updater.parseManifest("""{"versionCode":30,"versionName":"5.0.0","url":"https://example.com/a.apk","notes":"Fixes and a nicer bin"}""")
+        assertEquals(30, m?.versionCode)
+        assertEquals("Fixes and a nicer bin", m?.notes)
+        assertEquals("", Updater.parseManifest(good)?.notes)
+    }
+
     @Test fun ignoresUnknownFields() {
-        val m = Updater.parseManifest("""{"versionCode":19,"versionName":"2.1.8","url":"https://example.com/a.apk","notes":"hi"}""")
+        val m = Updater.parseManifest("""{"versionCode":19,"versionName":"2.1.8","url":"https://example.com/a.apk","extra":"hi"}""")
         assertEquals(19, m?.versionCode)
     }
 

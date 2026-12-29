@@ -219,7 +219,7 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                                 }
                                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                     if (file?.parentFile != null && access) DropdownMenuItem(
-                                        text = { Text("Show in folder") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                                        text = { Text("Open in original directory") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
                                         onClick = tap { menu = false; onGo(HomeTarget.Folder(file.parentFile!!, focus = file.name)) },
                                     )
                                     DropdownMenuItem(
@@ -251,20 +251,12 @@ fun FilesHome(onOpen: (DocSource) -> Unit, onGo: (HomeTarget) -> Unit) {
                     }
                 }
             }
-            if (access) item {
-                SettingsGroup("Collections") {
-                    Storage.quickFolders().forEach { q ->
-                        SettingsRow(q.label, null, if (q.label == "Download") Icons.Rounded.Download else Icons.Rounded.Folder, onClick = { onGo(HomeTarget.Folder(q.dir)) }) { Chevron() }
-                    }
-                }
-            }
             item {
                 SettingsGroup("Tools") {
                     SettingsRow("PDF tools", "Scan, compress, lock, combine, split and more", Icons.Rounded.PictureAsPdf, onClick = { onGo(HomeTarget.PdfTools) }) { Chevron() }
                     SettingsRow("Batch pictures", "Resize, convert or join many at once", Icons.Rounded.Collections, onClick = { onGo(HomeTarget.Batch) }) { Chevron() }
                     SettingsRow("Network", "Files on a NAS, a computer or a web drive", Icons.Rounded.Lan, onClick = { onGo(HomeTarget.Network) }) { Chevron() }
                     SettingsRow("Share over Wi-Fi", "Open this phone's files from a computer (FTP)", Icons.Rounded.WifiTethering, onClick = { onGo(HomeTarget.Share) }) { Chevron() }
-                    SettingsRow("Apps", "Share installed apps as APK files", Icons.Rounded.Apps, onClick = { onGo(HomeTarget.Apps) }) { Chevron() }
                     if (access) SettingsRow("Storage", "What's using space", Icons.Rounded.PieChart, onClick = { onGo(HomeTarget.Storage) }) { Chevron() }
                     SettingsRow("Bin", "Deleted files stay for 30 days", Icons.Rounded.DeleteOutline, onClick = { onGo(HomeTarget.Bin) }) { Chevron() }
                 }

@@ -130,6 +130,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -197,7 +198,9 @@ private fun itemFor(f: File, video: Boolean, subtitles: List<File> = if (video) 
 
 /** Just the file that was opened, so playback starts at once. */
 private fun firstItem(source: DocSource, video: Boolean): MediaItem = source.file?.let { itemFor(it, video) }
-    ?: MediaItem.Builder().setUri(source.uri).setMediaId(source.uri.toString())
+    ?: MediaItem.Builder()
+        .setUri(if (source.uri.scheme == "http") source.uri.buildUpon().scheme("https").build() else source.uri)
+        .setMediaId(source.uri.toString())
         // Streams named only by their type (no .m3u8 or .mpd in the link) need it said.
         .apply { source.mime?.lowercase()?.let { m -> if ("mpegurl" in m) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) else if ("dash" in m) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD) } }
         .setMediaMetadata(MediaMetadata.Builder().setTitle(source.name.substringBeforeLast('.')).build()).build()
@@ -233,42 +236,53 @@ fun MediaViewer(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     var editing by remember { mutableStateOf(false) }
     var editAs by remember { mutableStateOf<MediaOutput?>(null) }
+    val isVideo = source.kind == FileKind.VIDEO
+    // The player is created before the editor branch so opening the editor (which replaces
+    // this screen) does not release it and lose the position and queue.
+    val player = remember(source.uri) {
+        if (!isVideo) null else ExoPlayer.Builder(context)
+            .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            // Local files are fast: start as soon as half a second is ready rather than 2.5 s.
+            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 500, 1_000).build())
+            .build().apply {
+                setMediaItem(firstItem(source, video = true))
+                prepare()
+                playWhenReady = true
+            }
+    }
+    DisposableEffect(player) { onDispose { player?.release() } }
+    LaunchedEffect(player) { player?.let { SleepTimer.attach(it); it.fillQueue(source, video = true) } }
+    val controller = if (isVideo) null else rememberMediaController()
+    // Start this song (with its folder as the queue) unless it's already what's playing.
+    LaunchedEffect(controller, source.uri) {
+        val c = controller ?: return@LaunchedEffect
+        SleepTimer.attach(c)
+        val id = source.file?.path ?: source.uri.toString()
+        if (c.currentMediaItem?.mediaId != id) {
+            c.setMediaItem(firstItem(source, video = false))
+            c.prepare()
+            c.play()
+            c.fillQueue(source, video = false)
+        } else if (!editing) c.play()
+    }
     if (editing) {
         MediaEditor(source, onClose = { editing = false; editAs = null }, start = editAs)
         return
     }
-    if (source.kind == FileKind.VIDEO) {
-        val player = remember {
-            ExoPlayer.Builder(context)
-                .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-                .setHandleAudioBecomingNoisy(true)
-                // Local files are fast: start as soon as half a second is ready rather than 2.5 s.
-                .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 500, 1_000).build())
-                .build().apply {
-                    setMediaItem(firstItem(source, video = true))
-                    prepare()
-                    playWhenReady = true
-                }
-        }
-        DisposableEffect(Unit) { onDispose { player.release() } }
-        LaunchedEffect(player) { player.fillQueue(source, video = true) }
+    if (player != null) {
         VideoPlayer(rememberPlayerState(player), source, onBack, onEdit = { as_ -> if (source.isStream) cantEditStream(context) else { player.pause(); editAs = as_; editing = true } })
         return
     }
-    val controller = rememberMediaController()
     if (controller == null) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        // Connecting takes a moment; if it never connects, say so instead of a blank screen.
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { delay(5_000); failed = true }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+            if (failed) ViewerError(source.name, stringResource(R.string.media_cant_connect_player), onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            else CircularProgressIndicator()
+        }
         return
-    }
-    // Start this song (with its folder as the queue) unless it's already what's playing.
-    LaunchedEffect(controller, source.uri) {
-        val id = source.file?.path ?: source.uri.toString()
-        if (controller.currentMediaItem?.mediaId != id) {
-            controller.setMediaItem(firstItem(source, video = false))
-            controller.prepare()
-            controller.play()
-            controller.fillQueue(source, video = false)
-        } else controller.play()
     }
     AudioPlayer(rememberPlayerState(controller), source, onBack, onEdit = { as_ -> if (source.isStream) cantEditStream(context) else { controller.pause(); editAs = as_; editing = true } })
 }
@@ -397,10 +411,18 @@ private fun SleepChoices(modifier: Modifier = Modifier, onPicked: () -> Unit = {
 }
 
 @Composable
-private fun ErrorNote(source: DocSource, message: String, onBack: () -> Unit) {
+private fun ErrorNote(source: DocSource, message: String, onBack: () -> Unit, state: PlayerState? = null) {
     val context = LocalContext.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ViewerError(source.name, message, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+        Box(Modifier.fillMaxSize()) {
+            ViewerError(source.name, message, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            if (state != null && state.count > 1) {
+                FilledTonalButton(
+                    onClick = tap { state.error = null; state.player.seekToNextMediaItem(); state.player.prepare(); state.player.play() },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
+                ) { Text(stringResource(R.string.common_next)) }
+            }
+        }
     }
 }
 
@@ -414,7 +436,15 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     var queue by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val art by produceState<ImageBitmap?>(null, state.metadata) {
-        value = withContext(Dispatchers.Default) { state.metadata.artworkData?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+        value = withContext(Dispatchers.Default) {
+            state.metadata.artworkData?.let { bytes ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1024) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            }
+        }
     }
     // The screen takes its colour from the cover, like a record sleeve.
     val scheme = MaterialTheme.colorScheme
@@ -520,7 +550,7 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
             }
         }
     }
-    state.error?.let { ErrorNote(source, it, onBack) }
+    state.error?.let { ErrorNote(source, it, onBack, state) }
 }
 
 // ---------------------------------------------------------------- video
@@ -538,7 +568,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     val inPip by Pip.active
     var controls by remember { mutableStateOf(true) }
-    var locked by remember { mutableStateOf(false) }
+    var locked by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Triple<ImageVector, String, Alignment>?>(null) }
     var fit by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var more by remember { mutableStateOf(false) }
@@ -549,7 +579,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     // With other videos beside this one, a sideways swipe slides the picture and moves to the next.
     val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
-    var subtitleSize by remember { mutableFloatStateOf(1f) }
+    var subtitleSize by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(1f) }
     var subtitleBox by remember { mutableStateOf(false) }
     // A-B repeat: the part between two points plays over and over.
     var loopA by remember { mutableStateOf<Long?>(null) }
@@ -566,7 +596,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     val previousVideoLabel = stringResource(R.string.media_previous_video)
     val lastVideoLabel = stringResource(R.string.media_last_video)
     val firstVideoLabel = stringResource(R.string.media_first_video)
-    val key = source.uri.toString()
+    val key = source.file?.path ?: source.uri.toString()
     val loadSubs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         val p = state.player
@@ -597,16 +627,22 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
     LaunchedEffect(key) {
         if (source.isStream) return@LaunchedEffect
         val saved = com.prempoddar.oaf.AppGraph.prefs.position(key).toLong()
+            .takeIf { it > 0 } ?: com.prempoddar.oaf.AppGraph.prefs.position(source.uri.toString()).toLong()
         if (saved < 5_000) return@LaunchedEffect
-        while (state.duration <= 0) delay(100)
+        var waited = 0
+        while (state.duration <= 0 && state.error == null && waited < 100) { delay(100); waited++ }
+        // The queue may have moved on meanwhile; never seek another video to this position.
+        if (state.player.currentMediaItem?.mediaId != key) return@LaunchedEffect
         if (saved < state.duration - 10_000) { state.player.seekTo(saved); resumedFrom = saved; delay(6_000); resumedFrom = null }
     }
-    LaunchedEffect(key, state.playing) {
+    LaunchedEffect(key, state.playing, state.index) {
         if (source.isStream) return@LaunchedEffect
         while (true) {
+            // Save under the video actually playing, not the one the screen was opened with.
+            val currentKey = state.player.currentMediaItem?.mediaId ?: key
             val at = state.player.currentPosition
             val near = state.duration > 0 && at > state.duration - 5_000
-            com.prempoddar.oaf.AppGraph.prefs.savePosition(key, if (near) 0 else at.toInt())
+            com.prempoddar.oaf.AppGraph.prefs.savePosition(currentKey, if (near) 0 else at.toInt())
             if (!state.playing) break
             delay(5_000)
         }
@@ -806,7 +842,10 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                                     if (state.hasSubtitles && state.subtitlesOn) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled,
                                     if (state.hasSubtitles) stringResource(R.string.media_subtitles) else stringResource(R.string.media_load_subtitles),
                                 ) { if (state.hasSubtitles) state.setSubtitles(!state.subtitlesOn) else loadSubs.launch(arrayOf("*/*")) }
-                                VideoIcon(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.media_picture_in_picture)) { activity?.let { Pip.enter(it, state.video.width, state.video.height) } }
+                                VideoIcon(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.media_picture_in_picture)) {
+                                    val entered = activity?.let { Pip.enter(it, state.video.width, state.video.height) } ?: false
+                                    if (!entered) android.widget.Toast.makeText(context, R.string.media_pip_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                                }
                                 VideoIcon(Icons.Rounded.Tune, stringResource(R.string.common_more)) { more = true }
                             }
                             // Transport controls stay left-to-right in right-to-left languages.
@@ -858,7 +897,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                 }
             }
         }
-        state.error?.let { ErrorNote(source, it, onBack) }
+        state.error?.let { ErrorNote(source, it, onBack, state) }
     }
     if (more) VideoMoreSheet(
         state, onDismiss = { more = false },

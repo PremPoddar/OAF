@@ -36,6 +36,28 @@ open class ArchiveException(message: String, val messageRes: Int = 0, val messag
  * land outside the destination ("../", absolute paths) are refused.
  */
 object Archives {
+    /** Decompression caps: a small archive must not fill the disk (zip bombs). */
+    private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+    private const val MAX_ENTRIES = 10_000
+
+    private fun tooLarge() = ArchiveException(
+        SysText.get(R.string.sys_archive_too_large, "This archive expands to more than %1\$d MB, so it wasn't extracted", MAX_TOTAL_BYTES / (1024 * 1024)),
+        R.string.sys_archive_too_large, listOf(MAX_TOTAL_BYTES / (1024 * 1024)),
+    )
+
+    /** Copies at most [budget] bytes; throws [tooLarge] past it. Returns bytes copied. */
+    private fun copyCapped(data: InputStream, out: java.io.OutputStream, budget: Long): Long {
+        val buf = ByteArray(64 * 1024)
+        var done = 0L
+        while (true) {
+            val n = data.read(buf)
+            if (n < 0) break
+            done += n
+            if (done > budget) throw tooLarge()
+            out.write(buf, 0, n)
+        }
+        return done
+    }
     /** The archive is locked: no password was given, or [wrong] the one given didn't open it. */
     class PasswordNeeded(val wrong: Boolean) : ArchiveException(
         if (wrong) SysText.get(R.string.sys_archive_password_wrong, "That password didn't work")
@@ -78,7 +100,7 @@ object Archives {
     /** Every entry. Folders implied by file paths are added so the archive can be browsed. */
     fun list(file: File, type: ArchiveType, password: String? = null): List<ArchiveEntry> {
         val raw = ArrayList<ArchiveEntry>()
-        walk(file, type, password, listing = true) { e, _ -> raw += e; false }
+        walk(file, type, password, listing = true) { e, _ -> raw += e; if (raw.size > MAX_ENTRIES) throw tooLarge(); false }
         val dirs = raw.filter { it.isDirectory }.map { it.path.trimEnd('/') }.toMutableSet()
         val implied = ArrayList<ArchiveEntry>()
         raw.forEach { e ->
@@ -133,6 +155,8 @@ object Archives {
                     } catch (x: net.lingala.zip4j.exception.ZipException) {
                         if (x.type == net.lingala.zip4j.exception.ZipException.Type.WRONG_PASSWORD) throw PasswordNeeded(true)
                         else throw ArchiveException(x.message ?: SysText.get(R.string.sys_archive_couldnt_read_zip, "Couldn't read this ZIP"), if (x.message == null) R.string.sys_archive_couldnt_read_zip else 0)
+                    } catch (x: ArchiveException) {
+                        throw x
                     } catch (x: IOException) {
                         if (h.isEncrypted) throw PasswordNeeded(true) else throw x
                     }
@@ -169,6 +193,8 @@ object Archives {
                 val e = ArchiveEntry(if (h.isDirectory && !path.endsWith("/")) "$path/" else path, h.fullUnpackSize, h.isDirectory, h.mTime?.time)
                 val stop = try {
                     if (h.isDirectory) visit(e, null) else a.getInputStream(h).use { visit(e, it) }
+                } catch (x: ArchiveException) {
+                    throw x
                 } catch (x: Exception) {
                     if (password != null && (x.javaClass.simpleName.contains("Crc") || x.cause?.javaClass?.simpleName?.contains("Crc") == true)) throw PasswordNeeded(true) else throw x
                 }
@@ -193,7 +219,11 @@ object Archives {
         walk(file, type, password) { e, data ->
             if (e.path != path || data == null) return@walk false
             dest.parentFile?.mkdirs()
-            dest.outputStream().use { data.copyTo(it) }
+            val tmp = File(dest.parentFile, dest.name + ".oaf-part-" + System.nanoTime())
+            try {
+                tmp.outputStream().use { copyCapped(data, it, MAX_TOTAL_BYTES) }
+                if (!tmp.renameTo(dest)) { dest.delete(); if (!tmp.renameTo(dest)) throw IOException(dest.name) }
+            } finally { tmp.delete() }
             found = true
             true
         }
@@ -203,16 +233,25 @@ object Archives {
     /** Extracts everything (or the entries under [prefix]) into [dir]. Returns the number of files written. */
     fun extractAll(file: File, type: ArchiveType, dir: File, prefix: String = "", progress: (Int) -> Unit = {}, password: String? = null): Int {
         var n = 0
+        var total = 0L
         val root = dir.canonicalFile
+        // Duplicate names in one archive are kept side by side, never overwritten.
+        val seen = HashSet<String>()
         walk(file, type, password) { e, data ->
             if (!e.path.startsWith(prefix)) return@walk false
             val rel = e.path.removePrefix(prefix).trimEnd('/')
             if (rel.isEmpty()) return@walk false
-            val target = File(root, rel)
+            if (seen.size > MAX_ENTRIES) throw tooLarge()
+            var target = File(root, rel)
             if (!target.canonicalPath.startsWith(root.path + File.separator)) return@walk false
-            if (e.isDirectory) target.mkdirs() else {
+            if (e.isDirectory) { seen += rel; target.mkdirs() } else {
+                if (!seen.add(rel)) target = com.prempoddar.oaf.files.FileOps.freeName(target.parentFile ?: root, target.name)
                 target.parentFile?.mkdirs()
-                target.outputStream().use { out -> data?.copyTo(out) }
+                val tmp = File(target.parentFile, target.name + ".oaf-part-" + System.nanoTime())
+                try {
+                    tmp.outputStream().use { out -> if (data != null) total += copyCapped(data, out, MAX_TOTAL_BYTES - total) }
+                    if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException(target.name) }
+                } finally { tmp.delete() }
                 e.modified?.let { target.setLastModified(it) }
                 progress(++n)
             }

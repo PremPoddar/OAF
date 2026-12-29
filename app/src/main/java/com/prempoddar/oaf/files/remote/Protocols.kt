@@ -29,10 +29,22 @@ import java.io.InputStream
 import java.util.EnumSet
 import java.util.concurrent.TimeUnit
 
+/** A name a server sent, made safe to use as a local file name: no folders, no "..". */
+internal fun safeRemoteName(name: String): String =
+    name.replace('\\', '/').substringAfterLast('/').replace(Regex("[\r\n\u0000]"), "_").trim()
+        .takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: "_"
+
+internal fun alreadyExists(path: String) = IOException(
+    SysText.get(R.string.sys_remote_already_exists, "“%1\$s” already exists on the server", RemotePath.name(path)),
+)
+
+/** Sibling temp path for write-then-rename uploads. */
+internal fun tempPath(path: String) = RemotePath.normal(path) + ".oaf-part-" + System.nanoTime()
+
 // ---------------------------------------------------------------- FTP / FTPS
 
 internal class FtpFs(server: Server, password: String) : RemoteFs {
-    private val c: FTPClient = if (server.secure) FTPSClient(false) else FTPClient()
+    private val c: FTPClient = if (server.secure) FTPSClient(false).apply { setEndpointCheckingEnabled(true) } else FTPClient()
 
     init {
         c.connectTimeout = 15_000
@@ -41,7 +53,10 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         if (!FTPReply.isPositiveCompletion(c.replyCode)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_server_refused, "The FTP server refused the connection")) }
         val user = server.user.ifEmpty { "anonymous" }
         if (!c.login(user, if (server.user.isEmpty()) "oaf@" else password)) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_login_refused, "Login refused (530)")) }
-        (c as? FTPSClient)?.let { it.execPBSZ(0); it.execPROT("P") }
+        (c as? FTPSClient)?.let {
+            // Data must actually be encrypted; if the server refuses, don't continue in clear.
+            if (!it.execPBSZ(0) || !it.execPROT("P")) { c.disconnect(); throw IOException(SysText.get(R.string.sys_ftp_server_refused, "The FTP server refused the connection")) }
+        }
         c.enterLocalPassiveMode()
         c.setFileType(FTP.BINARY_FILE_TYPE)
         c.soTimeout = 30_000
@@ -49,7 +64,7 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
 
     @Synchronized override fun list(path: String) = c.listFiles(RemotePath.normal(path))
         .filter { it.name != "." && it.name != ".." }
-        .map { RemoteEntry(it.name, RemotePath.join(path, it.name), it.isDirectory, it.size, it.timestamp?.timeInMillis ?: 0) }
+        .map { RemoteEntry(safeRemoteName(it.name), RemotePath.join(path, it.name), it.isDirectory, it.size, it.timestamp?.timeInMillis ?: 0) }
 
     @Synchronized override fun read(path: String): InputStream {
         val s = c.retrieveFileStream(RemotePath.normal(path)) ?: throw IOException(SysText.get(R.string.sys_remote_couldnt_read_detail, "Couldn't read %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
@@ -57,8 +72,19 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         return object : FilterInputStream(s) { override fun close() { super.close(); synchronized(this@FtpFs) { c.completePendingCommand() } } }
     }
 
+    private fun exists(path: String): Boolean = runCatching { c.listFiles(RemotePath.normal(path)).isNotEmpty() }.getOrDefault(false)
+
     @Synchronized override fun write(path: String, input: InputStream, size: Long) {
-        if (!c.storeFile(RemotePath.normal(path), input)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
+        val target = RemotePath.normal(path)
+        if (exists(target)) throw alreadyExists(target)
+        val tmp = tempPath(target)
+        try {
+            if (!c.storeFile(tmp, input)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
+            if (!c.rename(tmp, target)) throw IOException(SysText.get(R.string.sys_remote_couldnt_save_detail, "Couldn't save %1\$s (%2\$s)", RemotePath.name(path), c.replyString.trim()))
+        } catch (e: Exception) {
+            runCatching { c.deleteFile(tmp) }
+            throw e
+        }
     }
 
     @Synchronized override fun delete(entry: RemoteEntry) {
@@ -68,7 +94,10 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
         } else if (!c.deleteFile(entry.path)) throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", entry.name))
     }
 
-    @Synchronized override fun rename(from: String, to: String) { if (!c.rename(RemotePath.normal(from), RemotePath.normal(to))) throw IOException(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename")) }
+    @Synchronized override fun rename(from: String, to: String) {
+        if (exists(to)) throw alreadyExists(to)
+        if (!c.rename(RemotePath.normal(from), RemotePath.normal(to))) throw IOException(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename"))
+    }
     @Synchronized override fun mkdir(path: String) { if (!c.makeDirectory(RemotePath.normal(path))) throw IOException(SysText.get(R.string.sys_remote_couldnt_make_folder, "Couldn't make the folder")) }
     override fun close() { runCatching { c.logout() }; runCatching { c.disconnect() } }
 }
@@ -76,10 +105,11 @@ internal class FtpFs(server: Server, password: String) : RemoteFs {
 // ---------------------------------------------------------------- SFTP
 
 internal class SftpFs(server: Server, password: String, knownHosts: java.io.File) : RemoteFs {
-    private val session = JSch().apply {
+    private val jsch = JSch().apply {
         knownHosts.parentFile?.mkdirs(); if (!knownHosts.exists()) knownHosts.createNewFile()
         setKnownHosts(knownHosts.path)
-    }.getSession(server.user, server.host, server.port).apply {
+    }
+    private val session = jsch.getSession(server.user, server.host, server.port).apply {
         if (password.isNotEmpty()) setPassword(password)
         // Trust a server the first time, then insist it's the same one (as ssh does).
         setConfig("StrictHostKeyChecking", "accept-new")
@@ -88,23 +118,52 @@ internal class SftpFs(server: Server, password: String, knownHosts: java.io.File
     }
     private val ch = (session.openChannel("sftp") as ChannelSftp).apply { connect(15_000) }
 
+    init {
+        // Trust-on-first-use is recorded: keep the fingerprint that was trusted
+        // (accept-new in known_hosts already refuses a changed key later).
+        runCatching {
+            val fp = session.hostKey?.getFingerPrint(jsch) ?: return@runCatching
+            val record = java.io.File(knownHosts.parentFile, "hostkey-fingerprints.txt")
+            val line = server.host + ":" + server.port + " " + fp
+            val existing = if (record.exists()) record.readLines() else emptyList()
+            if (line !in existing) record.appendText(line + "\n")
+        }
+    }
+
     @Synchronized override fun list(path: String): List<RemoteEntry> {
         val out = ArrayList<RemoteEntry>()
         ch.ls(RemotePath.normal(path)) { e ->
-            if (e.filename != "." && e.filename != "..") out += RemoteEntry(e.filename, RemotePath.join(path, e.filename), e.attrs.isDir, e.attrs.size, e.attrs.mTime * 1000L)
+            if (e.filename != "." && e.filename != "..") out += RemoteEntry(safeRemoteName(e.filename), RemotePath.join(path, e.filename), e.attrs.isDir, e.attrs.size, e.attrs.mTime * 1000L)
             ChannelSftp.LsEntrySelector.CONTINUE
         }
         return out
     }
 
     @Synchronized override fun read(path: String): InputStream = ch.get(RemotePath.normal(path))
-    @Synchronized override fun write(path: String, input: InputStream, size: Long) = ch.put(input, RemotePath.normal(path))
+
+    private fun exists(path: String): Boolean = runCatching { ch.stat(RemotePath.normal(path)) }.isSuccess
+
+    @Synchronized override fun write(path: String, input: InputStream, size: Long) {
+        val target = RemotePath.normal(path)
+        if (exists(target)) throw alreadyExists(target)
+        val tmp = tempPath(target)
+        try {
+            ch.put(input, tmp)
+            ch.rename(tmp, target)
+        } catch (e: Exception) {
+            runCatching { ch.rm(tmp) }
+            throw e
+        }
+    }
 
     @Synchronized override fun delete(entry: RemoteEntry) {
         if (entry.dir) { list(entry.path).forEach { delete(it) }; ch.rmdir(entry.path) } else ch.rm(entry.path)
     }
 
-    @Synchronized override fun rename(from: String, to: String) = ch.rename(RemotePath.normal(from), RemotePath.normal(to))
+    @Synchronized override fun rename(from: String, to: String) {
+        if (exists(to)) throw alreadyExists(to)
+        ch.rename(RemotePath.normal(from), RemotePath.normal(to))
+    }
     @Synchronized override fun mkdir(path: String) = ch.mkdir(RemotePath.normal(path))
     override fun close() { runCatching { ch.disconnect() }; runCatching { session.disconnect() } }
 }
@@ -141,7 +200,7 @@ internal class SmbFs(server: Server, password: String) : RemoteFs {
         .filter { it.fileName != "." && it.fileName != ".." }
         .map {
             val dir = it.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value != 0L
-            RemoteEntry(it.fileName, RemotePath.join(path, it.fileName), dir, it.endOfFile, it.lastWriteTime.toEpochMillis())
+            RemoteEntry(safeRemoteName(it.fileName), RemotePath.join(path, it.fileName), dir, it.endOfFile, it.lastWriteTime.toEpochMillis())
         }
 
     @Synchronized override fun read(path: String): InputStream {
@@ -150,8 +209,18 @@ internal class SmbFs(server: Server, password: String) : RemoteFs {
     }
 
     @Synchronized override fun write(path: String, input: InputStream, size: Long) {
-        share.openFile(inShare(path), EnumSet.of(AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OVERWRITE_IF, null).use { f ->
-            f.outputStream.use { input.copyTo(it) }
+        val target = RemotePath.normal(path)
+        if (share.fileExists(inShare(target)) || share.folderExists(inShare(target))) throw alreadyExists(target)
+        val tmp = tempPath(target)
+        try {
+            share.openFile(inShare(tmp), EnumSet.of(AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OVERWRITE_IF, null).use { f ->
+                f.outputStream.use { input.copyTo(it) }
+            }
+            share.openFile(inShare(tmp), EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_WRITE), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null)
+                .use { it.rename(inShare(target), false) }
+        } catch (e: Exception) {
+            runCatching { share.rm(inShare(tmp)) }
+            throw e
         }
     }
 
@@ -188,7 +257,19 @@ internal class WebDavFs(private val server: Server, password: String) : RemoteFs
 
     override fun list(path: String): List<RemoteEntry> {
         val body = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>"""
-        val xml = call(Request.Builder().url(url(path).trimEnd('/') + "/").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).header("Depth", "1")).use { it.body!!.string() }
+        val xml = call(Request.Builder().url(url(path).trimEnd('/') + "/").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).header("Depth", "1")).use { r ->
+            // A listing is capped: a hostile server must not stream endless XML.
+            val input = r.body!!.byteStream()
+            val bytes = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (bytes.size() + n > 8 * 1024 * 1024) throw IOException(SysText.get(R.string.sys_remote_something_wrong, "Something went wrong talking to the server."))
+                bytes.write(buf, 0, n)
+            }
+            bytes.toString("UTF-8")
+        }
         return WebDav.parse(xml, RemotePath.normal(path))
     }
 
@@ -197,13 +278,28 @@ internal class WebDavFs(private val server: Server, password: String) : RemoteFs
         return object : FilterInputStream(r.body!!.byteStream()) { override fun close() { super.close(); r.close() } }
     }
 
+    private fun exists(path: String): Boolean {
+        val b = Request.Builder().url(url(path)).head()
+        auth?.let { b.header("Authorization", it) }
+        return http.newCall(b.build()).execute().use { it.isSuccessful }
+    }
+
     override fun write(path: String, input: InputStream, size: Long) {
-        val body = object : RequestBody() {
-            override fun contentType() = "application/octet-stream".toMediaType()
-            override fun contentLength() = size
-            override fun writeTo(sink: BufferedSink) { input.source().use { sink.writeAll(it) } }
+        val target = RemotePath.normal(path)
+        if (exists(target)) throw alreadyExists(target)
+        val tmp = tempPath(target)
+        try {
+            val body = object : RequestBody() {
+                override fun contentType() = "application/octet-stream".toMediaType()
+                override fun contentLength() = size
+                override fun writeTo(sink: BufferedSink) { input.source().use { sink.writeAll(it) } }
+            }
+            call(Request.Builder().url(url(tmp)).put(body)).close()
+            call(Request.Builder().url(url(tmp)).method("MOVE", null).header("Destination", url(target)).header("Overwrite", "F")).close()
+        } catch (e: Exception) {
+            runCatching { call(Request.Builder().url(url(tmp)).delete()).close() }
+            throw e
         }
-        call(Request.Builder().url(url(path)).put(body)).close()
     }
 
     override fun delete(entry: RemoteEntry) = call(Request.Builder().url(url(entry.path)).delete()).close()
@@ -215,13 +311,22 @@ internal class WebDavFs(private val server: Server, password: String) : RemoteFs
 /** Reading a WebDAV folder listing (a PROPFIND "multistatus"). */
 object WebDav {
     fun parse(xml: String, dir: String): List<RemoteEntry> {
-        val f = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val f = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            // No DOCTYPE/entities: a listing must not read local files (XXE) or expand.
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            isXIncludeAware = false
+            isExpandEntityReferences = false
+        }
         val doc = f.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
         val dav = "DAV:"
         val here = RemotePath.normal(dir)
         val responses = doc.getElementsByTagNameNS(dav, "response")
         val out = ArrayList<RemoteEntry>()
-        for (i in 0 until responses.length) {
+        for (i in 0 until minOf(responses.length, 5_000)) {
             val r = responses.item(i) as org.w3c.dom.Element
             fun text(name: String) = r.getElementsByTagNameNS(dav, name).item(0)?.textContent?.trim()
             val href = text("href") ?: continue
@@ -229,9 +334,11 @@ object WebDav {
             val rawPath = runCatching { java.net.URI(href).rawPath }.getOrNull() ?: href
             val path = RemotePath.normal(java.net.URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8"))
             if (path == here) continue
+            // Depth-1 children only: a listing must not point elsewhere on the server.
+            if (here != "/" && !path.startsWith("$here/")) continue
             val isDir = r.getElementsByTagNameNS(dav, "collection").length > 0
             val modified = text("getlastmodified")?.let { runCatching { java.time.ZonedDateTime.parse(it, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
-            out += RemoteEntry(RemotePath.name(path), path, isDir, text("getcontentlength")?.toLongOrNull() ?: 0L, modified)
+            out += RemoteEntry(safeRemoteName(RemotePath.name(path)), path, isDir, text("getcontentlength")?.toLongOrNull() ?: 0L, modified)
         }
         return out
     }

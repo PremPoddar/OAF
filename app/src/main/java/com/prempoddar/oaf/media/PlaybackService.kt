@@ -35,7 +35,21 @@ class PlaybackService : MediaSessionService() {
         SleepTimer.attach(player)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+    /**
+     * Only OAF itself and the system (lock screen, notification shade, headset buttons via
+     * Bluetooth) may connect. The service is exported so the system can reach it, but any
+     * other app binding a MediaController could otherwise read the queue and file names,
+     * control playback, and make OAF play arbitrary URIs with OAF's storage access.
+     */
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        val uid = controllerInfo.uid
+        val pkg = controllerInfo.packageName
+        val allowed = uid == android.os.Process.myUid() ||
+            uid == android.os.Process.SYSTEM_UID ||
+            pkg == packageName || pkg == "android" ||
+            pkg == "com.android.systemui" || pkg == "com.android.bluetooth"
+        return if (allowed) session else null
+    }
 
     /** Swiping OAF away stops playback unless something is actually playing. */
     override fun onTaskRemoved(rootIntent: Intent?) {

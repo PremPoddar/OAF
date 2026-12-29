@@ -63,9 +63,9 @@ fun HexViewer(source: DocSource, onBack: () -> Unit, note: String? = null) {
             items(rows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { i ->
                 val bytes = ByteArray(16)
                 val n = raf?.let { synchronized(it) { it.seek(i * 16L); it.read(bytes) } } ?: 0
-                val hex = (0 until 16).joinToString(" ") { if (it < n) "%02x".format(bytes[it]) else "  " }
+                val hex = (0 until 16).joinToString(" ") { if (it < n) "%02x".format(java.util.Locale.US, bytes[it]) else "  " }
                 val ascii = (0 until n).joinToString("") { val c = bytes[it].toInt() and 0xFF; if (c in 32..126) c.toChar().toString() else "·" }
-                Text("%08x  %s  %s".format(i * 16L, hex, ascii), style = CodeStyle.copy(fontSize = CodeStyle.fontSize * 0.85f), color = paper.ink, softWrap = false)
+                Text("%08x  %s  %s".format(java.util.Locale.US, i * 16L, hex, ascii), style = CodeStyle.copy(fontSize = CodeStyle.fontSize * 0.85f), color = paper.ink, softWrap = false)
             }
         }
     }

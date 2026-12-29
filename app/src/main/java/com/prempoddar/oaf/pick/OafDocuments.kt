@@ -38,6 +38,15 @@ class OafDocuments : DocumentsProvider() {
 
     private fun roots() = runCatching { Storage.roots(context!!) }.getOrDefault(emptyList())
 
+    /** True for a storage root itself: it may be browsed, never deleted or renamed. */
+    private fun isRoot(f: File): Boolean = roots().any { it.dir.canonicalPath == f.canonicalPath }
+
+    /** Adds only the columns the caller asked for; MatrixCursor throws on the rest. */
+    private fun row(c: MatrixCursor, values: Map<String, Any?>) {
+        val r = c.newRow()
+        for ((name, value) in values) if (c.getColumnIndex(name) >= 0) r.add(name, value)
+    }
+
     /**
      * One "OAF" in the list. With an SD card it opens on a choice of Phone and SD card; with
      * only the phone's storage it opens straight into it.
@@ -48,24 +57,26 @@ class OafDocuments : DocumentsProvider() {
         val all = roots()
         if (all.isEmpty()) return c
         val free = all.sumOf { it.dir.freeSpace }
-        c.newRow().apply {
-            add(Root.COLUMN_ROOT_ID, "oaf")
-            add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_LOCAL_ONLY)
-            add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
-            add(Root.COLUMN_TITLE, "OAF")
-            add(Root.COLUMN_SUMMARY, message(R.string.sys_documents_free_space, com.prempoddar.oaf.ui.browser.humanSize(free)))
-            add(Root.COLUMN_DOCUMENT_ID, if (all.size == 1) all.first().dir.absolutePath else TOP)
-            add(Root.COLUMN_AVAILABLE_BYTES, free)
-            add(Root.COLUMN_MIME_TYPES, "*/*")
-        }
+        row(c, mapOf(
+            Root.COLUMN_ROOT_ID to "oaf",
+            Root.COLUMN_FLAGS to (Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_LOCAL_ONLY),
+            Root.COLUMN_ICON to R.mipmap.ic_launcher,
+            Root.COLUMN_TITLE to "OAF",
+            Root.COLUMN_SUMMARY to message(R.string.sys_documents_free_space, com.prempoddar.oaf.ui.browser.humanSize(free)),
+            Root.COLUMN_DOCUMENT_ID to if (all.size == 1) all.first().dir.absolutePath else TOP,
+            Root.COLUMN_AVAILABLE_BYTES to free,
+            Root.COLUMN_MIME_TYPES to "*/*",
+        ))
         return c
     }
 
     /** Document ids are absolute paths, kept inside the storage roots; [TOP] lists the roots. */
     private fun fileFor(id: String): File {
         if (id == TOP) throw FileNotFoundException("not a file")
-        val f = File(id).canonicalFile
-        if (roots().none { r -> f.path == r.dir.canonicalPath || f.path.startsWith(r.dir.canonicalPath + "/") }) throw FileNotFoundException(id)
+        val f = File(id)
+        val real = f.canonicalPath
+        if (roots().none { r -> real == r.dir.canonicalPath || real.startsWith(r.dir.canonicalPath + "/") }) throw FileNotFoundException(id)
+        // The path as named, not canonicalised, so a symlink is itself for rename/delete.
         return f
     }
 
@@ -75,27 +86,27 @@ class OafDocuments : DocumentsProvider() {
     private fun addRow(c: MatrixCursor, f: File) {
         var flags = 0
         if (f.canWrite()) {
-            flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
+            if (!isRoot(f)) flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
             flags = flags or if (f.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
         }
         val mime = mimeOf(f)
         if (mime.startsWith("image/") || mime.startsWith("video/")) flags = flags or Document.FLAG_SUPPORTS_THUMBNAIL
-        c.newRow().apply {
-            add(Document.COLUMN_DOCUMENT_ID, f.absolutePath)
-            add(Document.COLUMN_MIME_TYPE, mime)
-            add(Document.COLUMN_DISPLAY_NAME, f.name)
-            add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
-            add(Document.COLUMN_FLAGS, flags)
-            add(Document.COLUMN_SIZE, if (f.isFile) f.length() else null)
-        }
+        row(c, mapOf(
+            Document.COLUMN_DOCUMENT_ID to f.absolutePath,
+            Document.COLUMN_MIME_TYPE to mime,
+            Document.COLUMN_DISPLAY_NAME to f.name.ifEmpty { f.absolutePath },
+            Document.COLUMN_LAST_MODIFIED to f.lastModified(),
+            Document.COLUMN_FLAGS to flags,
+            Document.COLUMN_SIZE to if (f.isFile) f.length() else null,
+        ))
     }
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: docColumns)
-        if (documentId == TOP) c.newRow().apply {
-            add(Document.COLUMN_DOCUMENT_ID, TOP); add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
-            add(Document.COLUMN_DISPLAY_NAME, "OAF"); add(Document.COLUMN_FLAGS, 0)
-        } else addRow(c, fileFor(documentId))
+        if (documentId == TOP) row(c, mapOf(
+            Document.COLUMN_DOCUMENT_ID to TOP, Document.COLUMN_MIME_TYPE to Document.MIME_TYPE_DIR,
+            Document.COLUMN_DISPLAY_NAME to "OAF", Document.COLUMN_FLAGS to 0,
+        )) else addRow(c, fileFor(documentId))
         return c
     }
 
@@ -115,10 +126,21 @@ class OafDocuments : DocumentsProvider() {
     override fun querySearchDocuments(rootId: String, query: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: docColumns)
         var found = 0
-        roots().forEach { r ->
-            r.dir.walkTopDown().onEnter { !it.name.startsWith(".") && it.name != "Android" }
-                .filter { it != r.dir && it.name.contains(query, ignoreCase = true) }
-                .forEach { if (found < 200) { addRow(c, it); found++ } }
+        var visited = 0
+        // Walk by hand so the caps stop the walk itself, not just the reporting:
+        // searching must never scan the whole storage for a common word.
+        val stack = ArrayDeque<File>()
+        roots().forEach { stack.addLast(it.dir) }
+        while (stack.isNotEmpty() && found < 200 && visited < 20_000) {
+            val dir = stack.removeLast()
+            val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            for (child in children) {
+                if (found >= 200 || visited >= 20_000) break
+                visited++
+                if (child.name.startsWith(".") || child.name == "Android") continue
+                if (child.name.contains(query, ignoreCase = true)) { addRow(c, child); found++ }
+                if (child.isDirectory) stack.addLast(child)
+            }
         }
         return c
     }
@@ -146,21 +168,33 @@ class OafDocuments : DocumentsProvider() {
 
     override fun openDocumentThumbnail(documentId: String, sizeHint: Point, signal: CancellationSignal?): android.content.res.AssetFileDescriptor {
         val f = fileFor(documentId)
-        val size = android.util.Size(sizeHint.x.coerceAtLeast(64), sizeHint.y.coerceAtLeast(64))
-        val bmp = if (mimeOf(f).startsWith("video/")) android.media.ThumbnailUtils.createVideoThumbnail(f, size, signal)
-        else android.media.ThumbnailUtils.createImageThumbnail(f, size, signal)
-        val out = File(context!!.cacheDir, "doc-thumbs").apply { mkdirs() }.let { File(it, "${f.path.hashCode().toUInt()}.jpg") }
-        out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+        val size = android.util.Size(sizeHint.x.coerceIn(64, 1024), sizeHint.y.coerceIn(64, 1024))
+        val bmp = (if (mimeOf(f).startsWith("video/")) android.media.ThumbnailUtils.createVideoThumbnail(f, size, signal)
+        else android.media.ThumbnailUtils.createImageThumbnail(f, size, signal))
+            ?: throw FileNotFoundException(f.name)
+        val dir = File(context!!.cacheDir, "doc-thumbs").apply { mkdirs() }
+        // Keep the thumbnail cache bounded: drop the oldest past a few hundred.
+        runCatching {
+            val old = dir.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+            if (old.size > 300) old.take(old.size - 300).forEach { it.delete() }
+        }
+        val out = File(dir, "${f.path.hashCode().toUInt()}-${f.length()}-${f.lastModified()}.jpg")
+        val tmp = File(dir, out.name + ".part-" + System.nanoTime())
+        try {
+            tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+            if (!tmp.renameTo(out)) { out.delete(); if (!tmp.renameTo(out)) throw FileNotFoundException(f.name) }
+        } finally { tmp.delete() }
         return android.content.res.AssetFileDescriptor(ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY), 0, android.content.res.AssetFileDescriptor.UNKNOWN_LENGTH)
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = runCatching {
-        if (parentDocumentId == TOP) documentId != TOP else fileFor(documentId).path.startsWith(fileFor(parentDocumentId).path + "/")
+        if (parentDocumentId == TOP) documentId != TOP && runCatching { fileFor(documentId) }.isSuccess
+        else fileFor(documentId).canonicalPath.startsWith(fileFor(parentDocumentId).canonicalPath + "/")
     }.getOrDefault(false)
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val dir = fileFor(parentDocumentId)
-        val clean = displayName.replace('/', '_')
+        val clean = displayName.replace('/', '_').replace('\\', '_').trim().takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: "_" 
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
         val wanted = if (mimeType != Document.MIME_TYPE_DIR && ext != null && !clean.endsWith(".$ext", true)) "$clean.$ext" else clean
         val f = com.prempoddar.oaf.files.FileOps.freeName(dir, wanted)
@@ -171,14 +205,20 @@ class OafDocuments : DocumentsProvider() {
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val f = fileFor(documentId)
-        val target = File(f.parentFile, displayName.replace('/', '_'))
+        if (isRoot(f)) throw FileNotFoundException(message(R.string.sys_documents_couldnt_rename, f.name))
+        val clean = displayName.replace('/', '_').replace('\\', '_').trim()
+        if (clean.isEmpty() || clean == "." || clean == "..") throw FileNotFoundException(message(R.string.sys_documents_couldnt_rename, f.name))
+        val target = File(f.parentFile, clean)
         if (target.exists() || !f.renameTo(target)) throw FileNotFoundException(message(R.string.sys_documents_couldnt_rename, f.name))
         return target.absolutePath
     }
 
     override fun deleteDocument(documentId: String) {
         val f = fileFor(documentId)
-        if (!f.deleteRecursively()) throw FileNotFoundException(message(R.string.sys_documents_couldnt_delete, f.name))
+        if (isRoot(f)) throw FileNotFoundException(message(R.string.sys_documents_couldnt_delete, f.name))
+        // A symlink is removed itself, never the contents it points at.
+        val ok = if (java.nio.file.Files.isSymbolicLink(f.toPath())) f.delete() else f.deleteRecursively()
+        if (!ok && f.exists()) throw FileNotFoundException(message(R.string.sys_documents_couldnt_delete, f.name))
     }
 
     override fun getDocumentType(documentId: String): String = if (documentId == TOP) Document.MIME_TYPE_DIR else mimeOf(fileFor(documentId))

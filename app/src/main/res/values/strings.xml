@@ -295,6 +295,7 @@
     <string name="browser_preview_pair">%1$s  →  %2$s</string>
     <string name="browser_conflict_title">“%1$s” is already here</string>
     <string name="browser_conflict_body">Replace it (the old one goes to the bin), skip this item, or keep both with a new name.</string>
+    <string name="browser_remote_replace_body">Replace what\'s on the server, or skip the files that are already there?</string>
     <string name="browser_do_for_every_clash">Do this for every clash</string>
     <string name="browser_skip_action">Skip</string>
     <string name="browser_keep_both">Keep both</string>
@@ -1006,6 +1007,15 @@
     <string name="media_save_picture_failed">Couldn\'t save the picture</string>
     <string name="media_image_decode_failed">This image couldn\'t be decoded</string>
     <string name="media_saved">Saved</string>
+    <string name="media_cleartext_http">This link uses http, which Android blocks. Try the same link with https.</string>
+    <string name="media_pip_unavailable">Picture in picture is not available on this phone</string>
+    <string name="media_cant_connect_player">Couldn\'t connect to the player</string>
+    <string name="editor_downscaled_warning">This picture is %1$d × %2$d. The editor works on a copy up to 4096 pixels across, so saving will make it smaller. The original stays as it is.</string>
+    <string name="editor_resize_too_large">That size is too large. Keep the picture under 64 megapixels.</string>
+    <string name="editor_op_failed">That edit could not be done</string>
+    <string name="editor_image_too_large_memory">Not enough memory for that edit. Try a smaller size.</string>
+    <string name="pdf_image_unsupported">One of the pictures could not be read, so no PDF was made</string>
+    <string name="sys_pdf_no_access_downloads">OAF cannot write to Downloads/OAF PDF. Give OAF access to all files, then try again.</string>
     <string name="media_convert_failed">Couldn\'t convert this picture</string>
     <string name="media_rotate">Rotate</string>
     <string name="media_save_as">Save as %1$s…</string>
@@ -1497,4 +1507,9 @@
     <string name="editor_smart_play_services_unavailable">This needs Google Play services, which isn\'t available.</string>
     <string name="info_font_postscript">PostScript</string>
     <string name="info_font_sample_text">The quick brown fox jumps over the lazy dog</string>
+    <string name="sys_doc_part_too_large">This document is too large to open safely.</string>
+    <string name="sys_sheet_too_large_export">This sheet is too large to export.</string>
+    <string name="sys_archive_too_large">This archive expands to more than %1$d MB, so it wasn\'t extracted</string>
+    <string name="sys_remote_already_exists">“%1$s” already exists on the server</string>
+    <string name="sys_password_unreadable">The saved password couldn\'t be read. Enter it again.</string>
 </resources>

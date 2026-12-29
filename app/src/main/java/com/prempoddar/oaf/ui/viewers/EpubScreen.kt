@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private fun hex(c: Color) = "#%06X".format(0xFFFFFF and c.toArgb())
+private fun hex(c: Color) = "#%06X".format(java.util.Locale.US, 0xFFFFFF and c.toArgb())
 
 /** The book's own styles stay, but colours and type follow OAF so every book reads comfortably. */
 private fun readerCss(p: Paper, scale: Float) = """
@@ -98,18 +99,19 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
             runCatching { Epub.open(source.local(context), File(context.cacheDir, "epub/${source.uri.toString().hashCode().toUInt()}")) }
         }
     }
-    var chapter by remember { mutableIntStateOf(-1) }
-    var restoreFraction by remember { mutableFloatStateOf(0f) }
+    var chapter by rememberSaveable(source.uri.toString()) { mutableIntStateOf(-1) }
+    var restoreFraction by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(0f) }
     var fragment by remember { mutableStateOf<String?>(null) }
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(1f) }
     var contents by remember { mutableStateOf(false) }
     val key = source.uri.toString()
 
     // Position is saved as chapter × 1000 + how far through it, in thousandths.
     LaunchedEffect(book) {
-        if (book?.isSuccess == true && chapter < 0) {
+        val chapters = book?.getOrNull()?.chapters
+        if (!chapters.isNullOrEmpty() && chapter < 0) {
             val saved = runCatching { AppGraph.prefs.position(key) }.getOrDefault(0)
-            chapter = (saved / 1000).coerceIn(0, book!!.getOrThrow().chapters.lastIndex)
+            chapter = (saved / 1000).coerceIn(0, chapters.lastIndex)
             restoreFraction = (saved % 1000) / 1000f
         }
     }
@@ -143,8 +145,8 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
     ) {
         when {
             book == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            b == null -> ViewerError(source.name, book?.exceptionOrNull()?.message ?: stringResource(R.string.viewer_couldnt_open_book), onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
-            chapter >= 0 -> {
+            b == null || b.chapters.isEmpty() -> ViewerError(source.name, book?.exceptionOrNull()?.message ?: stringResource(R.string.viewer_couldnt_open_book), onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            chapter in b.chapters.indices -> {
                 val file = b.chapters[chapter].file
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -152,6 +154,8 @@ fun EpubScreen(source: DocSource, onBack: () -> Unit) {
                         WebView(ctx).also { com.prempoddar.oaf.data.AppLocale.reapply(ctx) }.apply {
                             settings.javaScriptEnabled = false
                             settings.allowFileAccess = true
+                            settings.allowFileAccessFromFileURLs = false
+                            settings.allowUniversalAccessFromFileURLs = false
                             settings.allowContentAccess = false
                             settings.blockNetworkLoads = true
                             settings.builtInZoomControls = false

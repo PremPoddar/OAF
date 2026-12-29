@@ -69,8 +69,14 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     var tick by remember { mutableIntStateOf(0) }
     var confirmEmpty by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Bin.Item?>(null) }
-    val items by produceState<List<Bin.Item>>(emptyList(), tick) { value = withContext(Dispatchers.IO) { AppGraph.bin.items().sortedByDescending { it.deletedAt } } }
-    fun io(block: () -> Unit) = scope.launch { withContext(Dispatchers.IO) { block() }; tick++ }
+    val items by produceState<List<Bin.Item>>(emptyList(), tick) {
+        value = withContext(Dispatchers.IO) { runCatching { AppGraph.bin.items().sortedByDescending { it.deletedAt } }.getOrDefault(emptyList()) }
+    }
+    fun io(block: () -> Unit) = scope.launch {
+        val ok = withContext(Dispatchers.IO) { runCatching { block() }.isSuccess }
+        tick++
+        if (!ok) snackbar.showSnackbar(context.getString(R.string.browser_that_didnt_work))
+    }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(Modifier.fillMaxSize().background(paper.page)) {
         Column(Modifier.fillMaxSize().padding(top = top)) {
@@ -90,12 +96,16 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
                         }
                         TextButton(onClick = tap {
                             scope.launch {
-                                val target = withContext(Dispatchers.IO) { AppGraph.bin.restore(item) }
+                                val target = withContext(Dispatchers.IO) { runCatching { AppGraph.bin.restore(item) }.getOrNull() }
                                 tick++
-                                val folder = target.parentFile?.name.orEmpty()
-                                val message = if (target.name == item.name) context.getString(R.string.browser_restored_to, folder) else context.getString(R.string.browser_restored_as, target.name, folder)
-                                val result = snackbar.showSnackbar(message, actionLabel = context.getString(R.string.browser_show_in_folder))
-                                if (result == SnackbarResult.ActionPerformed) onShow(target)
+                                if (target == null) {
+                                    snackbar.showSnackbar(context.getString(R.string.browser_that_didnt_work))
+                                } else {
+                                    val folder = target.parentFile?.name.orEmpty()
+                                    val message = if (target.name == item.name) context.getString(R.string.browser_restored_to, folder) else context.getString(R.string.browser_restored_as, target.name, folder)
+                                    val result = snackbar.showSnackbar(message, actionLabel = context.getString(R.string.browser_show_in_folder))
+                                    if (result == SnackbarResult.ActionPerformed) onShow(target)
+                                }
                             }
                         }) { Text(stringResource(R.string.browser_restore)) }
                         TextButton(onClick = tap { confirmDelete = item }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
@@ -116,9 +126,9 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
             onConfirm = {
                 confirmDelete = null
                 scope.launch {
-                    withContext(Dispatchers.IO) { AppGraph.bin.purge(item) }
+                    val ok = withContext(Dispatchers.IO) { runCatching { AppGraph.bin.purge(item) }.isSuccess }
                     tick++
-                    snackbar.showSnackbar(context.getString(R.string.browser_deleted_name, item.name))
+                    snackbar.showSnackbar(if (ok) context.getString(R.string.browser_deleted_name, item.name) else context.getString(R.string.browser_that_didnt_work))
                 }
             },
         )
@@ -138,7 +148,10 @@ fun BinScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
 fun StorageScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
     val context = LocalContext.current
     val paper = LocalPaper.current
-    val usage by produceState<Storage.Usage?>(null) { value = withContext(Dispatchers.IO) { Storage.usage(context) } }
+    var usageTick by remember { mutableIntStateOf(0) }
+    val usage by produceState<Storage.Usage?>(null, usageTick) {
+        value = withContext(Dispatchers.IO) { runCatching { Storage.usage(context) }.getOrNull() }
+    }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Column(Modifier.fillMaxSize().background(paper.page).verticalScroll(rememberScrollState()).padding(top = top)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,13 +184,13 @@ fun StorageScreen(onBack: () -> Unit, onShow: (File) -> Unit = {}) {
                 }
             }
         }
-        CleanUpSection(onShow)
+        CleanUpSection(onShow) { usageTick++ }
     }
 }
 
 /** Suggestions for freeing space: found on request, each one sent to the bin with a tap. */
 @Composable
-private fun CleanUpSection(onShow: (File) -> Unit) {
+private fun CleanUpSection(onShow: (File) -> Unit, onChanged: () -> Unit = {}) {
     val paper = LocalPaper.current
     val scope = rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
@@ -190,13 +203,18 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
         gone = emptySet()
         scanning = true
         scope.launch {
-            report = withContext(Dispatchers.IO) { CleanUp.scan(android.os.Environment.getExternalStorageDirectory()) }
+            report = withContext(Dispatchers.IO) { runCatching { CleanUp.scan(android.os.Environment.getExternalStorageDirectory()) }.getOrNull() }
             scanning = false
         }
     }
     fun toBin(f: File) = scope.launch {
-        withContext(Dispatchers.IO) { runCatching { AppGraph.bin.delete(f) } }
-        gone = gone + f.path
+        // Only claim it's gone when it really went.
+        val ok = withContext(Dispatchers.IO) { runCatching { AppGraph.bin.delete(f) }.isSuccess }
+        if (ok) { gone = gone + f.path; onChanged() }
+    }
+    val sizes by produceState<Map<String, Long>>(emptyMap(), report) {
+        val rep = report
+        value = if (rep == null) emptyMap() else withContext(Dispatchers.IO) { (rep.large + rep.installers).associate { it.path to it.length() } }
     }
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(stringResource(R.string.browser_free_up_space), style = MaterialTheme.typography.titleLarge)
@@ -232,7 +250,7 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
 
         if (r.large.isNotEmpty()) {
             Heading(stringResource(R.string.browser_big_files), stringResource(R.string.browser_big_files_note, humanSize(CleanUp.LARGE_BYTES)))
-            r.large.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(it.length()), where(it))) }
+            r.large.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(sizes[it.path] ?: 0L), where(it))) }
         }
         val dupes = r.duplicates.map { d -> d.copy(files = d.files.filter { it.path !in gone }) }.filter { it.files.size > 1 }
         if (dupes.isNotEmpty()) {
@@ -245,7 +263,7 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
         }
         if (r.installers.isNotEmpty()) {
             Heading(stringResource(R.string.browser_old_installers), stringResource(R.string.browser_old_installers_note))
-            r.installers.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(it.length()), where(it))) }
+            r.installers.forEach { FileLine(it, stringResource(R.string.browser_size_in_folder, humanSize(sizes[it.path] ?: 0L), where(it))) }
         }
         val empties = r.emptyFolders.filter { it.path !in gone }
         if (empties.isNotEmpty()) {
@@ -289,6 +307,7 @@ private fun CleanUpSection(onShow: (File) -> Unit) {
                                     // Nothing is inside them, so there's nothing for the bin to keep.
                                     val removed = withContext(Dispatchers.IO) { chosen.filter { it.delete() }.map { it.path } }
                                     gone = gone + removed
+                                    if (removed.isNotEmpty()) onChanged()
                                 }
                             },
                         ) { Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error) }

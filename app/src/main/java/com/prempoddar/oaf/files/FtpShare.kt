@@ -61,7 +61,12 @@ object FtpShare {
 
     fun settings(context: Context): StateFlow<FtpSettings?> {
         if (_settings.value == null) {
-            var s = runCatching { json.decodeFromString(FtpSettings.serializer(), file(context).readText()) }.getOrNull() ?: FtpSettings()
+            val f = file(context)
+            var s = runCatching { json.decodeFromString(FtpSettings.serializer(), f.readText()) }.getOrElse {
+                // Keep an unparsable file aside instead of silently wiping it.
+                if (f.exists()) runCatching { f.copyTo(File(context.filesDir, "ftp.json.bad"), overwrite = false) }
+                FtpSettings()
+            }
             // A password from the start, so the share is never open by accident.
             if (s.secret.isEmpty()) s = s.copy(secret = Secrets.encrypt(newPassword())).also { save(context, it) }
             _settings.value = s
@@ -71,7 +76,12 @@ object FtpShare {
 
     fun save(context: Context, s: FtpSettings) {
         _settings.value = s
-        file(context).writeText(json.encodeToString(FtpSettings.serializer(), s))
+        val target = file(context)
+        val tmp = File(context.filesDir, "ftp.json.part-" + System.nanoTime())
+        try {
+            tmp.writeText(json.encodeToString(FtpSettings.serializer(), s))
+            if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true) }
+        } finally { tmp.delete() }
     }
 
     fun password(s: FtpSettings): String = runCatching { Secrets.decrypt(s.secret) }.getOrDefault("")
@@ -92,7 +102,8 @@ object FtpShare {
             return
         }
         update { it.copy(error = null, starting = true) }
-        context.startForegroundService(Intent(context, FtpService::class.java))
+        runCatching { context.startForegroundService(Intent(context, FtpService::class.java)) }
+            .onFailure { update { s -> s.copy(starting = false, error = it.message) } }
     }
 
     fun stop(context: Context) {

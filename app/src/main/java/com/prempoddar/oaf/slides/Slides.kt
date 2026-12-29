@@ -105,7 +105,14 @@ object Slides {
 
     fun pptx(file: File): Deck {
         val zip = ZipFile(file)
-        fun bytes(path: String) = zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
+        try {
+        var total = 0L
+        fun bytes(path: String) = zip.getEntry(path)?.let { e ->
+            zip.getInputStream(e).use { com.prempoddar.oaf.xml.Xml.readCapped(it) }.also {
+                total += it.size
+                if (total > com.prempoddar.oaf.xml.Xml.MAX_TOTAL_BYTES) com.prempoddar.oaf.xml.Xml.tooLarge()
+            }
+        }
         fun part(path: String): Part? {
             val data = bytes(path) ?: return null
             val dir = path.substringBeforeLast('/', "")
@@ -127,10 +134,9 @@ object Slides {
             val layout = slide.rels.values.firstOrNull { it.contains("slideLayout") }?.let { part(it) }
             val masterPath = layout?.rels?.values?.firstOrNull { it.contains("slideMaster") }
             val (master, theme) = masterPath?.let { mp ->
-                masters.getOrPut(mp) {
-                    val m = part(mp)!!
+                masters[mp] ?: part(mp)?.let { m ->
                     val t = m.rels.values.firstOrNull { it.contains("theme") }?.let { part(it) }
-                    m to Theme(themeColors(t?.root, m.root.kid("clrMap")))
+                    (m to Theme(themeColors(t?.root, m.root.kid("clrMap")))).also { masters[mp] = it }
                 }
             } ?: (null to Theme(emptyMap()))
             val ph = HashMap<String, Pair<FloatArray?, Float?>>()
@@ -174,16 +180,32 @@ object Slides {
                 ?.firstOrNull { placeholderKey(it)?.startsWith("body") == true }?.let { sp -> paragraphs(sp, ctx, 12f).joinToString("\n") { p -> p.runs.joinToString("") { it.text } } }
             Slide(bg, shapes, notes?.takeIf { it.isNotBlank() }, bgImage)
         }
-        return Deck(width, height, slides, { path -> bytes(path) }, zip::close)
+        return Deck(width, height, slides, { path -> runCatching { bytes(path) }.getOrNull() }, zip::close)
+        } catch (e: Throwable) { zip.close(); throw e }
     }
 
     private const val R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
     private fun resolve(dir: String, target: String): String {
-        if (target.startsWith("/")) return target.substring(1)
+        if (target.startsWith("/")) return decode(target.substring(1))
         val stack = ArrayList(if (dir.isEmpty()) emptyList() else dir.split('/'))
-        target.split('/').forEach { seg -> when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg } }
+        target.split('/').forEach { raw ->
+            val seg = decode(raw)
+            when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg }
+        }
         return stack.joinToString("/")
+    }
+
+    /** Percent-decoding for part names; a stray % or + stays as it is. */
+    private fun decode(s: String): String {
+        if (!s.contains('%')) return s
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val hex = if (s[i] == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { bytes.write(hex); i += 3 } else { bytes.write(s[i].toString().toByteArray(Charsets.UTF_8)); i++ }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
     }
 
     /** Theme colours, with the master's map of text and background names (dark designs swap them). */
@@ -267,7 +289,8 @@ object Slides {
     private fun firstSize(sp: Element): Float? = sp.descendants("lvl1pPr").firstOrNull()?.kid("defRPr")?.getAttribute("sz")?.toFloatOrNull()?.div(100)
 
     /** Walks a shape tree. [map] places a group's children (child space → slide points). */
-    private fun tree(t: Element, part: Part, ctx: Context, out: MutableList<SlideShape>, skipPlaceholders: Boolean, map: (FloatArray) -> FloatArray = { it }) {
+    private fun tree(t: Element, part: Part, ctx: Context, out: MutableList<SlideShape>, skipPlaceholders: Boolean, map: (FloatArray) -> FloatArray = { it }, depth: Int = 0) {
+        if (depth > 50) return
         for (el in t.kids()) when (el.localName) {
             "sp" -> {
                 val key = placeholderKey(el)
@@ -312,20 +335,20 @@ object Slides {
             "grpSp" -> {
                 val x = el.kid("grpSpPr")?.kid("xfrm")
                 val off = x?.kid("off"); val ext = x?.kid("ext"); val chOff = x?.kid("chOff"); val chExt = x?.kid("chExt")
-                if (off == null || ext == null || chOff == null || chExt == null) { tree(el, part, ctx, out, skipPlaceholders, map); continue }
-                val ox = off.getAttribute("x").toFloat() / EMU; val oy = off.getAttribute("y").toFloat() / EMU
-                val cx = chOff.getAttribute("x").toFloat() / EMU; val cy = chOff.getAttribute("y").toFloat() / EMU
-                val sx = ext.getAttribute("cx").toFloat() / chExt.getAttribute("cx").toFloat().coerceAtLeast(1f)
-                val sy = ext.getAttribute("cy").toFloat() / chExt.getAttribute("cy").toFloat().coerceAtLeast(1f)
-                tree(el, part, ctx, out, skipPlaceholders) { b -> map(floatArrayOf(ox + (b[0] - cx) * sx, oy + (b[1] - cy) * sy, b[2] * sx, b[3] * sy)) }
+                if (off == null || ext == null || chOff == null || chExt == null) { tree(el, part, ctx, out, skipPlaceholders, map, depth + 1); continue }
+                val ox = (off.getAttribute("x").toFloatOrNull() ?: 0f) / EMU; val oy = (off.getAttribute("y").toFloatOrNull() ?: 0f) / EMU
+                val cx = (chOff.getAttribute("x").toFloatOrNull() ?: 0f) / EMU; val cy = (chOff.getAttribute("y").toFloatOrNull() ?: 0f) / EMU
+                val sx = (ext.getAttribute("cx").toFloatOrNull() ?: 0f) / (chExt.getAttribute("cx").toFloatOrNull() ?: 0f).coerceAtLeast(1f)
+                val sy = (ext.getAttribute("cy").toFloatOrNull() ?: 0f) / (chExt.getAttribute("cy").toFloatOrNull() ?: 0f).coerceAtLeast(1f)
+                tree(el, part, ctx, out, skipPlaceholders, { b -> map(floatArrayOf(ox + (b[0] - cx) * sx, oy + (b[1] - cy) * sy, b[2] * sx, b[3] * sy)) }, depth + 1)
             }
             "graphicFrame" -> {
                 val xf = el.kid("xfrm") ?: continue
                 val off = xf.kid("off") ?: continue; val ext = xf.kid("ext") ?: continue
-                val box = map(floatArrayOf(off.getAttribute("x").toFloat() / EMU, off.getAttribute("y").toFloat() / EMU, ext.getAttribute("cx").toFloat() / EMU, ext.getAttribute("cy").toFloat() / EMU))
+                val box = map(floatArrayOf((off.getAttribute("x").toFloatOrNull() ?: 0f) / EMU, (off.getAttribute("y").toFloatOrNull() ?: 0f) / EMU, (ext.getAttribute("cx").toFloatOrNull() ?: 0f) / EMU, (ext.getAttribute("cy").toFloatOrNull() ?: 0f) / EMU))
                 val tbl = el.descendants("tbl").firstOrNull()
                 if (tbl != null) {
-                    val cols = tbl.kid("tblGrid")?.kids("gridCol").orEmpty().map { it.getAttribute("w").toFloat() / EMU * (box[2] / ((xf.kid("ext")!!.getAttribute("cx").toFloat() / EMU).coerceAtLeast(1f))) }
+                    val cols = tbl.kid("tblGrid")?.kids("gridCol").orEmpty().map { (it.getAttribute("w").toFloatOrNull() ?: 0f) / EMU * (box[2] / (((ext.getAttribute("cx").toFloatOrNull() ?: 0f) / EMU).coerceAtLeast(1f))) }
                     val rows = tbl.kids("tr").map { tr -> tr.kids("tc").map { tc -> paragraphs(tc, ctx, ctx.otherSize) } }
                     out += SlideShape.Table(box[0], box[1], box[2], box[3], cols, rows)
                 } else {
@@ -390,7 +413,14 @@ object Slides {
 
     fun odp(file: File): Deck {
         val zip = ZipFile(file)
-        fun bytes(path: String) = zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
+        try {
+        var total = 0L
+        fun bytes(path: String) = zip.getEntry(path)?.let { e ->
+            zip.getInputStream(e).use { com.prempoddar.oaf.xml.Xml.readCapped(it) }.also {
+                total += it.size
+                if (total > com.prempoddar.oaf.xml.Xml.MAX_TOTAL_BYTES) com.prempoddar.oaf.xml.Xml.tooLarge()
+            }
+        }
         val content = Xml.parse(bytes("content.xml") ?: error(SysText.get(AppR.string.sys_not_opendocument_presentation, "Not an OpenDocument presentation"))).documentElement
         val styles = bytes("styles.xml")?.let { Xml.parse(it).documentElement }
         val layout = styles?.getElementsByTagNameNS(STYLE, "page-layout-properties")?.item(0) as? Element
@@ -414,11 +444,12 @@ object Slides {
             val page = pages.item(i) as Element
             val shapes = ArrayList<SlideShape>()
             var notes: String? = null
-            fun walk(parent: Element) {
+            fun walk(parent: Element, depth: Int = 0) {
+                if (depth > 50) return
                 for (el in parent.kids()) {
                     if (el.localName == "notes") { notes = el.descendants("p").joinToString("\n") { it.textContent }.takeIf { it.isNotBlank() }; continue }
                     if (el.namespaceURI != DRAW) continue
-                    if (el.localName == "g") { walk(el); continue }
+                    if (el.localName == "g") { walk(el, depth + 1); continue }
                     val x = length(el.getAttributeNS(SVG, "x")) ?: 0f; val y = length(el.getAttributeNS(SVG, "y")) ?: 0f
                     val w = length(el.getAttributeNS(SVG, "width")) ?: continue; val h = length(el.getAttributeNS(SVG, "height")) ?: continue
                     val image = el.kids("image").firstOrNull()?.getAttributeNS(XLINK, "href")
@@ -430,16 +461,17 @@ object Slides {
                     val paras = ArrayList<SPara>()
                     fun para(p: Element, level: Int, bullet: String?) {
                         val runs = ArrayList<SRun>()
-                        fun inline(e: Element, size: Float, bold: Boolean) {
+                        fun inline(e: Element, size: Float, bold: Boolean, depth: Int = 0) {
+                            if (depth > 100) return
                             var n = e.firstChild
                             while (n != null) {
                                 if (n.nodeType == org.w3c.dom.Node.TEXT_NODE) runs += SRun(n.nodeValue, size, bold)
                                 else if (n is Element) when (n.localName) {
-                                    "span" -> (textSizes[n.getAttributeNS(TEXT, "style-name")] ?: (null to false)).let { (s, b) -> inline(n, s ?: size, b || bold) }
-                                    "s" -> runs += SRun(" ", size)
+                                    "span" -> (textSizes[n.getAttributeNS(TEXT, "style-name")] ?: (null to false)).let { (s, b) -> inline(n, s ?: size, b || bold, depth + 1) }
+                                    "s" -> runs += SRun(" ".repeat((n.getAttributeNS(TEXT, "c").toIntOrNull() ?: 1).coerceIn(0, 10_000)), size)
                                     "tab" -> runs += SRun("\t", size)
                                     "line-break" -> runs += SRun("\n", size)
-                                    else -> inline(n, size, bold)
+                                    else -> inline(n, size, bold, depth + 1)
                                 }
                                 n = n.nextSibling
                             }
@@ -449,6 +481,7 @@ object Slides {
                         paras += SPara(runs.ifEmpty { listOf(SRun("", base)) }, if (isTitle) "ctr" else "l", level, bullet)
                     }
                     fun list(l: Element, level: Int) {
+                        if (level > 50) return
                         l.kids("list-item").forEach { item ->
                             item.kids().forEach { k -> when (k.localName) { "p", "h" -> para(k, level, if (cls == "outline" || l.hasAttribute("text:style-name")) "•" else "${++number}."); "list" -> list(k, level + 1) } }
                         }
@@ -463,13 +496,16 @@ object Slides {
             walk(page)
             Slide(fills[page.getAttributeNS(DRAW, "style-name")], shapes, notes)
         }
-        return Deck(width, height, slides, { path -> bytes(path) }, zip::close)
+        return Deck(width, height, slides, { path -> runCatching { bytes(path) }.getOrNull() }, zip::close)
+        } catch (e: Throwable) { zip.close(); throw e }
     }
 
     // ---------------------------------------------------------------- PowerPoint 97–2003 (.ppt)
 
     /** Text only: each slide's title and body laid out simply. */
-    fun ppt(file: File): Deck = file.inputStream().use { input ->
+    fun ppt(file: File): Deck {
+        if (file.length() > com.prempoddar.oaf.xml.Xml.MAX_PART_BYTES) com.prempoddar.oaf.xml.Xml.tooLarge()
+        return file.inputStream().use { input ->
         HSLFSlideShow(input).use { show ->
             val w = 720f; val h = 540f
             val slides = show.slides.map { slide ->
@@ -487,5 +523,6 @@ object Slides {
             }
             Deck(w, h, slides, { null })
         }
+    }
     }
 }

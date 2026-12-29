@@ -3,6 +3,8 @@ package com.prempoddar.oaf.data
 import androidx.annotation.StringRes
 import com.prempoddar.oaf.R
 import com.prempoddar.oaf.ui.design.Appearance
+import androidx.datastore.core.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
@@ -10,7 +12,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -74,11 +78,15 @@ data class OafSettings(
     val viewerModes: Map<String, Appearance.Mode> = emptyMap(),
     /** Searches typed in the browser, newest first. */
     val recentSearches: List<String> = emptyList(),
-    /** OAF's own language; mirrored in AppLocale, which is what wraps contexts. */
-    val language: AppLanguage = AppLanguage.SYSTEM,
+    // The language lives in AppLocale alone, which is what wraps contexts.
 )
 
-private val Context.dataStore by preferencesDataStore("settings")
+// A corrupt settings file must not crash every launch: DataStore replaces an unreadable
+// file with empty preferences (defaults) instead of throwing on every read.
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 class Prefs(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -110,38 +118,43 @@ class Prefs(private val context: Context) {
         val viewerModes = stringPreferencesKey("file_viewer_modes")
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val recentSearches = stringPreferencesKey("recent_searches")
-        val language = stringPreferencesKey("language")
     }
 
-    val settings: Flow<OafSettings> = context.dataStore.data.map { it.toSettings() }
+    // Any other read failure (I/O error) also falls back to defaults rather than crashing.
+    val settings: Flow<OafSettings> = context.dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { it.toSettings() }
     suspend fun current() = settings.first()
 
     suspend fun update(f: (OafSettings) -> OafSettings) {
-        context.dataStore.edit { p ->
-            val n = f(p.toSettings())
-            p[K.theme] = n.appearance.mode.name
-            p[K.dynamic] = n.appearance.dynamic
-            p[K.black] = n.appearance.pureBlack
-            p[K.look] = n.appearance.extras()
-            n.appearance.accent?.let { p[K.accent] = it } ?: p.remove(K.accent)
-            p[K.foldersFirst] = n.foldersFirst
-            p[K.confirmDelete] = n.confirmDelete
-            p[K.sort] = n.sort.name
-            p[K.descending] = n.descending
-            p[K.sorts] = SortMap.encode(n.sorts)
-            p[K.viewerMode] = n.viewerMode.name
-            p[K.hidden] = n.showHidden
-            p[K.grid] = n.grid
-            p[K.recents] = json.encodeToString(recentList, n.recents.take(MAX_RECENTS))
-            p[K.favourites] = json.encodeToString(strings, n.favourites)
-            p[K.thumbnails] = n.thumbnails
-            p[K.thumbsOff] = n.thumbsOff.joinToString(",") { it.name }
-            p[K.autoUpdate] = n.autoUpdate
-            p[K.grids] = json.encodeToString(boolMap, n.grids)
-            p[K.viewerModes] = json.encodeToString(stringMap, n.viewerModes.mapValues { it.value.name })
-            p[K.keepScreenOn] = n.keepScreenOn
-            p[K.recentSearches] = json.encodeToString(strings, n.recentSearches)
-            p[K.language] = n.language.name
+        try {
+            context.dataStore.edit { p ->
+                val n = f(p.toSettings())
+                p[K.theme] = n.appearance.mode.name
+                p[K.dynamic] = n.appearance.dynamic
+                p[K.black] = n.appearance.pureBlack
+                p[K.look] = n.appearance.extras()
+                n.appearance.accent?.let { p[K.accent] = it } ?: p.remove(K.accent)
+                p[K.foldersFirst] = n.foldersFirst
+                p[K.confirmDelete] = n.confirmDelete
+                p[K.sort] = n.sort.name
+                p[K.descending] = n.descending
+                p[K.sorts] = SortMap.encode(n.sorts)
+                p[K.viewerMode] = n.viewerMode.name
+                p[K.hidden] = n.showHidden
+                p[K.grid] = n.grid
+                p[K.recents] = json.encodeToString(recentList, n.recents.take(MAX_RECENTS))
+                p[K.favourites] = json.encodeToString(strings, n.favourites)
+                p[K.thumbnails] = n.thumbnails
+                p[K.thumbsOff] = n.thumbsOff.joinToString(",") { it.name }
+                p[K.autoUpdate] = n.autoUpdate
+                p[K.grids] = json.encodeToString(boolMap, n.grids)
+                p[K.viewerModes] = json.encodeToString(stringMap, n.viewerModes.mapValues { it.value.name })
+                p[K.keepScreenOn] = n.keepScreenOn
+                p[K.recentSearches] = json.encodeToString(strings, n.recentSearches)
+                }
+        } catch (e: IOException) {
+            // Settings could not be read or written; keep running on defaults / last values.
         }
     }
 
@@ -156,35 +169,37 @@ class Prefs(private val context: Context) {
         s.copy(recents = s.recents.map { if (it.uri == uri) it.copy(position = position) else it })
     }
 
+    /** A stored value, or null when absent or stored under a different type (which throws). */
+    private fun <T> Preferences.safe(key: Preferences.Key<T>): T? = runCatching { this[key] }.getOrNull()
+
     private fun Preferences.toSettings(): OafSettings {
         val d = OafSettings()
         return OafSettings(
             appearance = Appearance(
-                mode = this[K.theme]?.let { runCatching { Appearance.Mode.valueOf(it) }.getOrNull() } ?: Appearance.Mode.SYSTEM,
-                dynamic = this[K.dynamic] ?: false,
-                accent = this[K.accent],
-                pureBlack = this[K.black] ?: false,
-            ).withExtras(this[K.look]),
-            foldersFirst = this[K.foldersFirst] ?: d.foldersFirst,
-            confirmDelete = this[K.confirmDelete] ?: d.confirmDelete,
-            sort = this[K.sort]?.let { runCatching { SortBy.valueOf(it) }.getOrNull() } ?: d.sort,
+                mode = safe(K.theme)?.let { runCatching { Appearance.Mode.valueOf(it) }.getOrNull() } ?: Appearance.Mode.SYSTEM,
+                dynamic = safe(K.dynamic) ?: false,
+                accent = safe(K.accent),
+                pureBlack = safe(K.black) ?: false,
+            ).withExtras(safe(K.look)),
+            foldersFirst = safe(K.foldersFirst) ?: d.foldersFirst,
+            confirmDelete = safe(K.confirmDelete) ?: d.confirmDelete,
+            sort = safe(K.sort)?.let { runCatching { SortBy.valueOf(it) }.getOrNull() } ?: d.sort,
             // Before there was a direction, dates and sizes always listed the newest and largest first.
-            descending = this[K.descending] ?: (this[K.sort] == SortBy.DATE.name || this[K.sort] == SortBy.SIZE.name),
-            sorts = SortMap.decode(this[K.sorts]),
-            viewerMode = this[K.viewerMode]?.let { runCatching { Appearance.Mode.valueOf(it) }.getOrNull() } ?: d.viewerMode,
-            showHidden = this[K.hidden] ?: d.showHidden,
-            grid = this[K.grid] ?: d.grid,
-            recents = this[K.recents]?.let { runCatching { json.decodeFromString(recentList, it) }.getOrNull() } ?: d.recents,
-            favourites = this[K.favourites]?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.favourites,
-            thumbnails = this[K.thumbnails] ?: d.thumbnails,
-            thumbsOff = this[K.thumbsOff].orEmpty().split(',').mapNotNull { n -> ThumbType.entries.firstOrNull { it.name == n } }.toSet(),
-            autoUpdate = this[K.autoUpdate] ?: d.autoUpdate,
-            grids = this[K.grids]?.let { runCatching { json.decodeFromString(boolMap, it) }.getOrNull() } ?: d.grids,
-            viewerModes = this[K.viewerModes]?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }
+            descending = safe(K.descending) ?: (safe(K.sort) == SortBy.DATE.name || safe(K.sort) == SortBy.SIZE.name),
+            sorts = SortMap.decode(safe(K.sorts)),
+            viewerMode = safe(K.viewerMode)?.let { runCatching { Appearance.Mode.valueOf(it) }.getOrNull() } ?: d.viewerMode,
+            showHidden = safe(K.hidden) ?: d.showHidden,
+            grid = safe(K.grid) ?: d.grid,
+            recents = safe(K.recents)?.let { runCatching { json.decodeFromString(recentList, it) }.getOrNull() } ?: d.recents,
+            favourites = safe(K.favourites)?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.favourites,
+            thumbnails = safe(K.thumbnails) ?: d.thumbnails,
+            thumbsOff = safe(K.thumbsOff).orEmpty().split(',').mapNotNull { n -> ThumbType.entries.firstOrNull { it.name == n } }.toSet(),
+            autoUpdate = safe(K.autoUpdate) ?: d.autoUpdate,
+            grids = safe(K.grids)?.let { runCatching { json.decodeFromString(boolMap, it) }.getOrNull() } ?: d.grids,
+            viewerModes = safe(K.viewerModes)?.let { runCatching { json.decodeFromString(stringMap, it) }.getOrNull() }
                 ?.mapNotNull { (uri, name) -> Appearance.Mode.entries.firstOrNull { it.name == name }?.let { uri to it } }?.toMap() ?: d.viewerModes,
-            keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
-            recentSearches = this[K.recentSearches]?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.recentSearches,
-            language = this[K.language]?.let { n -> AppLanguage.entries.firstOrNull { it.name == n } } ?: d.language,
+            keepScreenOn = safe(K.keepScreenOn) ?: d.keepScreenOn,
+            recentSearches = safe(K.recentSearches)?.let { runCatching { json.decodeFromString(strings, it) }.getOrNull() } ?: d.recentSearches,
         )
     }
 

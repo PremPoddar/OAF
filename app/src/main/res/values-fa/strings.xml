@@ -295,6 +295,7 @@
     <string name="browser_preview_pair">%1$s  ←  %2$s</string>
     <string name="browser_conflict_title">«%1$s» از قبل اینجا هست</string>
     <string name="browser_conflict_body">آن را جایگزین کنید (قدیمی به سطل زباله می‌رود)، از این مورد بگذرید، یا هر دو را با نام جدید نگه دارید.</string>
+    <string name="browser_remote_replace_body">آنچه روی سرور است جایگزین شود، یا فایل‌هایی که از قبل آنجا هستند رد شوند؟</string>
     <string name="browser_do_for_every_clash">برای همه‌ی تداخل‌ها همین کار را بکن</string>
     <string name="browser_skip_action">رد کردن</string>
     <string name="browser_keep_both">هر دو را نگه دار</string>
@@ -1006,6 +1007,15 @@
     <string name="media_save_picture_failed">ذخیره‌ی عکس ممکن نشد</string>
     <string name="media_image_decode_failed">این تصویر قابل خواندن نبود</string>
     <string name="media_saved">ذخیره شد</string>
+    <string name="media_cleartext_http">این پیوند http است و اندروید آن را مسدود می‌کند. همان پیوند را با https امتحان کنید.</string>
+    <string name="media_pip_unavailable">تصویر در تصویر روی این گوشی در دسترس نیست</string>
+    <string name="media_cant_connect_player">اتصال به پخش‌کننده ممکن نشد</string>
+    <string name="editor_downscaled_warning">اندازه‌ی این تصویر %1$d × %2$d است. ویرایشگر روی نسخه‌ای تا 4096 پیکسل کار می‌کند، پس ذخیره‌کردن آن را کوچک‌تر می‌کند. فایل اصلی دست‌نخورده می‌ماند.</string>
+    <string name="editor_resize_too_large">این اندازه خیلی بزرگ است. تصویر را زیر ۶۴ مگاپیکسل نگه دارید.</string>
+    <string name="editor_op_failed">این ویرایش انجام نشد</string>
+    <string name="editor_image_too_large_memory">حافظه برای این ویرایش کافی نیست. اندازه‌ی کوچک‌تری را امتحان کنید.</string>
+    <string name="pdf_image_unsupported">یکی از تصویرها خوانده نشد، پس PDF ساخته نشد</string>
+    <string name="sys_pdf_no_access_downloads">‏OAF نمی‌تواند در Downloads/OAF PDF بنویسد. دسترسی به همه‌ی فایل‌ها را به OAF بدهید و دوباره امتحان کنید.</string>
     <string name="media_convert_failed">تبدیل این تصویر ممکن نشد</string>
     <string name="media_rotate">چرخاندن</string>
     <string name="media_save_as">ذخیره به‌صورت %1$s…</string>
@@ -1497,4 +1507,9 @@
     <string name="editor_smart_play_services_unavailable">این کار به خدمات Google Play نیاز دارد که در دسترس نیست.</string>
     <string name="info_font_postscript">PostScript</string>
     <string name="info_font_sample_text">این یک متن نمونه برای دیدن شکل قلم است</string>
+    <string name="sys_doc_part_too_large">این سند برای باز شدن امن خیلی بزرگ است.</string>
+    <string name="sys_sheet_too_large_export">این صفحه برای خروجی گرفتن خیلی بزرگ است.</string>
+    <string name="sys_archive_too_large">این آرشیو بیش از %1$d مگابایت باز می‌شود، پس استخراج نشد</string>
+    <string name="sys_remote_already_exists">«%1$s» از قبل روی سرور هست</string>
+    <string name="sys_password_unreadable">رمز ذخیره‌شده خوانده نشد. آن را دوباره وارد کنید.</string>
 </resources>

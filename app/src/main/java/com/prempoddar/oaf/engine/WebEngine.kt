@@ -65,6 +65,7 @@ private class Bridge(private val read: () -> ByteArray, private val name: String
 }
 
 @SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
 @Composable
 private fun WebDocView(source: DocSource, page: String, label: String, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -74,9 +75,9 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
     var error by remember { mutableStateOf<String?>(null) }
     val theme = remember(paper) {
         JSONObject().put("dark", paper.dark)
-            .put("page", "#%06X".format(paper.page.toArgb() and 0xFFFFFF))
-            .put("ink", "#%06X".format(paper.ink.toArgb() and 0xFFFFFF))
-            .put("accent", "#%06X".format(paper.accent.toArgb() and 0xFFFFFF)).toString()
+            .put("page", "#%06X".format(java.util.Locale.US, paper.page.toArgb() and 0xFFFFFF))
+            .put("ink", "#%06X".format(java.util.Locale.US, paper.ink.toArgb() and 0xFFFFFF))
+            .put("accent", "#%06X".format(java.util.Locale.US, paper.accent.toArgb() and 0xFFFFFF)).toString()
     }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val tooBig = stringResource(R.string.sys_web_too_big, label)
@@ -85,6 +86,15 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
             settings.javaScriptEnabled = true
             settings.blockNetworkLoads = true
             settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            // The bundled page must not navigate away (a document could otherwise send it to a browser).
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    return !url.startsWith("file:///android_asset/web/")
+                }
+            }
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             setBackgroundColor(paper.page.toArgb())
@@ -99,7 +109,20 @@ private fun WebDocView(source: DocSource, page: String, label: String, onBack: (
                 Bridge(
                     read = {
                         if (source.size > WebEngine.MAX_BYTES) error(tooBig)
-                        source.open(context).use { it.readBytes() }
+                        // size can be -1/unknown, so the cap is enforced while reading, not just before.
+                        source.open(context).use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > WebEngine.MAX_BYTES) error(tooBig)
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
                     },
                     name = source.name, theme = theme,
                     onDone = { e -> post { loading = false; error = e } },

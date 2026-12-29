@@ -37,7 +37,9 @@ object Scanner {
 
     /** Copies the scanner's PDF into Documents/Scans; returns where it went. */
     fun keep(context: Context, pdf: Uri, prefix: String? = null): Uri? = runCatching {
-        val name = "${prefix ?: context.getString(R.string.sys_scan_file_name_prefix)} " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.getDefault()).format(Date()) + ".pdf"
+        // The date stays Gregorian with ASCII digits, whatever the app language: a Jalali
+        // date in Persian digits neither sorts nor reads as a date outside the app.
+        val name = "${prefix ?: context.getString(R.string.sys_scan_file_name_prefix)} " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date()) + ".pdf"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")

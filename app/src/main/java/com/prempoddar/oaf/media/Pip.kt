@@ -12,7 +12,9 @@ object Pip {
     /** Set while a video plays; the activity calls it when the user heads home. */
     var onLeave: (() -> Unit)? = null
 
-    fun enter(activity: Activity, width: Int, height: Int) {
+    /** True when picture-in-picture was entered; false when the phone does not offer it. */
+    fun enter(activity: Activity, width: Int, height: Int): Boolean {
+        if (!activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
         val ratio = if (width > 0 && height > 0) Rational(width, height).let {
             // Android refuses ratios beyond 2.39:1 either way.
             val r = width.toFloat() / height
@@ -22,6 +24,6 @@ object Pip {
                 else -> it
             }
         } else Rational(16, 9)
-        runCatching { activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }
+        return runCatching { activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build()) }.getOrDefault(false)
     }
 }

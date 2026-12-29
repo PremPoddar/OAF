@@ -46,7 +46,7 @@ import io.github.artcraftandroid.pdfcraft.R
 import io.github.artcraftandroid.pdfcraft.core.CommentInfo
 import io.github.artcraftandroid.pdfcraft.ui.AppViewModel
 import io.github.artcraftandroid.pdfcraft.ui.BarIcon
-import io.github.artcraftandroid.pdfcraft.ui.Inter
+import io.github.artcraftandroid.pdfcraft.ui.uiFace
 import io.github.artcraftandroid.pdfcraft.ui.LucideIcons
 import io.github.artcraftandroid.pdfcraft.ui.OpenDocument
 import io.github.artcraftandroid.pdfcraft.ui.PdfSheet
@@ -214,7 +214,7 @@ fun CommentPanel(vm: AppViewModel, doc: OpenDocument, c: CommentInfo) {
                 ) {
                     BasicTextField(
                         value = reply, onValueChange = { reply = it }, maxLines = 3,
-                        textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = colors.text),
+                        textStyle = TextStyle(fontFamily = uiFace, fontSize = 16.sp, color = colors.text),
                         cursorBrush = SolidColor(colors.toolAccent),
                         modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                         decorationBox = { inner ->

@@ -69,6 +69,6 @@ object CleanUp {
             val buf = ByteArray(64 * 1024)
             while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
         }
-        md.digest().joinToString("") { "%02x".format(it) }
+        md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }.getOrNull()
 }

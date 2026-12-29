@@ -10,6 +10,7 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
 import java.io.OutputStream
+import java.util.Locale
 import java.util.IdentityHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -146,8 +147,8 @@ class Numbering(private val nums: Map<String, Map<Int, Level>>) {
     data class Level(val format: String, val text: String, val start: Int, val pPr: Element? = null)
 
     fun level(numId: String, lvl: Int): Level? = when (numId) {
-        BULLET -> Level("bullet", listOf("•", "◦", "▪")[lvl % 3], 1)
-        DECIMAL -> Level("decimal", "%${lvl + 1}.", 1)
+        BULLET -> Level("bullet", listOf("•", "◦", "▪")[lvl.coerceIn(0, 8) % 3], 1)
+        DECIMAL -> Level("decimal", "%${lvl.coerceIn(0, 8) + 1}.", 1)
         else -> nums[numId]?.let { it[lvl] ?: it[0] }
     }
 
@@ -253,7 +254,13 @@ class DocxDoc internal constructor(
 object Docx {
     fun read(file: File): DocxDoc = ZipFile(file).use { zip ->
         val parts = LinkedHashMap<String, ByteArray>()
-        zip.entries().asSequence().filter { !it.isDirectory }.forEach { e -> parts[e.name] = zip.getInputStream(e).use { it.readBytes() } }
+        var total = 0L
+        zip.entries().asSequence().filter { !it.isDirectory }.forEach { e ->
+            val data = zip.getInputStream(e).use { Xml.readCapped(it) }
+            total += data.size
+            if (total > Xml.MAX_TOTAL_BYTES) Xml.tooLarge()
+            parts[e.name] = data
+        }
         read(parts)
     }
 
@@ -262,7 +269,7 @@ object Docx {
 
     fun read(parts: LinkedHashMap<String, ByteArray>): DocxDoc {
         val docPath = parts["_rels/.rels"]?.let { Xml.parse(it) }?.documentElement?.kids("Relationship")
-            ?.firstOrNull { it.getAttribute("Type").endsWith("/officeDocument") }?.getAttribute("Target")?.removePrefix("/") ?: "word/document.xml"
+            ?.firstOrNull { it.getAttribute("Type").endsWith("/officeDocument") }?.getAttribute("Target")?.let { resolve("", it) } ?: "word/document.xml"
         val dom = Xml.parse(parts[docPath] ?: error(SysText.get(AppR.string.sys_not_word_document, "Not a Word document")))
         val rels = rels(parts, docPath)
         val styles = DocStyles.parse(rels.values.firstOrNull { it.first.endsWith("/styles") }?.second?.let { parts[it] }?.let { Xml.parse(it) })
@@ -287,19 +294,35 @@ object Docx {
     }
 
     private fun resolve(dir: String, target: String): String {
-        if (target.startsWith("/")) return target.substring(1)
+        if (target.startsWith("/")) return decode(target.substring(1))
         val stack = ArrayList(if (dir.isEmpty()) emptyList() else dir.split('/'))
-        target.split('/').forEach { seg -> when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg } }
+        target.split('/').forEach { raw ->
+            val seg = decode(raw)
+            when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg }
+        }
         return stack.joinToString("/")
     }
 
+    /** Percent-decoding for part names; a stray % or + stays as it is. */
+    private fun decode(s: String): String {
+        if (!s.contains('%')) return s
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val hex = if (s[i] == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { bytes.write(hex); i += 3 } else { bytes.write(s[i].toString().toByteArray(Charsets.UTF_8)); i++ }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
+    }
+
     private class Reader(val rels: Map<String, Pair<String, String>>, val known: MutableSet<Element>) {
-        fun blocks(parent: Element, out: MutableList<Block>) {
+        fun blocks(parent: Element, out: MutableList<Block>, depth: Int = 0) {
+            if (depth > 100) return
             for (el in parent.kids()) when (el.localName) {
                 "p" -> out += Block.P(para(el))
                 "tbl" -> out += table(el)
-                "sdt" -> el.kid("sdtContent")?.let { blocks(it, out) }
-                "customXml" -> blocks(el, out)
+                "sdt" -> el.kid("sdtContent")?.let { blocks(it, out, depth + 1) }
+                "customXml" -> blocks(el, out, depth + 1)
             }
         }
 
@@ -308,13 +331,14 @@ object Docx {
             val rows = tbl.kids("tr").map { tr ->
                 tr.kids("tc").map { tc ->
                     val paras = ArrayList<Para>()
-                    fun collect(e: Element) {
+                    fun collect(e: Element, depth: Int) {
+                        if (depth > 100) return
                         for (k in e.kids()) when (k.localName) {
                             "p" -> paras += para(k)
-                            "tbl", "tr", "tc", "sdt", "sdtContent", "customXml" -> collect(k)
+                            "tbl", "tr", "tc", "sdt", "sdtContent", "customXml" -> collect(k, depth + 1)
                         }
                     }
-                    collect(tc)
+                    collect(tc, 0)
                     Cell(tc, paras)
                 }
             }
@@ -340,13 +364,14 @@ object Docx {
             return Para(newId(), Para.normalize(runs), props, p, pPr)
         }
 
-        private fun collect(el: Element, link: Element?, out: MutableList<Run>) {
+        private fun collect(el: Element, link: Element?, out: MutableList<Run>, depth: Int = 0) {
+            if (depth > 100) return
             for (k in el.kids()) when (k.localName) {
                 "pPr", "del", "moveFrom", "bookmarkStart", "bookmarkEnd", "proofErr", "commentRangeStart", "commentRangeEnd", "permStart", "permEnd" -> Unit
                 "r" -> run(k, link, out)
-                "hyperlink" -> collect(k, k, out)
-                "ins", "smartTag", "customXml", "fldSimple", "dir", "bdo", "moveTo" -> collect(k, link, out)
-                "sdt" -> k.kid("sdtContent")?.let { collect(it, link, out) }
+                "hyperlink" -> collect(k, k, out, depth + 1)
+                "ins", "smartTag", "customXml", "fldSimple", "dir", "bdo", "moveTo" -> collect(k, link, out, depth + 1)
+                "sdt" -> k.kid("sdtContent")?.let { collect(it, link, out, depth + 1) }
                 else -> out += Run(Para.OBJ.toString(), obj = k.cloneNode(true) as Element) // equations and the like
             }
         }
@@ -404,13 +429,13 @@ object Docx {
         val rels = rels(doc.parts, doc.docPath)
         val relsPath = doc.docPath.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" } + "_rels/" + doc.docPath.substringAfterLast('/') + ".rels"
         val relsDom = Xml.parse(doc.parts[relsPath] ?: """<Relationships xmlns="$PKG_REL"/>""".toByteArray())
-        val ctDom = Xml.parse(doc.parts.getValue("[Content_Types].xml"))
+        val ctDom = Xml.parse(doc.parts["[Content_Types].xml"] ?: TEMPLATE.getValue("[Content_Types].xml").toByteArray())
 
         fun elementFor(p: Para): Element = p.el ?: doc.created.getOrPut(p.id) { dom.createElementNS(W, "w:p").also { doc.known += it } }
 
         // Tables made from other formats get their XML here.
         val tables = IdentityHashMap<Block.T, Block.T>()
-        val blocks = body.blocks.map { b -> if (b is Block.T && b.el == null) newTable(dom, b).also { tables[b] = it } else if (b is Block.T) syncRows(b) else b }
+        val blocks = body.blocks.map { b -> if (b is Block.T && b.el == null) newTable(dom, b).also { tables[b] = it } else if (b is Block.T) syncRows(ensureCells(dom, b)) else b }
 
         // 1. Paragraphs no longer in the document leave it.
         val inModel = HashSet<Element>()
@@ -418,7 +443,7 @@ object Docx {
         val top = blocks.map { b -> when (b) { is Block.P -> elementFor(b.para); is Block.T -> b.el!! } }
         inModel += top
         containers += top to doc.bodyEl
-        blocks.filterIsInstance<Block.T>().forEach { t -> t.rows.flatten().forEach { c -> val els = c.paras.map(::elementFor); inModel += els; containers += els to c.el!! } }
+        blocks.filterIsInstance<Block.T>().forEach { t -> t.rows.flatten().forEach { c -> val els = c.paras.map(::elementFor); inModel += els; containers += els to (c.el ?: t.el!!) } }
         doc.known.filter { it !in inModel && it.parentNode != null }.forEach { it.parentNode.removeChild(it) }
 
         // 2. New and restored paragraphs go in after their predecessor.
@@ -492,7 +517,7 @@ object Docx {
             val size = ((builtin.run.size ?: 11f) * 2).toInt()
             val outline = builtin.outline?.let { """<w:outlineLvl w:val="$it"/>""" }.orEmpty()
             val keep = if (builtin.outline != null) "<w:keepNext/>" else ""
-            val color = builtin.run.color?.let { """<w:color w:val="${"%06X".format(it)}"/>""" }.orEmpty()
+            val color = builtin.run.color?.let { """<w:color w:val="${"%06X".format(Locale.US, it)}"/>""" }.orEmpty()
             val xml = """<w:style xmlns:w="$W" w:type="paragraph" w:styleId="$id"><w:name w:val="${builtin.name}"/><w:next w:val="Normal"/><w:qFormat/>""" +
                 """<w:pPr>$keep<w:spacing w:before="240" w:after="80"/>$outline</w:pPr><w:rPr>${if (builtin.run.bold == true) "<w:b/>" else ""}$color<w:sz w:val="$size"/></w:rPr></w:style>"""
             sd.documentElement.appendChild(sd.importNode(Xml.parse(xml).documentElement, true))
@@ -560,7 +585,7 @@ object Docx {
         setChild(rPr, RPR_ORDER, "b", onOff(s.bold)); if (s.bold == null) setChild(rPr, RPR_ORDER, "bCs", null)
         setChild(rPr, RPR_ORDER, "i", onOff(s.italic)); if (s.italic == null) setChild(rPr, RPR_ORDER, "iCs", null)
         setChild(rPr, RPR_ORDER, "strike", onOff(s.strike)); if (s.strike != null) setChild(rPr, RPR_ORDER, "dstrike", null)
-        setChild(rPr, RPR_ORDER, "color", s.color?.let { mapOf("val" to "%06X".format(it and 0xFFFFFF)) })
+        setChild(rPr, RPR_ORDER, "color", s.color?.let { mapOf("val" to "%06X".format(Locale.US, it and 0xFFFFFF)) })
         setChild(rPr, RPR_ORDER, "sz", s.size?.let { mapOf("val" to (it * 2).toInt().toString()) })
         setChild(rPr, RPR_ORDER, "szCs", s.size?.let { mapOf("val" to (it * 2).toInt().toString()) })
         setChild(rPr, RPR_ORDER, "highlight", s.highlight?.let { mapOf("val" to it) })
@@ -637,6 +662,26 @@ object Docx {
      * Makes a table's rows in the XML match the model's: rows added while editing get a copy of a
      * neighbouring row (its cell widths and shading, none of its text), and deleted rows go.
      */
+    /** Cells added while editing (no XML yet) get a tc in their row, so saving can't crash on them. */
+    private fun ensureCells(dom: Document, t: Block.T): Block.T {
+        if (t.rows.all { row -> row.all { it.el != null } }) return t
+        val rows = t.rows.map { row ->
+            val tr = row.firstNotNullOfOrNull { c ->
+                var n = c.el?.parentNode
+                while (n is Element && n.localName != "tr") n = n.parentNode
+                n as? Element
+            }
+            row.map { c ->
+                if (c.el != null) c else {
+                    val tc = dom.createElementNS(W, "w:tc")
+                    tr?.appendChild(tc)
+                    Cell(tc, c.paras)
+                }
+            }
+        }
+        return t.copy(rows = rows)
+    }
+
     private fun syncRows(t: Block.T): Block.T {
         val tbl = t.el!!
         fun trOf(c: Cell): Element? { var n = c.el?.parentNode; while (n is Element && n.localName != "tr") n = n.parentNode; return n as? Element }
@@ -657,7 +702,9 @@ object Docx {
                 Cell(tc, c.paras)
             }
         }
-        val order = rows.map { row -> trOf(row.first())!! }
+        val order = rows.map { row -> row.firstOrNull()?.let(::trOf) ?: tbl.ownerDocument.createElementNS(W, "w:tr").also { tr ->
+            tr.appendChild(tbl.ownerDocument.createElementNS(W, "w:tc"))
+        } }
         oldRows.filter { it !in order }.forEach { tbl.removeChild(it) }
         // In the model's order, where the rows were (tables can have elements after their rows).
         val anchor = oldRows.lastOrNull { it in order }?.nextSibling
@@ -667,7 +714,7 @@ object Docx {
 
     /** XML for a table that came from another format: simple borders, columns from [Block.T.widths]. */
     private fun newTable(dom: Document, t: Block.T): Block.T {
-        val cols = t.rows.maxOfOrNull { it.size } ?: 1
+        val cols = (t.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
         val widths = t.widths.takeIf { it.size == cols } ?: List(cols) { 9000 / cols }
         val border = (listOf("top", "left", "bottom", "right", "insideH", "insideV")).joinToString("") { """<w:$it w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>""" }
         val tbl = dom.importNode(Xml.parse("""<w:tbl xmlns:w="$W"><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>$border</w:tblBorders></w:tblPr><w:tblGrid>${widths.joinToString("") { """<w:gridCol w:w="$it"/>""" }}</w:tblGrid></w:tbl>""").documentElement, true) as Element

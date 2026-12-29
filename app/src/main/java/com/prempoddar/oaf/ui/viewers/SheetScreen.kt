@@ -96,6 +96,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,12 +138,13 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.OutputStream
 
 private sealed interface SheetLoaded {
     /** [xlsx] is set for Excel files (saved in place); [csv] for delimited text; neither for read-only formats. */
@@ -206,14 +208,14 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
     fun act(block: SheetEditor.() -> Unit) { editor.block(); tick = editor.version }
     val grid = remember { GridState() }
 
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf(TextFieldValue("")) }
     val fieldFocus = remember { FocusRequester() }
     var clip by remember { mutableStateOf<Clip?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    var goTo by remember { mutableStateOf(false) }
-    var finding by remember { mutableStateOf(false) }
+    var goTo by rememberSaveable { mutableStateOf(false) }
+    var finding by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
 
     // Position is sheet, first visible row and column, 8/12/12 bits each.
@@ -247,7 +249,9 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
             val col = g?.cols?.indexAt(sx + g.frozenW)?.coerceIn(0, 0xFFF) ?: 0
             val row = g?.rows?.indexAt(sy + g.frozenH)?.coerceIn(0, 0xFFF) ?: 0
             (sheet shl 24) or (row shl 12) or col
-        }.distinctUntilChanged().collect { pos ->
+        }.distinctUntilChanged().collectLatest { pos ->
+            // Saving rewrites all preferences; wait for the scrolling to settle.
+            delay(600)
             runCatching { AppGraph.prefs.savePosition(source.uri.toString(), pos) }
         }
     }
@@ -279,24 +283,24 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
     }
 
     val readOnlyFormat = l.xlsx == null && l.csv == null
-    fun encode(out: OutputStream, asXlsx: Boolean) {
+    // Encoded fully in memory before any destination is opened: opening the original for
+    // writing truncates it, and the XLSX writer still has to read parts of it back.
+    fun encode(asXlsx: Boolean): ByteArray {
         if (asXlsx || l.csv == null) {
             val doc = l.xlsx?.let { XlsxDoc(editor.wb, it.xfStyles) } ?: XlsxDoc(editor.wb, emptyList())
-            // Built in memory first: the original may be the very file being overwritten.
-            val bytes = ByteArrayOutputStream().also { Xlsx.write(doc, if (asXlsx && l.xlsx == null) null else l.original, it) }.toByteArray()
-            out.write(bytes)
-        } else {
-            out.write(TextLoad.encode(Csv.write(editor.wb.sheets[0], l.csv.delimiter), l.csv.format))
+            return ByteArrayOutputStream().also { Xlsx.write(doc, if (asXlsx && l.xlsx == null) null else l.original, it) }.toByteArray()
         }
+        return TextLoad.encode(Csv.write(editor.wb.sheets[0], l.csv.delimiter), l.csv.format)
     }
 
     val saveAsXlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             saving = true
-            val ok = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { encode(it, asXlsx = true) } }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { val bytes = encode(asXlsx = true); context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }.isSuccess }
             saving = false
-            if (ok) { editor.markSaved(); tick++ }
+            // A copy elsewhere doesn't write the original, so the sheet stays dirty.
+            if (ok) tick++
             Toast.makeText(context, if (ok) R.string.viewer_saved_as_excel else R.string.viewer_couldnt_save, Toast.LENGTH_SHORT).show()
         }
     }
@@ -317,7 +321,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
         scope.launch {
             saving = true
             val ok = withContext(Dispatchers.IO) {
-                runCatching { if (!source.canWrite(context)) error("read-only"); source.openOutput(context).use { encode(it, asXlsx = false) } }.isSuccess
+                runCatching { if (!source.canWrite(context)) error("read-only"); val bytes = encode(asXlsx = false); source.openOutput(context).use { it.write(bytes) } }.isSuccess
             }
             saving = false
             if (ok) {

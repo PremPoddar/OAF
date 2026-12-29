@@ -20,8 +20,10 @@ object Printing {
         current = web
         web.settings.javaScriptEnabled = false
         web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
         web.settings.blockNetworkLoads = true
         web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean = true
             override fun onPageFinished(view: WebView, url: String?) {
                 val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
                 manager.print(job, view.createPrintDocumentAdapter(job), PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())

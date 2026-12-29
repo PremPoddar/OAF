@@ -26,7 +26,12 @@ class DocumentFiles(private val context: Context) {
     private val workDir = File(context.filesDir, "Documents").apply { mkdirs() }
 
     /** Files handed to other apps (share, print), through the FileProvider. */
-    private val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+    private val shareDir = File(context.cacheDir, "share").apply {
+        mkdirs()
+        // copies handed out by an earlier run: the receiving app has had its chance by now
+        val settled = System.currentTimeMillis() - 60 * 60 * 1000L
+        listFiles()?.forEach { if (it.lastModified() < settled) it.deleteRecursively() }
+    }
 
     /** Files the app creates itself (combine, create, scans) before the user saves them somewhere. */
     val createdDir = File(context.filesDir, "Created").apply { mkdirs() }
@@ -40,13 +45,21 @@ class DocumentFiles(private val context: Context) {
         val name = displayName(uri)
         val dir = File(workDir, sha(uri.toString())).apply { mkdirs() }
         val target = File(dir, name)
-        val tmp = File(dir, ".$name.part")
-        resolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { context.getString(R.string.common_file_unreadable) }
-            tmp.outputStream().use { input.copyTo(it) }
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
+        // A working copy newer than its source holds edits the source doesn't have (a save that
+        // couldn't write back): copying the source over it again would destroy them.
+        val sourceModified = lastModified(uri)
+        if (target.isFile && target.length() > 0 && sourceModified != null && target.lastModified() > sourceModified + 1000) return target
+        val tmp = File(dir, ".$name.${System.nanoTime()}.part")
+        try {
+            resolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { context.getString(R.string.common_file_unreadable) }
+                tmp.outputStream().use { input.copyTo(it) }
+            }
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true)
+            }
+        } finally {
             tmp.delete()
         }
         // the copy keeps the source's date, which the More sheet shows as when it was modified
@@ -122,7 +135,7 @@ class DocumentFiles(private val context: Context) {
         val name = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: text(R.string.files_default_file_name)
-        return name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifEmpty { text(R.string.files_default_file_name) }
+        return capName(name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifEmpty { text(R.string.files_default_file_name) })
     }
 
     /** The size of [uri] in bytes, when its provider says. */
@@ -148,10 +161,56 @@ class DocumentFiles(private val context: Context) {
         resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else null }
     }.getOrNull()
 
-    /** Write [file] over [uri] (truncating it). */
+    /**
+     * Write [file] over [uri]. A plain file is replaced by rename, so a failure midway leaves
+     * the old file whole. A document URI can only be truncated and rewritten, so its current
+     * contents are kept aside first and put back if the write fails.
+     */
     fun writeBack(file: File, uri: Uri) {
-        val out = resolver.openOutputStream(uri, "wt") ?: error(context.getString(R.string.files_error_write))
-        out.use { o -> file.inputStream().use { it.copyTo(o) } }
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            val target = File(requireNotNull(uri.path) { context.getString(R.string.files_error_no_path) })
+            if (target.canonicalPath != file.canonicalPath) copyAtomically(file, target)
+            return
+        }
+        val backupDir = File(context.filesDir, "writeback-backup").apply { mkdirs() }
+        val backup = File(backupDir, sha(uri.toString()) + ".bak")
+        val backedUp = runCatching {
+            resolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { context.getString(R.string.common_file_unreadable) }
+                val tmp = File(backupDir, backup.name + ".part")
+                tmp.outputStream().use { input.copyTo(it) }
+                if (!tmp.renameTo(backup)) { backup.delete(); tmp.renameTo(backup) }
+            }
+            backup.isFile
+        }.getOrDefault(false)
+        try {
+            val out = resolver.openOutputStream(uri, "wt") ?: error(context.getString(R.string.files_error_write))
+            out.use { o -> file.inputStream().use { it.copyTo(o) } }
+        } catch (e: Exception) {
+            if (backedUp) runCatching {
+                resolver.openOutputStream(uri, "wt")?.use { o -> backup.inputStream().use { it.copyTo(o) } }
+            }
+            throw e
+        } finally {
+            if (backedUp) backup.delete()
+        }
+    }
+
+    /** Copy [source] over [target] by way of a neighbour file and a rename: [target] is never half-written. */
+    fun copyAtomically(source: File, target: File) {
+        if (source.canonicalPath == target.canonicalPath) return
+        val dir = target.absoluteFile.parentFile ?: error(context.getString(R.string.files_error_no_path))
+        dir.mkdirs()
+        val tmp = File(dir, ".${target.name}.${System.nanoTime()}.part")
+        try {
+            source.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) error(context.getString(R.string.files_error_write))
+            }
+        } finally {
+            tmp.delete()
+        }
     }
 
     /** Keep access to [uri] across restarts, for Recent files (when the provider allows it). */
@@ -175,7 +234,7 @@ class DocumentFiles(private val context: Context) {
         try {
             if (!dir.mkdirs()) throw IOException("can't make $dir")
             return files.map { (file, name) ->
-                val copy = File(dir, name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").ifBlank { file.name })
+                val copy = File(dir, capName(name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").ifBlank { file.name }))
                 file.copyTo(copy, overwrite = true)
                 FileProvider.getUriForFile(context, "${context.packageName}.files", copy)
             }
@@ -201,7 +260,7 @@ class DocumentFiles(private val context: Context) {
      */
     fun saveToDownloads(file: File, name: String, mime: String = "application/pdf"): Uri {
         val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, capName(name))
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
             put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
             put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
@@ -227,7 +286,7 @@ class DocumentFiles(private val context: Context) {
      */
     fun saveToFolder(tree: Uri, file: File, name: String, mime: String = "application/pdf"): Uri {
         val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
-        val uri = requireNotNull(android.provider.DocumentsContract.createDocument(resolver, parent, mime, name)) { context.getString(R.string.files_error_write) }
+        val uri = requireNotNull(android.provider.DocumentsContract.createDocument(resolver, parent, mime, capName(name))) { context.getString(R.string.files_error_write) }
         try {
             resolver.openOutputStream(uri, "w").use { out ->
                 requireNotNull(out) { context.getString(R.string.files_error_write) }
@@ -243,14 +302,19 @@ class DocumentFiles(private val context: Context) {
     /** Save an image into Pictures/PdfCraft (exported pages). */
     fun saveToPictures(file: File, name: String, mime: String): Uri {
         val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, capName(name))
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
             put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/PdfCraft")
         }
         val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error(context.getString(R.string.files_error_save_image))
-        resolver.openOutputStream(uri).use { out ->
-            requireNotNull(out) { context.getString(R.string.files_error_save_image) }
-            file.inputStream().use { it.copyTo(out) }
+        try {
+            resolver.openOutputStream(uri).use { out ->
+                requireNotNull(out) { context.getString(R.string.files_error_save_image) }
+                file.inputStream().use { it.copyTo(out) }
+            }
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
         }
         return uri
     }
@@ -273,10 +337,41 @@ class DocumentFiles(private val context: Context) {
         /** A file name without path separators or control characters, ending in `.pdf`. */
         fun safeName(name: String): String {
             val clean = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').ifEmpty { text(R.string.files_default_document_name) }
-            return if (clean.lowercase().endsWith(".pdf")) clean else "$clean.pdf"
+            return capName(if (clean.lowercase().endsWith(".pdf")) clean else "$clean.pdf")
+        }
+
+        /**
+         * [name] short enough for the filesystem, extension kept. The limit is 255 bytes,
+         * and Persian letters take two bytes each, so a long Persian title (plus a suffix
+         * like " (2)" or ".part" added later) ran past it and the save was refused. Capped
+         * at 200 bytes, cut between characters, never inside one.
+         */
+        fun capName(name: String): String {
+            if (name.toByteArray(Charsets.UTF_8).size <= 200) return name
+            val dot = name.lastIndexOf('.')
+            val ext = if (dot > 0 && name.length - dot <= 10) name.substring(dot) else ""
+            val budget = 200 - ext.toByteArray(Charsets.UTF_8).size
+            val base = name.removeSuffix(ext)
+            val out = StringBuilder()
+            var bytes = 0
+            var i = 0
+            while (i < base.length) {
+                val cp = Character.codePointAt(base, i)
+                val size = when {
+                    cp < 0x80 -> 1
+                    cp < 0x800 -> 2
+                    cp < 0x10000 -> 3
+                    else -> 4
+                }
+                if (bytes + size > budget) break
+                out.appendCodePoint(cp)
+                bytes += size
+                i += Character.charCount(cp)
+            }
+            return out.toString().trimEnd().trimEnd('.').ifEmpty { text(R.string.files_default_document_name) } + ext
         }
 
         private fun sha(s: String): String =
-            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 }

@@ -62,18 +62,24 @@ class PageImages(
     /** The workers' job: cancelled when the document closes. */
     private val job = SupervisorJob(scope.coroutineContext[Job])
 
+    /** Set before the engine document closes: no new render may start against it after this. */
+    @Volatile
+    private var closed = false
+
     init {
         repeat(workers) { scope.launch(job) { work() } }
     }
 
     /** Stop the workers and drop the images (the document closed). */
     fun close() {
+        closed = true
         job.cancel()
         clear()
     }
 
     /** The images the view wants now, most wanted first. */
     fun want(requests: List<ImageRequest>) {
+        if (closed) return
         synchronized(lock) { wanted = requests }
         signal.trySend(Unit)
     }
@@ -117,11 +123,15 @@ class PageImages(
                 signal.receive()
                 continue
             }
+            if (closed) return
             val image = try {
                 withContext(engine.renders) {
+                    check(!closed) { "document closed" }
                     val img = engine.session.renderPage(doc, r.key.page.toUInt(), r.scale, r.tile)
                     PageImage(r.key, img.toBitmap().asImageBitmap(), r.scale, r.tile?.x?.toInt() ?: 0, r.tile?.y?.toInt() ?: 0)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("PdfCraft", "render of ${r.key} failed: ${e.message}")
                 synchronized(lock) { failed.add(r.key) }
@@ -129,7 +139,7 @@ class PageImages(
             } finally {
                 synchronized(lock) { inFlight.remove(r.key) }
             }
-            if (image != null) {
+            if (image != null && !closed) {
                 synchronized(lock) {
                     cache.put(r.key, image)?.let { bytes -= it.bytes }
                     bytes += image.bytes

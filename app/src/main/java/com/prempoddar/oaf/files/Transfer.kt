@@ -41,6 +41,7 @@ class Transfer(
             val samePlace = src.parentFile?.canonicalFile == dest
             if (samePlace && clip.mode == ClipMode.CUT) continue
             var target = File(dest, src.name)
+            var replace = false
             if (samePlace) {
                 target = FileOps.freeName(dest, src.name)
             } else if (target.exists()) {
@@ -48,15 +49,44 @@ class Transfer(
                 when (choice) {
                     Resolution.SKIP -> { done += FileOps.size(src); onProgress(Progress(done, total, src.name)); continue }
                     Resolution.KEEP_BOTH -> target = FileOps.freeName(dest, src.name)
-                    Resolution.REPLACE -> discard(target)
+                    // The old item is only discarded once its replacement is complete.
+                    Resolution.REPLACE -> replace = true
                 }
             }
-            if (clip.mode == ClipMode.CUT && src.renameTo(target)) {
+            currentCoroutineContext().ensureActive()
+            if (!replace && clip.mode == ClipMode.CUT && src.renameTo(target)) {
                 done += FileOps.size(target)
                 onProgress(Progress(done, total, src.name))
             } else {
-                copyTree(src, target) { n -> done += n; onProgress(Progress(done, total, src.name)) }
-                if (clip.mode == ClipMode.CUT) src.deleteRecursively()
+                // Copy (or rename) into a staging name first, then swap it into place:
+                // a failed/cancelled copy leaves both source and old target untouched.
+                val staging = FileOps.freeName(dest, ".oaf-part-" + System.nanoTime() + "-" + src.name)
+                try {
+                    if (!(clip.mode == ClipMode.CUT && src.renameTo(staging))) {
+                        copyTree(src, staging) { n -> done += n; onProgress(Progress(done, total, src.name)) }
+                    } else {
+                        done += FileOps.size(staging)
+                        onProgress(Progress(done, total, src.name))
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (replace && target.exists()) discard(target)
+                    if (!staging.renameTo(target)) {
+                        throw FileOps.Conflict(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename"), R.string.sys_couldnt_rename)
+                    }
+                } catch (e: Exception) {
+                    // Put a renamed-away source back; drop a partial copy.
+                    if (clip.mode == ClipMode.CUT && !src.exists() && staging.exists()) staging.renameTo(src)
+                    else staging.deleteRecursively()
+                    throw e
+                }
+                if (clip.mode == ClipMode.CUT && src.exists()) {
+                    if (!src.deleteRecursively() && src.exists()) {
+                        throw FileOps.Conflict(
+                            SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", src.name),
+                            R.string.sys_remote_couldnt_delete, listOf(src.name),
+                        )
+                    }
+                }
             }
             made += target
         }
@@ -65,10 +95,11 @@ class Transfer(
     }
 
     private suspend fun copyTree(src: File, target: File, onBytes: (Long) -> Unit) {
-        for (f in src.walkTopDown()) {
+        for (f in src.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) || it == src }) {
+            currentCoroutineContext().ensureActive()
             val rel = f.relativeTo(src).path
             val out = if (rel.isEmpty()) target else File(target, rel)
-            if (f.isDirectory) { out.mkdirs(); continue }
+            if (f.isDirectory && !java.nio.file.Files.isSymbolicLink(f.toPath())) { out.mkdirs(); continue }
             out.parentFile?.mkdirs()
             f.inputStream().use { input ->
                 out.outputStream().use { output ->

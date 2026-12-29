@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -86,16 +87,16 @@ fun BatchScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var picked by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var mode by remember { mutableStateOf("each") }
-    var maxSide by remember { mutableIntStateOf(0) }
-    var format by remember { mutableStateOf(ImageOps.Format.JPEG) }
-    var quality by remember { mutableFloatStateOf(85f) }
-    var limitKb by remember { mutableIntStateOf(0) }
+    var mode by rememberSaveable { mutableStateOf("each") }
+    var maxSide by rememberSaveable { mutableIntStateOf(0) }
+    var format by rememberSaveable { mutableStateOf(ImageOps.Format.JPEG) }
+    var quality by rememberSaveable { mutableFloatStateOf(85f) }
+    var limitKb by rememberSaveable { mutableIntStateOf(0) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(200)) { if (it.isNotEmpty()) { picked = it; result = null } }
 
-    fun load(uri: Uri): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+    fun load(uri: Uri, maxSide: Int): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val longest = maxOf(info.size.width, info.size.height)
         val limit = if (maxSide > 0) maxSide else 4096
@@ -103,7 +104,7 @@ fun BatchScreen(onBack: () -> Unit) {
     }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
 
     /** An image's oriented size, read without keeping the pixels. */
-    fun bounds(uri: Uri): Pair<Int, Int> {
+    fun bounds(uri: Uri, maxSide: Int): Pair<Int, Int> {
         var size = 0 to 0
         val tiny = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
             size = info.size.width to info.size.height
@@ -125,7 +126,7 @@ fun BatchScreen(onBack: () -> Unit) {
             d.setTargetSize(width, height)
         }
 
-    fun save(b: Bitmap, name: String) {
+    fun save(b: Bitmap, name: String, format: ImageOps.Format, quality: Float, limitKb: Int) {
         val bytes = if (limitKb > 0 && format.lossy) ImageEffects.encodeWithin(b, format, limitKb * 1024L).first
         else java.io.ByteArrayOutputStream().also { ImageOps.encode(b, format, quality.toInt(), it) }.toByteArray()
         val values = ContentValues().apply {
@@ -134,12 +135,17 @@ fun BatchScreen(onBack: () -> Unit) {
             if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/OAF")
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error(context.getString(R.string.editor_couldnt_make_file))
-        context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        try {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        } catch (t: Throwable) {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            throw t
+        }
     }
 
-    suspend fun join(list: List<Uri>) {
-        val plan = ImageEffects.joinPlan(list.map { bounds(it) }, across = mode == "across", gap = 0)
-        if (plan.pixels > ImageEffects.JOIN_MAX_PIXELS) error(context.getString(R.string.editor_join_too_many))
+    suspend fun join(list: List<Uri>, mode: String, maxSide: Int, format: ImageOps.Format, quality: Float, limitKb: Int) {
+        val plan = ImageEffects.joinPlan(list.map { bounds(it, maxSide) }, across = mode == "across", gap = 0)
+        if (plan.pixels > 50_000_000L) error(context.getString(R.string.editor_join_too_many))
         val out = Bitmap.createBitmap(plan.width, plan.height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(out)
@@ -154,7 +160,7 @@ fun BatchScreen(onBack: () -> Unit) {
                 }
                 withContext(Dispatchers.Main) { progress = i + 1 to list.size }
             }
-            save(out, context.getString(R.string.editor_joined_file_name, list.size))
+            save(out, context.getString(R.string.editor_joined_file_name, list.size), format, quality, limitKb)
         } finally {
             out.recycle()
         }
@@ -163,20 +169,24 @@ fun BatchScreen(onBack: () -> Unit) {
     fun nameOf(uri: Uri) = com.prempoddar.oaf.io.DocSource.fromUri(context, uri).name.substringBeforeLast('.')
 
     fun run() = scope.launch {
+        if (progress != null) return@launch
+        // Snapshot every setting now; changing them mid-run must not affect this run.
         val list = picked
+        val modeSnap = mode; val maxSideSnap = maxSide; val formatSnap = format
+        val qualitySnap = quality; val limitSnap = limitKb
         progress = 0 to list.size
         val outcome = withContext(Dispatchers.IO) {
             runCatching {
-                if (mode == "each") {
+                if (modeSnap == "each") {
                     var done = 0; var failed = 0
                     list.forEach { uri ->
-                        runCatching { save(load(uri), context.getString(R.string.editor_edited_file_name, nameOf(uri))) }.onFailure { failed++ }
+                        runCatching { save(load(uri, maxSideSnap), context.getString(R.string.editor_edited_file_name, nameOf(uri)), formatSnap, qualitySnap, limitSnap) }.onFailure { failed++ }
                         done++; withContext(Dispatchers.Main) { progress = done to list.size }
                     }
                     if (failed > 0) context.getString(R.string.editor_batch_saved_with_failures, done - failed, list.size, failed)
                         else context.getString(R.string.editor_batch_saved, done - failed, list.size)
                 } else {
-                    join(list)
+                    join(list, modeSnap, maxSideSnap, formatSnap, qualitySnap, limitSnap)
                     context.getString(R.string.editor_batch_joined, list.size)
                 }
             }

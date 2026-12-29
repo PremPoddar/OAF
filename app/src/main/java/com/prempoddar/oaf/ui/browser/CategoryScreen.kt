@@ -157,11 +157,13 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
             queryCategory(context, category).filter { settings.showHidden || !it.file.path.contains("/.") }
         }
     }
-    val list = all?.let { l ->
-        val q = query?.trim()?.lowercase()
-        val filtered = if (q.isNullOrEmpty()) l else l.filter { it.file.name.lowercase().contains(q) }
-        val (by, down) = settings.sortFor(place)
-        sortEntries(filtered, by, false, down)
+    val (sortBy, sortDown) = settings.sortFor(place)
+    val list = remember(all, query, sortBy, sortDown) {
+        all?.let { l ->
+            val q = query?.trim()?.lowercase()
+            val filtered = if (q.isNullOrEmpty()) l else l.filter { it.file.name.lowercase().contains(q) }
+            sortEntries(filtered, sortBy, false, sortDown)
+        }
     }
     val selecting = selected.isNotEmpty()
 
@@ -192,7 +194,7 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(start = if (grid) 12.dp else 0.dp, end = if (grid) 12.dp else 0.dp, bottom = 120.dp),
                 ) {
-                    sectioned(list, settings.sortFor(place).first, foldersFirst = false) { e ->
+                    sectioned(list, sortBy, foldersFirst = false) { e ->
                         val isSel = e.file in selected
                         val click = { if (selecting) { if (isSel) selected.remove(e.file) else selected.add(e.file) } else { AppGraph.browsing = list.filter { !it.isDir }.map { it.file }; onOpen(DocSource.fromFile(e.file)) }; Unit }
                         val long = { if (isSel) selected.remove(e.file) else selected.add(e.file); Unit }
@@ -211,15 +213,15 @@ fun CategoryScreen(category: Category, onOpen: (DocSource) -> Unit, onBack: () -
     }
 
     if (sheet) SortSheet(
-        settings.sortFor(place).first, settings.sortFor(place).second, settings.foldersFirst, settings.showHidden, grid,
+        sortBy, sortDown, settings.foldersFirst, settings.showHidden, grid,
         onSort = { s, d -> scope.launch { AppGraph.prefs.update { it.sortedAt(place, s, d) } } },
         onFoldersFirst = { v -> scope.launch { AppGraph.prefs.update { it.copy(foldersFirst = v) } } },
         onHidden = { v -> scope.launch { AppGraph.prefs.update { it.copy(showHidden = v) } } },
         onGrid = { v -> scope.launch { AppGraph.prefs.update { it.gridAt(place, v) } } },
         onDismiss = { sheet = false },
     )
-    renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; selected.clear(); AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) } } }
-    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; selected.clear(); AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, p, n) } } }
+    renaming?.let { f -> RenameDialog(f, onDismiss = { renaming = null }) { name -> renaming = null; if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) }) selected.clear() } }
+    batch?.let { files -> BatchRenameDialog(files, onDismiss = { batch = null }) { p, n -> batch = null; if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, p, n) }) selected.clear() } } }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }
 }
 

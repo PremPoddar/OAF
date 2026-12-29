@@ -78,6 +78,8 @@ class PlayerState(val player: Player) {
     }
 
     fun toggle() = if (player.isPlaying) player.pause() else {
+        // Retrying after an error needs a fresh prepare, and the old error must not stick.
+        if (error != null) { error = null; player.prepare() }
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(player.currentMediaItemIndex, 0)
         player.play()
     }
@@ -100,12 +102,20 @@ class PlayerState(val player: Player) {
 @Composable
 fun rememberPlayerState(player: Player): PlayerState {
     val cantPlay = stringResource(R.string.sys_cant_play_file)
+    val cleartext = stringResource(R.string.media_cleartext_http)
     val state = remember(player) { PlayerState(player) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = state.refresh()
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                state.error = error.localizedMessage ?: cantPlay
+                val uri = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val raw = error.localizedMessage.orEmpty()
+                state.error = if (uri.startsWith("http://") || "cleartext" in raw.lowercase()) cleartext else raw.ifBlank { cantPlay }
+            }
+            // A new track (or recovery) must not inherit the last track's error screen.
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { state.error = null }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) state.error = null
             }
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { state.metadata = mediaMetadata }
             override fun onVideoSizeChanged(videoSize: VideoSize) { state.video = videoSize }

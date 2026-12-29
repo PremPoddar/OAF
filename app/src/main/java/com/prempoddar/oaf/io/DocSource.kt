@@ -31,7 +31,13 @@ class DocSource(
     var lang: Lang = Lang.PLAIN
         private set
 
-    fun open(context: Context): InputStream = file?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.sys_cant_open_named, name))
+    fun open(context: Context): InputStream {
+        file?.let { return it.inputStream() }
+        // A bare file:// path from another app is never opened with OAF's own
+        // access; only paths vetted in [fromUri] become [file].
+        if (uri.scheme == ContentResolver.SCHEME_FILE) error(context.getString(R.string.sys_cant_open_named, name))
+        return context.contentResolver.openInputStream(uri) ?: error(context.getString(R.string.sys_cant_open_named, name))
+    }
 
     /** True when saving back to the same file is possible. */
     fun canWrite(context: Context): Boolean = when {
@@ -40,16 +46,49 @@ class DocSource(
         else -> false
     }
 
-    /** Overwrites the original file. */
-    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error(context.getString(R.string.sys_cant_save_named, name))
+    /**
+     * Overwrites the original file. For a real file this writes a temp sibling
+     * and renames it over the original on close, so a crash mid-save cannot
+     * truncate the original. (A content URI's provider still truncates.)
+     */
+    fun openOutput(context: Context): OutputStream {
+        val target = file ?: return context.contentResolver.openOutputStream(uri, "wt")
+            ?: error(context.getString(R.string.sys_cant_save_named, name))
+        val tmp = File(target.parentFile, target.name + ".oaf-part-" + System.nanoTime())
+        val out = tmp.outputStream()
+        return object : java.io.FilterOutputStream(out) {
+            private var closed = false
+            override fun close() {
+                if (closed) return
+                closed = true
+                try {
+                    super.close()
+                    if (!tmp.renameTo(target)) {
+                        // Some filesystems won't rename over; only now drop the old.
+                        target.delete()
+                        if (!tmp.renameTo(target)) error(context.getString(R.string.sys_cant_save_named, name))
+                    }
+                } finally { tmp.delete() }
+            }
+        }
+    }
 
     /** A real file to read from: the file itself, or a copy in the cache for content URIs. */
     fun local(context: Context): File {
         file?.let { return it }
         val dir = File(context.cacheDir, "open").apply { mkdirs() }
-        val copy = File(dir, "${uri.toString().hashCode().toUInt()}-${name.filter { it.isLetterOrDigit() || it == '.' }.takeLast(60)}")
-        if (!copy.exists() || copy.length() != size) {
-            open(context).use { i -> copy.outputStream().use { i.copyTo(it) } }
+        // Strong hash + size in the name: no hashCode collisions, and a changed
+        // file (different size) gets a fresh copy instead of a stale one.
+        val copy = File(dir, "${sha256(uri.toString()).take(32)}-$size-${name.filter { it.isLetterOrDigit() || it == '.' }.takeLast(60)}")
+        synchronized(localLock) {
+            if (!copy.exists()) {
+                val tmp = File(dir, copy.name + ".part-" + System.nanoTime())
+                try {
+                    open(context).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                    if (!tmp.renameTo(copy) && !copy.exists()) error(context.getString(R.string.sys_cant_open_named, name))
+                } finally { tmp.delete() }
+                prune(dir, keep = copy)
+            }
         }
         return copy
     }
@@ -87,6 +126,52 @@ class DocSource(
     }.getOrNull()
 
     companion object {
+        private val localLock = Any()
+
+        internal fun sha256(s: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+                .joinToString("") { "%02x".format(java.util.Locale.US, it) }
+
+        /** Drops old cache copies (over a week, or past the newest 50), keeping [keep]. */
+        internal fun prune(dir: File, keep: File? = null) {
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
+                val files = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+                files.forEachIndexed { i, f ->
+                    if (f != keep && (i >= 50 || f.lastModified() < cutoff)) f.delete()
+                }
+            }
+        }
+
+        /** Received copies older than 90 days go, so they don't pile up forever. */
+        private fun pruneReceived(base: File) {
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 90L * 24 * 3600 * 1000
+                base.listFiles()?.filter { d ->
+                    d.isDirectory && (d.listFiles()?.maxOfOrNull { it.lastModified() } ?: d.lastModified()) < cutoff
+                }?.forEach { it.deleteRecursively() }
+            }
+        }
+
+        /**
+         * Paths another app may ask OAF to open directly: shared storage and
+         * OAF's own folders. Anything else (another app's private data, system
+         * paths) is refused, so OAF can't be used as a confused deputy.
+         */
+        private fun allowedPath(context: Context, f: File): Boolean {
+            val real = runCatching { f.canonicalPath }.getOrNull() ?: return false
+            val roots = listOfNotNull(
+                android.os.Environment.getExternalStorageDirectory(),
+                File("/storage"),
+                context.filesDir, context.cacheDir,
+                context.getExternalFilesDir(null), context.externalCacheDir,
+            )
+            return roots.any { r ->
+                val rp = runCatching { r.canonicalPath }.getOrNull() ?: return@any false
+                real == rp || real.startsWith(rp + File.separator)
+            }
+        }
+
         fun fromFile(f: File) = DocSource(Uri.fromFile(f), f.name, f.length(), null, f)
 
         /**
@@ -105,16 +190,36 @@ class DocSource(
             }.getOrDefault(false)
             if (kept) return original
             return runCatching {
-                val dir = File(context.filesDir, "received/${uri.toString().hashCode().toUInt()}").apply { mkdirs() }
+                val base = File(context.filesDir, "received").apply { mkdirs() }
+                pruneReceived(base)
+                val dir = File(base, sha256(uri.toString()).take(32)).apply { mkdirs() }
                 val safe = original.name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { context.getString(R.string.sys_fallback_file_name) }
-                val copy = File(dir, safe)
-                original.open(context).use { i -> copy.outputStream().use { i.copyTo(it) } }
+                var copy = File(dir, safe)
+                synchronized(localLock) {
+                    if (copy.exists() && original.size >= 0 && copy.length() != original.size) {
+                        // A different file under the same name: keep both, so edits
+                        // to the earlier copy are never overwritten by re-receiving.
+                        copy = com.prempoddar.oaf.files.FileOps.freeName(dir, safe)
+                    }
+                    if (!copy.exists()) {
+                        val tmp = File(dir, copy.name + ".part-" + System.nanoTime())
+                        try {
+                            original.open(context).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                            if (!tmp.renameTo(copy) && !copy.exists()) error(original.name)
+                        } finally { tmp.delete() }
+                    }
+                }
                 DocSource(Uri.fromFile(copy), original.name, copy.length(), original.mime, copy)
             }.getOrDefault(original)
         }
 
         fun fromUri(context: Context, uri: Uri, mimeHint: String? = null): DocSource {
-            if (uri.scheme == ContentResolver.SCHEME_FILE) fileUriFile(uri.path, uri.encodedPath)?.let { return fromFile(it) }
+            if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                fileUriFile(uri.path, uri.encodedPath)?.takeIf { allowedPath(context, it) }?.let { return fromFile(it) }
+                // Refused path: a source with no file, whose open() will fail.
+                val refusedName = uri.lastPathSegment?.substringAfterLast('/') ?: context.getString(R.string.sys_fallback_file_name)
+                return DocSource(uri, refusedName, -1, mimeHint, null)
+            }
             if (uri.scheme == ContentResolver.SCHEME_CONTENT) documentFile(context, uri)?.let { return fromFile(it) }
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: context.getString(R.string.sys_fallback_file_name)
             var size = -1L
@@ -141,14 +246,14 @@ class DocSource(
                 return mediaFile(context, id.removePrefix("msf:").toLongOrNull())
             }
             if (id != null && (uri.authority == "com.android.providers.downloads.documents" || uri.authority == "com.android.externalstorage.documents")) {
-                if (id.startsWith("raw:")) return File(id.removePrefix("raw:")).takeIf { it.canRead() }
+                if (id.startsWith("raw:")) return File(id.removePrefix("raw:")).takeIf { it.canRead() && allowedPath(context, it) }
                 val path = documentPath(
                     id,
                     android.os.Environment.getExternalStorageDirectory(),
                     android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
                     File("/storage"),
                 )
-                if (path != null) return path.takeIf { it.canRead() }
+                if (path != null) return path.takeIf { it.canRead() && allowedPath(context, it) }
                 if (uri.authority == "com.android.providers.downloads.documents") {
                     return mediaFile(context, id.toLongOrNull())
                 }
@@ -169,7 +274,7 @@ class DocSource(
                     android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL),
                     arrayOf(android.provider.MediaStore.MediaColumns.DATA),
                     "${android.provider.MediaStore.MediaColumns._ID} = ?", arrayOf(id.toString()), null,
-                )?.use { c -> if (c.moveToFirst()) c.getString(0)?.let(::File)?.takeIf { it.canRead() } else null }
+                )?.use { c -> if (c.moveToFirst()) c.getString(0)?.let(::File)?.takeIf { it.canRead() && allowedPath(context, it) } else null }
             }.getOrNull()
         }
     }

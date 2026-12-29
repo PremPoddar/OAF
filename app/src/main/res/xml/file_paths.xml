@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Sharing any file the user browses to, plus exports in the cache. -->
-    <root-path name="root" path="." />
+    <!-- Sharing files the user browses to (primary external storage), plus the app's own
+         files, cache and external folders (exports, update downloads). Deliberately no
+         root-path: the whole filesystem must not be reachable through granted URIs.
+         Files on secondary volumes (SD card / USB) cannot be expressed here and will
+         fail to share until a copy-into-cache fallback exists at the share call sites. -->
+    <external-path name="external" path="." />
+    <files-path name="internal_files" path="." />
     <cache-path name="cache" path="." />
     <external-files-path name="files" path="." />
+    <external-cache-path name="external_cache" path="." />
 </paths>

@@ -323,7 +323,7 @@ private fun PasswordField(label: String, value: String, onValue: (String) -> Uni
     }
 }
 
-/** Set password: a password twice (6 to 128 printable characters), then this file or a protected copy. */
+/** Set password: a password twice (6+ characters, Unicode welcome, at most 127 UTF-8 bytes), then this file or a protected copy. */
 @Composable
 fun ProtectScreen(vm: AppViewModel, doc: OpenDocument) {
     val c = pdfColors
@@ -333,7 +333,10 @@ fun ProtectScreen(vm: AppViewModel, doc: OpenDocument) {
     var info by remember { mutableStateOf(false) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val bad = pw.isNotEmpty() && (pw.length !in 6..128 || pw.any { it < '!' || it > '~' })
+    // The engine encrypts with AES-256 (SASLprep, UTF-8, at most 127 bytes), so Persian and
+    // other Unicode letters are fine; only control characters and over-long passwords are not.
+    val bad = pw.isNotEmpty() && (pw.length < 6 || pw.toByteArray(Charsets.UTF_8).size > 127 ||
+        pw.any { it.isISOControl() } || pw.all { it == '\u00AD' })
     val mismatch = confirm.isNotEmpty() && confirm != pw
     ToolPage(stringResource(R.string.common_tool_set_password), { vm.toolScreen = null }, stringResource(R.string.common_tool_set_password), pw.isNotEmpty() && confirm.isNotEmpty() && !bad && !mismatch, { vm.askPasswordChoice(doc, set = true, password = pw) },
         trailing = { BarIcon(LucideIcons.Info, stringResource(R.string.tools_about_passwords), { info = true }) }) {

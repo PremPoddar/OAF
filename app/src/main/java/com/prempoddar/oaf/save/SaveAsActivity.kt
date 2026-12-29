@@ -28,14 +28,25 @@ class SaveAsActivity : ComponentActivity() {
     private var incoming: List<Uri> = emptyList()
 
     private val saveOne = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { target ->
-        if (target == null) finish() else copy(listOf(incoming.first() to target))
+        val src = incoming.firstOrNull()
+        if (target == null || src == null) finish() else copy(listOf(src to target))
     }
 
     private val saveMany = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         val dir = tree?.let { DocumentFile.fromTreeUri(this, it) }
         if (dir == null) { finish(); return@registerForActivityResult }
+        val used = HashSet<String>()
         val pairs = incoming.mapNotNull { src ->
-            val name = nameOf(src)
+            var name = nameOf(src)
+            if (!used.add(name.lowercase())) {
+                val dot = name.lastIndexOf('.').takeIf { it > 0 }
+                var n = 2
+                while (true) {
+                    val candidate = if (dot != null) name.substring(0, dot) + " (" + n + ")" + name.substring(dot) else "$name ($n)"
+                    if (used.add(candidate.lowercase())) { name = candidate; break }
+                    n++
+                }
+            }
             dir.createFile(contentResolver.getType(src) ?: "application/octet-stream", name)?.uri?.let { src to it }
         }
         copy(pairs)
@@ -43,8 +54,10 @@ class SaveAsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) return
+        // Always re-read the intent: after rotation/process death the result callback
+        // still fires, and it needs [incoming]; only launching is once-only.
         incoming = urisOf(intent)
+        if (savedInstanceState != null) return
         when {
             incoming.isEmpty() -> { Toast.makeText(this, R.string.sys_save_nothing, Toast.LENGTH_SHORT).show(); finish() }
             incoming.size == 1 -> saveOne.launch(nameOf(incoming.first()))
@@ -60,21 +73,30 @@ class SaveAsActivity : ComponentActivity() {
 
     private fun nameOf(uri: Uri): String = runCatching {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.sys_fallback_file_name)
+    }.getOrNull()?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+        ?: uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.sys_fallback_file_name)
 
     private fun copy(pairs: List<Pair<Uri, Uri>>) {
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 pairs.count { (src, dst) ->
-                    runCatching {
-                        contentResolver.openInputStream(src)!!.use { i -> contentResolver.openOutputStream(dst, "w")!!.use { i.copyTo(it) } }
-                    }.isSuccess
+                    // Stage the whole source in the cache first, so a source that dies
+                    // mid-read never truncates the file the user picked as the target.
+                    val staged = java.io.File(cacheDir, "save-as-" + System.nanoTime())
+                    try {
+                        runCatching {
+                            contentResolver.openInputStream(src)!!.use { i -> staged.outputStream().use { i.copyTo(it) } }
+                            contentResolver.openOutputStream(dst, "wt")!!.use { o -> staged.inputStream().use { it.copyTo(o) } }
+                        }.isSuccess
+                    } finally {
+                        staged.delete()
+                    }
                 }
             }
             val msg = when {
+                pairs.isEmpty() || saved == 0 -> getString(R.string.sys_couldnt_save)
                 saved == pairs.size && saved == 1 -> getString(R.string.sys_saved)
                 saved == pairs.size -> resources.getQuantityString(R.plurals.sys_saved_files, saved, saved)
-                saved == 0 -> getString(R.string.sys_couldnt_save)
                 else -> getString(R.string.sys_saved_some, saved, pairs.size)
             }
             Toast.makeText(this@SaveAsActivity, msg, Toast.LENGTH_SHORT).show()

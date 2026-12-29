@@ -66,13 +66,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import java.time.ZoneId
+import java.util.Date
 import java.util.Locale
 
-private val TAKEN_FORMAT = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.getDefault())
-
-/** A date and time as people read it. */
-fun formatTaken(dt: LocalDateTime): String = dt.format(TAKEN_FORMAT)
+/**
+ * A date and time as people read it, in the app's current language. Going through
+ * [java.text.DateFormat] keeps the calendar whole: a pattern formatter in Persian put
+ * Jalali month names on Gregorian dates, and a cached one kept the start-up language.
+ */
+fun formatTaken(dt: LocalDateTime): String =
+    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Locale.getDefault())
+        .format(Date.from(dt.atZone(ZoneId.systemDefault()).toInstant()))
 
 /** Date, time, location, caption and the read-only file facts, in one task sheet. */
 @Composable
@@ -265,7 +270,8 @@ fun SaveImageSheet(
                             if (limitKb > 0 && format.lossy) out.writeBytes(ImageEffects.encodeWithin(final, format, limitKb * 1024L).first)
                             else out.outputStream().use { ImageOps.encode(final, format, quality.toInt(), it) }
                             // Re-encoding drops the original's details; put back the ones asked for.
-                            if (keepDetails) runCatching { copyDetails(context, source, out) }
+                            // Asked-for details failing to copy fails the save, not silently.
+                            if (keepDetails) copyDetails(context, source, out)
                             // Edited details must land in the copy; a failure here fails the save.
                             if (metadataTouched) applyMetadata(out, metadata)
                             out

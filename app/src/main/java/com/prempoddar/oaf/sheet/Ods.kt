@@ -2,6 +2,7 @@ package com.prempoddar.oaf.sheet
 
 import com.prempoddar.oaf.R
 import com.prempoddar.oaf.data.SysText
+import com.prempoddar.oaf.xml.Xml
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 import java.io.File
@@ -18,8 +19,14 @@ object Ods {
         val entry = zip.getEntry("content.xml") ?: error(SysText.get(R.string.sys_not_opendocument_spreadsheet, "Not an OpenDocument spreadsheet"))
         val wb = Workbook(mutableListOf())
         val f = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
-        runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        zip.getInputStream(entry).use { input -> f.newSAXParser().parse(input, Handler(wb)) }
+        val hardened = runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }.isSuccess ||
+            runCatching {
+                f.setFeature("http://xml.org/sax/features/external-general-entities", false)
+                f.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            }.isSuccess
+        if (!hardened) Xml.tooLarge()
+        val data = zip.getInputStream(entry).use { Xml.readCapped(it) }
+        f.newSAXParser().parse(java.io.ByteArrayInputStream(data), Handler(wb))
         if (wb.sheets.isEmpty()) wb.sheets += Sheet("Sheet1")
         wb.recalculate()
         wb
@@ -37,9 +44,9 @@ object Ods {
             when {
                 uri == TABLE && local == "table" -> { sheet = Sheet(a.getValue(TABLE, "name") ?: wb.uniqueSheetName()).also { wb.sheets += it }; row = 0 }
                 uri == TABLE && local == "table-column" -> Unit
-                uri == TABLE && local == "table-row" -> { rowRepeat = a.getValue(TABLE, "number-rows-repeated")?.toIntOrNull() ?: 1; col = 0 }
+                uri == TABLE && local == "table-row" -> { rowRepeat = (a.getValue(TABLE, "number-rows-repeated")?.toIntOrNull() ?: 1).coerceIn(1, 1_048_576); col = 0 }
                 uri == TABLE && (local == "table-cell" || local == "covered-table-cell") -> {
-                    colRepeat = a.getValue(TABLE, "number-columns-repeated")?.toIntOrNull() ?: 1
+                    colRepeat = (a.getValue(TABLE, "number-columns-repeated")?.toIntOrNull() ?: 1).coerceIn(1, 16_384)
                     formula = a.getValue(TABLE, "formula")
                     type = a.getValue(OFFICE, "value-type")
                     value = when (type) {
@@ -50,12 +57,12 @@ object Ods {
                         else -> null
                     }
                     text = StringBuilder(); paragraphs = 0; cellDepth++
-                    val span = a.getValue(TABLE, "number-columns-spanned")?.toIntOrNull() ?: 1
-                    val rspan = a.getValue(TABLE, "number-rows-spanned")?.toIntOrNull() ?: 1
+                    val span = (a.getValue(TABLE, "number-columns-spanned")?.toIntOrNull() ?: 1).coerceIn(1, 16_384)
+                    val rspan = (a.getValue(TABLE, "number-rows-spanned")?.toIntOrNull() ?: 1).coerceIn(1, 1_048_576)
                     if (span > 1 || rspan > 1) sheet?.merges?.add(CellRange(row, col, row + rspan - 1, col + span - 1))
                 }
                 uri == TEXT && local == "p" && text != null -> { if (paragraphs++ > 0) text!!.append('\n') }
-                uri == TEXT && local == "s" -> text?.append(" ".repeat(a.getValue(TEXT, "c")?.toIntOrNull() ?: 1))
+                uri == TEXT && local == "s" -> text?.append(" ".repeat((a.getValue(TEXT, "c")?.toIntOrNull() ?: 1).coerceIn(0, 10_000)))
                 uri == TEXT && local == "tab" -> text?.append('\t')
                 uri == TEXT && local == "line-break" -> text?.append('\n')
             }
@@ -69,9 +76,11 @@ object Ods {
                     cellDepth--
                     val input = input()
                     // Repeats of empty cells pad rows out to 16384 columns; only real content is stored.
-                    if (input.isNotEmpty()) {
+                    if (input.isNotEmpty() && row in 0..1_048_575 && col in 0..16_383) {
                         val reps = if (rowRepeat > 1000) 1 else rowRepeat
-                        for (dr in 0 until reps) for (dc in 0 until colRepeat.coerceAtMost(1000)) sheet?.set(row + dr, col + dc, input)
+                        for (dr in 0 until reps) for (dc in 0 until colRepeat.coerceAtMost(1000)) {
+                            if (row + dr <= 1_048_575 && col + dc <= 16_383) sheet?.set(row + dr, col + dc, input)
+                        }
                     }
                     col += colRepeat
                     text = null

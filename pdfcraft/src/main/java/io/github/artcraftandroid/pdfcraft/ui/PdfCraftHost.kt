@@ -102,10 +102,17 @@ private fun startSafely(vm: AppViewModel, context: Context, intent: Intent) {
     }
 }
 
-/** Hands [file] to Android's print framework. */
+/** Hands [file] to Android's print framework. An unlocked print copy (in print-private) is deleted afterwards. */
 private fun print(vm: AppViewModel, context: Context, file: File, name: String) {
-    val pm = context.getSystemService(PrintManager::class.java) ?: return
+    val disposable = file.parentFile?.name == "print-private"
+    val pm = context.getSystemService(PrintManager::class.java) ?: run {
+        if (disposable) file.delete()
+        return
+    }
     val adapter = object : PrintDocumentAdapter() {
+        override fun onFinish() {
+            if (disposable) file.delete()
+        }
         override fun onLayout(old: PrintAttributes?, new: PrintAttributes?, cancel: CancellationSignal?, callback: LayoutResultCallback, extras: Bundle?) {
             if (cancel?.isCanceled == true) {
                 callback.onLayoutCancelled()
@@ -123,7 +130,10 @@ private fun print(vm: AppViewModel, context: Context, file: File, name: String) 
             }
         }
     }
-    runCatching { pm.print(name, adapter, null) }.onFailure { vm.tell(text(R.string.main_error_print_not_allowed)) }
+    runCatching { pm.print(name, adapter, null) }.onFailure {
+        if (disposable) file.delete()
+        vm.tell(text(R.string.main_error_print_not_allowed))
+    }
 }
 
 /** Where the folder picker opens: Documents, where PDFs usually are. */

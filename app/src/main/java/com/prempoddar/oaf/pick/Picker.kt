@@ -168,11 +168,9 @@ class PickActivity : ComponentActivity() {
     private fun resultFor(files: List<File>): Intent {
         val uris = files.map { FileProvider.getUriForFile(this, "$packageName.files", it) }
         return Intent().apply {
-            data = uris.first()
-            type = PickRequest.mimeOf(files.first()) ?: "application/octet-stream"
-            if (uris.size > 1 || intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)) {
-                clipData = ClipData.newUri(contentResolver, files.first().name, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-            }
+            // setDataAndType, not data then type: setting type alone clears the data.
+            setDataAndType(uris.first(), PickRequest.mimeOf(files.first()) ?: "application/octet-stream")
+            clipData = ClipData.newUri(contentResolver, files.first().name, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }

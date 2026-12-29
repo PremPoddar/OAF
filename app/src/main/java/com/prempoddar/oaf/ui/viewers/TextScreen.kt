@@ -69,6 +69,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mutableStateSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -171,39 +173,49 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
         }
     }
 
-    var editing by remember { mutableStateOf(false) }
-    var rendered by remember { mutableStateOf(source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML) }
-    var pretty by remember { mutableStateOf(source.kind == FileKind.JSON || source.kind == FileKind.XML) }
-    var wrap by remember { mutableStateOf(!isCode) }
-    var value by remember { mutableStateOf(TextFieldValue("")) }
-    var saved by remember { mutableStateOf("") }
+    var editing by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
+    var rendered by rememberSaveable(source.uri.toString()) { mutableStateOf(source.kind == FileKind.MARKDOWN || source.kind == FileKind.HTML) }
+    var pretty by rememberSaveable(source.uri.toString()) { mutableStateOf(source.kind == FileKind.JSON || source.kind == FileKind.XML) }
+    var wrap by rememberSaveable(source.uri.toString()) { mutableStateOf(!isCode) }
+    var value by rememberSaveable(source.uri.toString(), stateSaver = mutableStateSaver(TextFieldValue.Saver)) { mutableStateOf(TextFieldValue("")) }
+    var saved by rememberSaveable(source.uri.toString()) { mutableStateOf("") }
+    var initialized by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
     val undo = remember { mutableStateListOf<TextFieldValue>() }
     val redo = remember { mutableStateListOf<TextFieldValue>() }
     var findOpen by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var fontScale by remember { mutableStateOf(1f) }
+    var fontScale by rememberSaveable(source.uri.toString()) { mutableStateOf(1f) }
 
-    LaunchedEffect(loaded) { (loaded as? TextLoaded.Small)?.let { value = TextFieldValue(it.text); saved = it.text } }
+    LaunchedEffect(loaded) {
+        (loaded as? TextLoaded.Small)?.let {
+            if (!initialized) { value = TextFieldValue(it.text); saved = it.text; initialized = true }
+        }
+    }
     // Unsaved changes stay unsaved when switching back to View, so View shows them too.
     val dirty = loaded is TextLoaded.Small && value.text != saved
 
     val saveCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(source.mime ?: "text/plain")) { uri ->
         val l = loaded as? TextLoaded.Small ?: return@rememberLauncherForActivityResult
         uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TextLoad.encode(value.text, l.format)) } }
-            saved = value.text
-            Toast.makeText(context, R.string.viewer_saved_a_copy, Toast.LENGTH_SHORT).show()
-        }
-    }
-    fun save() {
-        val l = loaded as? TextLoaded.Small ?: return
+        val snapshot = value.text
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { if (!source.canWrite(context)) error("read-only"); source.openOutput(context).use { it.write(TextLoad.encode(value.text, l.format)) } }.isSuccess
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TextLoad.encode(snapshot, l.format)) } }.isSuccess
             }
-            if (ok) { saved = value.text; Toast.makeText(context, R.string.viewer_saved, Toast.LENGTH_SHORT).show() } else saveCopy.launch(source.name)
+            if (ok) { saved = snapshot; Toast.makeText(context, R.string.viewer_saved_a_copy, Toast.LENGTH_SHORT).show() }
+        }
+    }
+    fun save(onSaved: (() -> Unit)? = null) {
+        val l = loaded as? TextLoaded.Small ?: return
+        val snapshot = value.text
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { if (!source.canWrite(context)) error("read-only"); source.openOutput(context).use { it.write(TextLoad.encode(snapshot, l.format)) } }.isSuccess
+            }
+            if (ok) { saved = snapshot; Toast.makeText(context, R.string.viewer_saved, Toast.LENGTH_SHORT).show(); onSaved?.invoke() }
+            else if (onSaved == null) saveCopy.launch(source.name)
+            else Toast.makeText(context, R.string.viewer_couldnt_save, Toast.LENGTH_LONG).show()
         }
     }
     fun readAloud() {
@@ -324,7 +336,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
             onDismissRequest = { confirmLeave = false },
             title = { Text(stringResource(R.string.viewer_save_changes_title)) },
             text = { Text(stringResource(R.string.viewer_edited_file, source.name)) },
-            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save(); onBack() }) { Text(stringResource(R.string.common_save)) } },
+            confirmButton = { TextButton(onClick = tap { confirmLeave = false; save { onBack() } }) { Text(stringResource(R.string.common_save)) } },
             dismissButton = { TextButton(onClick = tap { confirmLeave = false; onBack() }) { Text(stringResource(R.string.viewer_discard)) } },
         )
     }
@@ -447,6 +459,11 @@ private fun HtmlView(html: String, top: androidx.compose.ui.unit.Dp, onTap: () -
                 settings.javaScriptEnabled = page
                 settings.domStorageEnabled = page
                 settings.allowFileAccess = true
+                // Scripts in a local page must not read sibling files (fetch/XHR) or reach
+                // other origins; plain <img>/<link> subresources beside it still load.
+                @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
+                settings.allowContentAccess = false
                 // OAF has no internet permission: pages show what's on the phone, nothing from the web.
                 settings.blockNetworkLoads = true
                 settings.loadWithOverviewMode = true
@@ -458,11 +475,32 @@ private fun HtmlView(html: String, top: androidx.compose.ui.unit.Dp, onTap: () -
                     // Links to other sites open in the browser; links within the page stay here.
                     override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
                         val url = request.url
+                        // Only a real tap may leave for the browser; a script redirect stays put.
                         if (url.scheme == "http" || url.scheme == "https") {
-                            runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
+                            if (request.hasGesture()) {
+                                runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
+                            }
                             return true
                         }
-                        return false
+                        if (url.scheme == "file") {
+                            // Stay on the opened page: same-document fragments only, no
+                            // navigating to sibling (or any other) files.
+                            val current = view.url?.substringBefore('#')
+                            return url.toString().substringBefore('#') != current
+                        }
+                        return true
+                    }
+                    override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                        // Subresources may come from beside the opened file (or OAF's own
+                        // fonts for Markdown), nowhere else on disk.
+                        val url = request.url
+                        if (url.scheme == "file") {
+                            val path = android.net.Uri.decode(url.path.orEmpty())
+                            val basePath = base?.let { android.net.Uri.decode(android.net.Uri.parse(it).path.orEmpty()) }
+                            val allowed = path.startsWith("/android_res/") || (basePath != null && path.startsWith(basePath))
+                            if (!allowed) return android.webkit.WebResourceResponse("text/plain", "utf-8", null)
+                        }
+                        return null
                     }
                 }
                 setOnClickListener { onTap() }
@@ -489,7 +527,7 @@ fun markdownToHtml(md: String, p: Paper, scale: Float = 1f): String {
 }
 
 fun readerHtml(body: String, p: Paper, scale: Float = 1f): String {
-    fun hex(c: Color) = "#%06X".format(0xFFFFFF and android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
+    fun hex(c: Color) = "#%06X".format(java.util.Locale.US, 0xFFFFFF and android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
     return """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
         @font-face { font-family: Literata; src: url('font/literata.ttf'); }
         @font-face { font-family: Mono; src: url('font/jetbrains_mono.ttf'); }

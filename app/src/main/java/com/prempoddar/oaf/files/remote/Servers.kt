@@ -7,8 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -26,24 +29,44 @@ class Servers(private val dir: File) {
     val list: StateFlow<List<Server>> = _list.asStateFlow()
     val knownHosts get() = File(dir, "known_hosts")
 
-    private fun load(): List<Server> = runCatching { json.decodeFromString(ListSerializer(Server.serializer()), file.readText()) }.getOrDefault(emptyList())
+    private fun load(): List<Server> {
+        if (!file.exists()) return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(Server.serializer()), file.readText()) }
+            .getOrElse {
+                // Never silently wipe a file we couldn't parse: keep it aside.
+                runCatching { file.copyTo(File(dir, "servers.json.bad"), overwrite = false) }
+                emptyList()
+            }
+    }
+
+    /** Temp + rename, so a crash mid-save keeps the previous list. */
+    private fun writeAll(list: List<Server>) {
+        dir.mkdirs()
+        val tmp = File(dir, "servers.json.part-" + System.nanoTime())
+        try {
+            tmp.writeText(json.encodeToString(ListSerializer(Server.serializer()), list))
+            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw IOException(file.name) }
+        } finally { tmp.delete() }
+    }
 
     @Synchronized fun save(server: Server, password: String?) {
         val withSecret = if (password == null) server else server.copy(secret = if (password.isEmpty()) "" else Secrets.encrypt(password))
         val next = _list.value.filter { it.id != server.id } + withSecret
-        dir.mkdirs()
-        file.writeText(json.encodeToString(ListSerializer(Server.serializer()), next))
+        writeAll(next)
         _list.value = next
     }
 
     @Synchronized fun remove(id: String) {
         val next = _list.value.filter { it.id != id }
-        file.writeText(json.encodeToString(ListSerializer(Server.serializer()), next))
+        writeAll(next)
         _list.value = next
     }
 
     fun get(id: String) = _list.value.firstOrNull { it.id == id }
-    fun password(s: Server): String = if (s.secret.isEmpty()) "" else runCatching { Secrets.decrypt(s.secret) }.getOrDefault("")
+
+    /** Throws when a saved password can't be decrypted, rather than trying an empty one. */
+    fun password(s: Server): String = if (s.secret.isEmpty()) "" else runCatching { Secrets.decrypt(s.secret) }
+        .getOrElse { throw IOException(SysText.get(R.string.sys_password_unreadable, "The saved password couldn't be read. Enter it again.")) }
 }
 
 /** AES-GCM with a key that never leaves the Android Keystore. */

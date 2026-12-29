@@ -60,6 +60,8 @@ data class CellStyle(
 class Cell(var input: String, var value: Value = Value.Empty, var style: CellStyle = CellStyle.DEFAULT) {
     /** The value saved in the file, used when a formula needs a function OAF doesn't have. */
     var cached: Value? = null
+    /** Index into the source file's cellXfs, so an untouched cell keeps its exact original style. */
+    var xfIndex: Int? = null
     val isFormula get() = input.startsWith("=") && input.length > 1
 }
 
@@ -73,6 +75,8 @@ class Sheet(var name: String) {
     val merges = ArrayList<CellRange>()
     var frozenRows = 0
     var frozenCols = 0
+    /** "hidden"/"veryHidden" from the source file, so saving keeps the sheet hidden. */
+    var hiddenState: String? = null
     /** Index of this sheet's XML part in the original file, if it came from one. */
     var sourcePart: String? = null
     /** Set when rows or columns moved, so saving rebuilds the layout instead of keeping the original. */
@@ -93,7 +97,7 @@ class Sheet(var name: String) {
         if (existing != null) {
             if (existing.input != input) existing.cached = null
             existing.input = input
-            if (style != null) existing.style = style
+            if (style != null && style != existing.style) { existing.style = style; existing.xfIndex = null }
         } else {
             cells[key(r, c)] = Cell(input, style = style ?: CellStyle.DEFAULT)
         }
@@ -152,7 +156,7 @@ class Sheet(var name: String) {
             row.forEachIndexed { c, cell ->
                 val k = key(to, c)
                 if (cell == null) cells.remove(k) else {
-                    if (cell.isFormula && to != from) cell.input = Refs.shift(cell.input, to - from, 0)
+                    if (cell.isFormula && to != from) cell.input = Refs.shiftSorted(cell.input, fromRow, last, to - from)
                     cells[k] = cell
                 }
             }
@@ -189,9 +193,32 @@ class Workbook(val sheets: MutableList<Sheet> = mutableListOf(Sheet("Sheet1"))) 
     /** Inserts (or, with negative [count], deletes) rows and fixes every formula that points across them. */
     fun shiftRows(sheet: Sheet, at: Int, count: Int) {
         sheet.shiftRows(at, count)
-        sheet.merges.replaceAll { m -> if (m.r1 >= at) m.copy(r1 = m.r1 + count, r2 = m.r2 + count) else m }
+        sheet.merges.replaceAll { m ->
+            val (a, b) = adjustSpan(m.r1, m.r2, at, count)
+            m.copy(r1 = a, r2 = b)
+        }
         sheet.merges.removeAll { it.r1 < 0 || it.r2 < it.r1 }
+        if (at < sheet.frozenRows) sheet.frozenRows = maxOf(0, sheet.frozenRows + count)
         fixFormulas(sheet, rows = true, at, count)
+    }
+
+    /** A merged span after inserting (positive [count]) or deleting rows/columns at [at]. */
+    private fun adjustSpan(start: Int, end: Int, at: Int, count: Int): Pair<Int, Int> = if (count > 0) {
+        when {
+            at <= start -> start + count to end + count
+            at <= end -> start to end + count // inserted inside the merge: it grows
+            else -> start to end
+        }
+    } else {
+        val goneEnd = at - count // first index after the deleted span
+        fun map(i: Int) = when { i < at -> i; i >= goneEnd -> i + count; else -> -1 }
+        val a = map(start); val b = map(end)
+        when {
+            a >= 0 && b >= 0 -> a to b
+            a >= 0 -> a to at - 1
+            b >= 0 -> at to b
+            else -> -1 to -2
+        }
     }
 
     fun shiftCols(sheet: Sheet, at: Int, count: Int) {
@@ -199,8 +226,12 @@ class Workbook(val sheets: MutableList<Sheet> = mutableListOf(Sheet("Sheet1"))) 
         val widths = sheet.colWidths.toMap()
         sheet.colWidths.clear()
         widths.forEach { (c, w) -> if (c < at) sheet.colWidths[c] = w else if (count > 0 || c >= at - count) sheet.colWidths[c + count] = w }
-        sheet.merges.replaceAll { m -> if (m.c1 >= at) m.copy(c1 = m.c1 + count, c2 = m.c2 + count) else m }
+        sheet.merges.replaceAll { m ->
+            val (a, b) = adjustSpan(m.c1, m.c2, at, count)
+            m.copy(c1 = a, c2 = b)
+        }
         sheet.merges.removeAll { it.c1 < 0 || it.c2 < it.c1 }
+        if (at < sheet.frozenCols) sheet.frozenCols = maxOf(0, sheet.frozenCols + count)
         fixFormulas(sheet, rows = false, at, count)
     }
 
@@ -220,8 +251,13 @@ class Workbook(val sheets: MutableList<Sheet> = mutableListOf(Sheet("Sheet1"))) 
             if (input.isEmpty()) return Value.Empty
             if (input.startsWith("'")) return Value.Text(input.substring(1))
             input.trim().let { t ->
-                t.replace(",", "").toDoubleOrNull()?.let { if (!t.startsWith(",") && !t.endsWith(",")) return Value.Num(it) }
-                if (t.endsWith("%")) t.dropLast(1).trim().toDoubleOrNull()?.let { return Value.Num(it / 100) }
+                // Plain numbers and proper thousands grouping only: "1,2,3" is text, not 123.
+                val plain = Regex("^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$")
+                val grouped = Regex("^[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?$")
+                if (plain.matches(t) || grouped.matches(t)) {
+                    t.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Value.Num(it) }
+                }
+                if (t.endsWith("%")) t.dropLast(1).trim().takeIf { plain.matches(it) }?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { return Value.Num(it / 100) }
                 if (t.equals("TRUE", true)) return Value.Bool(true)
                 if (t.equals("FALSE", true)) return Value.Bool(false)
             }

@@ -107,13 +107,14 @@ sealed interface Thumb {
  * preview or previews are turned off.
  */
 @Composable
-fun rememberThumbnail(file: File, kind: FileKind?, px: Int = 256, media: android.net.Uri? = null): Thumb? {
+fun rememberThumbnail(file: File, kind: FileKind?, px: Int = 256, media: android.net.Uri? = null, modified: Long? = null): Thumb? {
     val context = LocalContext.current
     val types by AppGraph.thumbTypes.collectAsStateWithLifecycle()
     val canPreview = thumbTypeOf(kind)?.let { it in types } == true
-    val thumb by produceState<Thumb?>(null, file.path, file.lastModified(), canPreview) {
+    // [modified] comes from the listing when known, so rows don't stat the file to compose.
+    val thumb by produceState<Thumb?>(null, file.path, modified, canPreview) {
         if (!canPreview) { value = null; return@produceState }
-        val key = file.path + ":" + file.lastModified() + ":" + px
+        val key = file.path + ":" + (modified ?: withContext(Dispatchers.IO) { file.lastModified() }) + ":" + px
         thumbs.get(key)?.let { value = Thumb.Image(it.asImageBitmap()); return@produceState }
         val k = kind ?: return@produceState
         value = withContext(thumbDispatcher) {
@@ -177,10 +178,10 @@ private fun loadThumb(context: Context, file: File, kind: FileKind, px: Int): Bi
 
 /** The coloured tile beside a name: a folder, a preview, a lock, or the file type. */
 @Composable
-fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: android.net.Uri? = null, filled: Boolean = false) {
+fun KindMark(kind: FileKind?, file: File? = null, size: Dp = 44.dp, media: android.net.Uri? = null, filled: Boolean = false, modified: Long? = null) {
     val paper = LocalPaper.current
     val color = if (kind == null) MaterialTheme.colorScheme.primary else familyColor(kind, paper.dark)
-    val thumb = if (file != null) rememberThumbnail(file, kind, media = media) else null
+    val thumb = if (file != null) rememberThumbnail(file, kind, media = media, modified = modified) else null
     // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
     val labelTile = kind != null && thumb !is Thumb.Image
     Box(
@@ -327,7 +328,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            KindMark(e.kind, e.file, media = e.media, filled = e.children > 0)
+            KindMark(e.kind, e.file, media = e.media, filled = e.children > 0, modified = e.modified)
             if (selected) Icon(
                 Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.BottomEnd).size(18.dp).clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.surface),
@@ -347,7 +348,7 @@ fun FileRow(e: Entry, selected: Boolean, selecting: Boolean, onClick: () -> Unit
 fun FileCell(e: Entry, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val paper = LocalPaper.current
     val color = if (e.kind == null) MaterialTheme.colorScheme.primary else familyColor(e.kind, paper.dark)
-    val thumb = rememberThumbnail(e.file, e.kind, 384, e.media)
+    val thumb = rememberThumbnail(e.file, e.kind, 384, e.media, e.modified)
     // Type labels and locks have nothing to fill the tile, so give them a tint to sit on.
     val labelTile = e.kind != null && thumb !is Thumb.Image
     Column(

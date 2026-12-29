@@ -197,9 +197,11 @@ private fun TapLayer(doc: OpenDocument, onTap: (PagePoint) -> Unit) {
 
 @Composable
 private fun DrawLayer(vm: AppViewModel, doc: OpenDocument) {
-    val strokes = remember { mutableStateListOf<InkStroke>() }
+    // kept in the view model, keyed by the document: a rotation or a trip through another
+    // screen must not lose ink that hasn't been added to the page yet
+    val strokes = remember(doc) { vm.inkStrokes(doc) }
     // strokes taken back, for redo; a new stroke clears them
-    val undone = remember { mutableStateListOf<InkStroke>() }
+    val undone = remember(doc) { vm.inkUndone(doc) }
     var current by remember { mutableStateOf<InkStroke?>(null) }
     val prefs = vm.toolPrefs
     // what is drawn is added as one ink comment per page and style when the tool is left: a

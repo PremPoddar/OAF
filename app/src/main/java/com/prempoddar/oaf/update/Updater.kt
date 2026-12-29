@@ -47,8 +47,18 @@ object Updater {
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Whether an app store installed OAF and will update it. */
+    /**
+     * The Persian fork build (applicationId suffix ".fa") is signed with its own key and
+     * released separately, so upstream's feed can never update it: the package differs and
+     * every offer would fail at install time. Such builds never poll or offer updates.
+     */
+    internal fun isForkPackage(packageName: String): Boolean = packageName.endsWith(".fa")
+
+    fun updatesDisabled(context: Context): Boolean = isForkPackage(context.packageName)
+
+    /** Whether an app store installed OAF and will update it (or this build must not self-update). */
     fun managedByStore(context: Context): Boolean {
+        if (updatesDisabled(context)) return true
         val pm = context.packageManager
         @Suppress("DEPRECATION")
         val installer = runCatching {
@@ -75,6 +85,7 @@ object Updater {
      * fails, so callers can tell "nothing new" from "couldn't ask".
      */
     suspend fun check(context: Context): Update? = withContext(Dispatchers.IO) {
+        if (updatesDisabled(context)) return@withContext null
         val body = http.newCall(Request.Builder().url(MANIFEST).build()).execute().use { r ->
             if (!r.isSuccessful) error(context.getString(R.string.core_update_website_answered, r.code))
             r.body?.string().orEmpty()
@@ -92,6 +103,7 @@ object Updater {
      * does not call home before the user has used it.
      */
     fun autoCheckDue(context: Context): Boolean {
+        if (updatesDisabled(context)) return false
         val last = prefs(context).getLong("checked", 0)
         if (last == 0L) { markChecked(context); return false }
         return System.currentTimeMillis() - last >= DAY
@@ -101,11 +113,24 @@ object Updater {
         prefs(context).edit().putLong("checked", System.currentTimeMillis()).apply()
     }
 
+    /**
+     * A version name reduced to characters safe in a file name. The manifest is remote input:
+     * a name like "../../x" must never steer the download (or the clean-up below) outside the
+     * updates folder.
+     */
+    internal fun safeVersionName(versionName: String): String =
+        versionName.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').ifBlank { "update" }
+
     /** Starts a download that carries on with the screen off. The file lands where FileProvider can share it. */
     fun download(context: Context, update: Update): Download {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error(context.getString(R.string.core_update_storage_unavailable))
-        val file = File(dir, "updates/OAF-${update.versionName}.apk")
-        file.parentFile?.let { parent -> parent.listFiles()?.forEach { it.delete() }; parent.mkdirs() }
+        val updatesDir = File(dir, "updates")
+        // Containment, checked on canonical paths, before anything is deleted or written.
+        require(updatesDir.canonicalFile.parentFile == dir.canonicalFile) { "updates folder escapes downloads" }
+        val file = File(updatesDir, "OAF-${safeVersionName(update.versionName)}.apk")
+        require(file.canonicalFile.parentFile == updatesDir.canonicalFile) { "update file escapes updates folder" }
+        updatesDir.listFiles()?.forEach { it.delete() }
+        updatesDir.mkdirs()
         val request = DownloadManager.Request(Uri.parse(update.url))
             .setTitle("OAF ${update.versionName}")
             .setDescription(context.getString(R.string.core_update_downloading))

@@ -137,7 +137,7 @@ fun AppRoot(
             if (vm.opening) CircularProgressIndicator(Modifier.align(Alignment.Center), color = c.accent)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp, start = 8.dp, end = 8.dp))
 
-            vm.passwordRequest?.let { req -> PasswordDialog(vm, req, onCancel = { vm.answerPassword(null); onClose() }) }
+            vm.passwordRequest?.let { req -> PasswordDialog(vm, req, onCancel = { vm.answerPassword(null); if (doc == null) onClose() }) }
             vm.idImport?.let { IdPasswordDialog(vm, it) }
             vm.signFieldChoice?.let { (d, w) -> SignFieldChoiceDialog(vm, d, w) }
             if (vm.authorPrompt) {
@@ -219,7 +219,7 @@ fun AppRoot(
                 ) { Text(stringResource(R.string.root_read_only_body, d.name), color = c.text, fontSize = 14.sp) }
             }
             vm.linkPrompt?.let { url ->
-                val shown = runCatching { android.net.Uri.parse(url).let { u -> "${u.scheme}://${u.host}${if (u.port > 0) ":${u.port}" else ""}" } }.getOrDefault(url)
+                val shown = url
                 PdfDialog(onDismiss = { vm.answerLink(false) }, title = stringResource(R.string.root_open_link_title), confirm = stringResource(R.string.common_open), onConfirm = { vm.answerLink(true) }) {
                     Text(stringResource(R.string.root_open_link_body, shown), color = c.text, fontSize = 14.sp)
                 }

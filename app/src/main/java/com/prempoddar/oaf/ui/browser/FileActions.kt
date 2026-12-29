@@ -93,11 +93,17 @@ fun shareAll(context: Context, files: List<File>) {
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).setType(if (mimes.size == 1) mimes.first() else "*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // Without ClipData some receivers get the intent but not the read grant for the files.
+    intent.clipData = android.content.ClipData.newUri(context.contentResolver, plain.first().name, uris.first()).apply {
+        uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
+    }
     context.startActivity(Intent.createChooser(intent, if (plain.size == 1) context.getString(R.string.browser_share_name, plain.first().name) else context.resources.getQuantityString(R.plurals.browser_share_files_count, plain.size, plain.size)))
 }
 
 fun openWith(context: Context, file: File) {
-    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(fileUri(context, file), mimeOf(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val uri = fileUri(context, file)
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.clipData = android.content.ClipData.newUri(context.contentResolver, file.name, uri)
     try {
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.browser_open_with_name, file.name)))
     } catch (e: ActivityNotFoundException) {
@@ -109,25 +115,42 @@ private fun isArchive(f: File) = f.isFile && kindOf(f).family == FileKind.Family
 
 fun toast(context: Context): (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
 
-fun compress(context: Context, items: List<File>, options: Compressor.Options) {
-    val dir = items.first().parentFile ?: return
-    AppGraph.clipboard.run(context.getString(R.string.browser_compressing_job), toast(context), context = context) { Compressor.compress(items, dir, options) }
+fun compress(context: Context, items: List<File>, options: Compressor.Options): Boolean {
+    val dir = items.first().parentFile ?: return false
+    return AppGraph.clipboard.run(context.getString(R.string.browser_compressing_job), toast(context), context = context) { Compressor.compress(items, dir, options) }
 }
 
-/** Extracts beside the archive; a locked archive calls [onLocked] (wrong = the password failed). */
-fun extract(context: Context, archive: File, password: String? = null, onLocked: (Boolean) -> Unit = {}) {
-    AppGraph.clipboard.run(context.getString(R.string.browser_extracting_job), toast(context), context = context) {
+/**
+ * Deletes a tree without following symbolic links: a link to a folder is removed itself,
+ * never emptied through. (File.deleteRecursively walks into the link's target.)
+ */
+fun deleteTreeNoFollow(file: File): Boolean {
+    if (java.nio.file.Files.isSymbolicLink(file.toPath()) || !file.isDirectory) return file.delete()
+    var ok = true
+    file.listFiles()?.forEach { if (!deleteTreeNoFollow(it)) ok = false }
+    return file.delete() && ok
+}
+
+/** Extracts beside the archive; a locked archive calls [onLocked] (wrong = the password failed)
+ *  instead of [onFinished], so the caller can keep its state alive for the password prompt. */
+fun extract(context: Context, archive: File, password: String? = null, onLocked: (Boolean) -> Unit = {}, onFinished: () -> Unit = {}): Boolean {
+    val wasLocked = java.util.concurrent.atomic.AtomicBoolean(false)
+    return AppGraph.clipboard.run(
+        context.getString(R.string.browser_extracting_job), toast(context),
+        onDone = { if (!wasLocked.get()) onFinished() }, context = context,
+    ) {
         val head = archive.inputStream().use { s -> ByteArray(512).also { s.read(it) } }
         val type = Archives.typeOf(archive.name, head) ?: throw java.io.IOException(context.getString(R.string.browser_archive_cant_extract))
         val stem = archive.name.substringBefore(".tar.").substringBeforeLast('.')
         try {
             Archives.list(archive, type, password)
         } catch (e: Archives.PasswordNeeded) {
+            wasLocked.set(true)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onLocked(e.wrong) }
             return@run
         }
         val dir = FileOps.freeName(archive.parentFile!!, stem).apply { mkdirs() }
-        try { Archives.extractAll(archive, type, dir, password = password) } catch (e: Exception) { dir.deleteRecursively(); throw e }
+        try { Archives.extractAll(archive, type, dir, password = password) } catch (e: Exception) { deleteTreeNoFollow(dir); throw e }
     }
 }
 
@@ -248,9 +271,8 @@ fun SelectionBar(
     }
     fun moveToBin() {
         val items = selected.toList()
-        onDone()
         val moved = mutableListOf<Bin.Item>()
-        AppGraph.clipboard.run(context.getString(R.string.browser_moving_to_bin_job), toast(context), context = context, onDone = {
+        val started = AppGraph.clipboard.run(context.getString(R.string.browser_moving_to_bin_job), toast(context), context = context, onDone = {
             val restored = moved.toList()
             say(if (restored.size == 1) context.getString(R.string.browser_moved_to_bin) else context.resources.getQuantityString(R.plurals.browser_items_moved_to_bin, restored.size, restored.size)) {
                 AppGraph.clipboard.run(context.getString(R.string.browser_restoring_job), toast(context), context = context) {
@@ -260,15 +282,16 @@ fun SelectionBar(
         }) {
             items.forEach { moved += AppGraph.bin.delete(it) }
         }
+        if (started) onDone()
     }
     fun deleteForever(items: List<File>) {
-        onDone()
-        AppGraph.clipboard.run(context.getString(R.string.browser_deleting_job), toast(context), context = context, onDone = {
+        val started = AppGraph.clipboard.run(context.getString(R.string.browser_deleting_job), toast(context), context = context, onDone = {
             say(if (items.size == 1) context.getString(R.string.browser_deleted_permanently) else context.resources.getQuantityString(R.plurals.browser_items_deleted_permanently, items.size, items.size))
         }) {
-            val failed = items.firstOrNull { !it.deleteRecursively() }
+            val failed = items.firstOrNull { !deleteTreeNoFollow(it) }
             if (failed != null) error(context.getString(R.string.browser_couldnt_delete_name, failed.name))
         }
+        if (started) onDone()
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
@@ -282,7 +305,12 @@ fun SelectionBar(
                     if (one != null) DropdownMenuItem(text = { Text(stringResource(R.string.common_rename)) }, onClick = tap { menu = false; onRename(one) })
                     if (selected.size > 1) DropdownMenuItem(text = { Text(stringResource(R.string.browser_rename_all)) }, onClick = tap { menu = false; onBatchRename(selected.toList()) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.browser_compress_action)) }, onClick = tap { menu = false; compressing = selected.toList() })
-                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text(stringResource(R.string.browser_extract_here)) }, onClick = tap { menu = false; extract(context, one) { wrong -> locked = one to wrong }; onDone() })
+                    if (one != null && isArchive(one)) DropdownMenuItem(text = { Text(stringResource(R.string.browser_extract_here)) }, onClick = tap {
+                        menu = false
+                        // Not onDone() yet: clearing the selection disposes this bar and the
+                        // password prompt state with it, so a locked archive did nothing.
+                        extract(context, one, onLocked = { wrong -> locked = one to wrong }, onFinished = { onDone() })
+                    })
                     if (one != null && one.isFile) DropdownMenuItem(text = { Text(stringResource(R.string.browser_open_with)) }, onClick = tap { menu = false; openWith(context, one) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.browser_copy_pathname)) }, onClick = tap {
                         menu = false
@@ -311,10 +339,13 @@ fun SelectionBar(
         )
     }
     compressing?.let { items ->
-        CompressDialog(items, onDismiss = { compressing = null }) { options -> compressing = null; compress(context, items, options); onDone() }
+        CompressDialog(items, onDismiss = { compressing = null }) { options -> compressing = null; if (compress(context, items, options)) onDone() }
     }
     locked?.let { (file, wrong) ->
-        PasswordDialog(file.name, wrong, onDismiss = { locked = null }) { pw -> locked = null; extract(context, file, pw) { w -> locked = file to w } }
+        PasswordDialog(file.name, wrong, onDismiss = { locked = null }) { pw ->
+            locked = null
+            extract(context, file, pw, onLocked = { w -> locked = file to w }, onFinished = { onDone() })
+        }
     }
 }
 

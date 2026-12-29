@@ -71,12 +71,22 @@ object DocThumbs {
     private const val MAX_BYTES = 20L * 1024 * 1024
 
     fun load(context: Context, file: File, kind: FileKind, px: Int): Bitmap? {
+        val px = px.coerceIn(1, 1024)
         if (file.length() > MAX_BYTES && kind != FileKind.PDF) return null
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
         val cached = File(dir, "${(file.path + ":" + file.lastModified() + ":" + file.length() + ":" + px).hashCode().toUInt()}.webp")
         if (cached.isFile) BitmapFactory.decodeFile(cached.path)?.let { return it }
         val made = draw(context, file, kind, px) ?: return null
-        runCatching { FileOutputStream(cached).use { made.compress(Bitmap.CompressFormat.WEBP_LOSSY, 85, it) } }
+        runCatching {
+            val tmp = File(dir, cached.name + ".part-" + System.nanoTime())
+            try {
+                FileOutputStream(tmp).use { made.compress(Bitmap.CompressFormat.WEBP_LOSSY, 85, it) }
+                if (!tmp.renameTo(cached)) { cached.delete(); tmp.renameTo(cached) }
+            } finally { tmp.delete() }
+            // Bounded cache: drop the oldest previews past a few hundred.
+            val all = dir.listFiles()?.filter { it.name.endsWith(".webp") }?.sortedBy { it.lastModified() }.orEmpty()
+            if (all.size > 500) all.take(all.size - 500).forEach { it.delete() }
+        }
         return made
     }
 
@@ -225,7 +235,19 @@ object DocThumbs {
 
     /** The book's cover picture: the one its package names, else the first picture in it. */
     private fun cover(file: File, px: Int): Bitmap? = ZipFile(file).use { zip ->
-        fun bytes(path: String) = zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
+        fun bytes(path: String) = zip.getEntry(path)?.takeIf { it.size in 0..16L * 1024 * 1024 }?.let { e ->
+            zip.getInputStream(e).use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (out.size() + n > 16 * 1024 * 1024) return@use null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        }
         val container = bytes("META-INF/container.xml")?.let { Xml.parse(it) } ?: return null
         val opfPath = container.documentElement.descendants("rootfile").firstOrNull()?.getAttribute("full-path") ?: return null
         val opf = bytes(opfPath)?.let { Xml.parse(it).documentElement } ?: return null
@@ -275,10 +297,13 @@ object DocThumbs {
     }
 
     private fun decodeSmall(bytes: ByteArray, px: Int): Bitmap? {
+        if (bytes.size > 32 * 1024 * 1024) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        // Cap both dimensions (a wide panorama must not decode at full width).
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= px && bounds.outHeight / (sample * 2) >= px) sample *= 2
+        while (sample < 1024 && (bounds.outWidth / sample > px * 4 || bounds.outHeight / sample > px * 4)) sample *= 2
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) }.getOrNull()
     }
 }

@@ -97,17 +97,16 @@ fun SettingsScreen(
     // Stores update their own apps, so OAF doesn't offer to do it for them.
     val selfUpdate = remember { !Updater.managedByStore(context) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    // AppLocale is the one store for the language: it wraps contexts, so the settings
+    // screen reads the choice from there too (recreated with the activity on a change).
+    val language = remember { AppLocale.get(context) }
     fun chooseLanguage(lang: AppLanguage) {
         languageDialog = false
-        if (lang == s.language) return
-        // Both stores together: AppLocale wraps contexts, the settings flow drives the UI.
+        if (lang == language) return
         AppLocale.set(context, lang)
-        scope.launch {
-            AppGraph.prefs.update { it.copy(language = lang) }
-            context.findActivity()?.recreate()
-        }
+        context.findActivity()?.recreate()
     }
-    val languageSummary = when (s.language) {
+    val languageSummary = when (language) {
         AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
         AppLanguage.ENGLISH -> "English"
         AppLanguage.PERSIAN -> "فارسی"
@@ -119,7 +118,7 @@ fun SettingsScreen(
         SortBy.TYPE -> stringResource(R.string.common_type)
     }
     val q = query.trim()
-    val hits = if (q.isEmpty()) emptyList() else settingsHits(context, s, update, onAppearance, onThumbnails, onAbout, onBin, onStorage, selfUpdate, onCheckUpdates) { languageDialog = true }.filter { hit ->
+    val hits = if (q.isEmpty()) emptyList() else settingsHits(context, s, language, update, onAppearance, onThumbnails, onAbout, onBin, onStorage, selfUpdate, onCheckUpdates) { languageDialog = true }.filter { hit ->
         val text = "${hit.title} ${hit.summary.orEmpty()} ${hit.keywords}".lowercase()
         q.lowercase().split(' ').filter { it.isNotBlank() }.all { text.contains(it) }
     }
@@ -208,7 +207,7 @@ fun SettingsScreen(
                             Modifier.fillMaxWidth().clickable { chooseLanguage(lang) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = lang == s.language, onClick = { chooseLanguage(lang) })
+                            RadioButton(selected = lang == language, onClick = { chooseLanguage(lang) })
                             Text(
                                 when (lang) {
                                     AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
@@ -234,6 +233,7 @@ fun SettingsScreen(
 private fun settingsHits(
     context: android.content.Context,
     s: OafSettings,
+    language: AppLanguage,
     update: ((OafSettings) -> OafSettings) -> Unit,
     onAppearance: () -> Unit,
     onThumbnails: () -> Unit,
@@ -249,7 +249,7 @@ private fun settingsHits(
     add(
         SettingHit(
             str(R.string.settings_language),
-            when (s.language) {
+            when (language) {
                 AppLanguage.SYSTEM -> str(R.string.settings_language_system)
                 AppLanguage.ENGLISH -> "English"
                 AppLanguage.PERSIAN -> "فارسی"

@@ -286,8 +286,11 @@ private fun Label(text: String) = Text(
 
 @Composable
 private fun StorageCard(root: Root, primary: Boolean, onClick: () -> Unit) {
-    val total = root.dir.totalSpace
-    val free = root.dir.usableSpace
+    val space by produceState<Pair<Long, Long>?>(null, root.dir.path) {
+        value = withContext(Dispatchers.IO) { root.dir.totalSpace to root.dir.usableSpace }
+    }
+    val total = space?.first ?: 0L
+    val free = space?.second ?: 0L
     Surface(
         onClick = onClick, shape = MaterialTheme.shapes.extraLarge,
         color = if (primary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,

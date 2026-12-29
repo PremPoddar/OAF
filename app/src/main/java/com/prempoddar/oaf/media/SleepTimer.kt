@@ -27,7 +27,8 @@ object SleepTimer {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-            if (_state.value == State.EndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            // Repeat-one never advances the queue, so its transition counts as the track ending too.
+            if (_state.value == State.EndOfTrack && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
                 player?.pause()
                 cancel()
             }

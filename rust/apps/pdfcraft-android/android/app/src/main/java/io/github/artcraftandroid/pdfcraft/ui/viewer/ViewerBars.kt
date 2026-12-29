@@ -61,7 +61,8 @@ import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.pdfcraft.R
 import io.github.artcraftandroid.pdfcraft.ui.BarDivider
 import io.github.artcraftandroid.pdfcraft.ui.BarIcon
-import io.github.artcraftandroid.pdfcraft.ui.Inter
+import io.github.artcraftandroid.pdfcraft.ui.isPersianUi
+import io.github.artcraftandroid.pdfcraft.ui.uiFace
 import io.github.artcraftandroid.pdfcraft.ui.LucideIcons
 import io.github.artcraftandroid.pdfcraft.ui.pdfColors
 import kotlinx.coroutines.flow.first
@@ -240,7 +241,7 @@ fun SearchBar(
                 value = query,
                 onValueChange = onQuery,
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = Inter, fontSize = 17.sp, color = c.text),
+                textStyle = TextStyle(fontFamily = uiFace, fontSize = 17.sp, color = c.text),
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
@@ -297,7 +298,7 @@ private fun QuickItem(icon: ImageVector, label: String, onClick: () -> Unit, sub
         // tighter letters its width; lines close together, so a wrapped label stays one block, and
         // a word too wide for its slot (a very large font setting) shrinks rather than splits
         io.github.artcraftandroid.pdfcraft.ui.WordWrapLabel(
-            label, c.label, size = 10.5.sp, lineHeight = 13.sp, letterSpacing = (-0.5).sp,
+            label, c.label, size = 10.5.sp, lineHeight = 13.sp, letterSpacing = if (isPersianUi) 0.sp else (-0.5).sp,
             modifier = Modifier.padding(top = 2.5.dp),
         )
     }
@@ -387,7 +388,7 @@ private fun QuickChipView(chip: QuickChip) {
         // sized against the reference: its icon draws about 18 dp, its name 14 sp in a narrower face
         Icon(chip.icon, null, tint = chip.tint, modifier = Modifier.size(21.dp))
         Spacer(Modifier.width(8.dp))
-        Text(chip.label, color = c.text, fontSize = 14.sp, letterSpacing = (-0.65).sp, maxLines = 1)
+        Text(chip.label, color = c.text, fontSize = 14.sp, letterSpacing = if (isPersianUi) 0.sp else (-0.65).sp, maxLines = 1)
     }
 }
 

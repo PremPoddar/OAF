@@ -117,14 +117,16 @@ fun AppsScreen(onBack: () -> Unit) {
         all = Apks.cached
         all = withContext(Dispatchers.IO) { Apks.list(context) { part -> all = part } }
     }
-    val list = all?.filter { it.system == system && (query.isBlank() || it.label.contains(query.trim(), true) || it.pkg.contains(query.trim(), true)) }?.let { l ->
-        when (sort) {
-            AppSort.NAME -> l
-            AppSort.SIZE -> l.sortedByDescending { it.size }
-            AppSort.UPDATED -> l.sortedByDescending { it.updated }
+    val list = remember(all, system, query, sort) {
+        all?.filter { it.system == system && (query.isBlank() || it.label.contains(query.trim(), true) || it.pkg.contains(query.trim(), true)) }?.let { l ->
+            when (sort) {
+                AppSort.NAME -> l
+                AppSort.SIZE -> l.sortedByDescending { it.size }
+                AppSort.UPDATED -> l.sortedByDescending { it.updated }
+            }
         }
     }
-    val byPkg = all?.associateBy { it.pkg }.orEmpty()
+    val byPkg = remember(all) { all?.associateBy { it.pkg }.orEmpty() }
 
     var sharing by remember { mutableStateOf<Pair<InstalledApp, Boolean>?>(null) }
 
@@ -135,9 +137,9 @@ fun AppsScreen(onBack: () -> Unit) {
         }
     }
 
-    fun export(apps: List<InstalledApp>, share: Boolean, form: Apks.Form = Apks.Form.UNIVERSAL) {
+    fun export(apps: List<InstalledApp>, share: Boolean, form: Apks.Form = Apks.Form.UNIVERSAL): Boolean {
         val merging = form == Apks.Form.UNIVERSAL && apps.any { it.split }
-        AppGraph.clipboard.run(context.getString(if (merging) R.string.browser_making_one_apk else if (share) R.string.browser_preparing_to_share else R.string.browser_saving_to_downloads), toast(context), context = context) {
+        return AppGraph.clipboard.run(context.getString(if (merging) R.string.browser_making_one_apk else if (share) R.string.browser_preparing_to_share else R.string.browser_saving_to_downloads), toast(context), context = context) {
             val dir = if (share) Apks.shareDir(context) else Apks.saveDir()
             val files = apps.map { Apks.export(it, dir, form, work = Apks.shareDir(context)) }
             withContext(Dispatchers.Main) {
@@ -153,8 +155,8 @@ fun AppsScreen(onBack: () -> Unit) {
                 if (selected.isNotEmpty()) {
                     IconButton(onClick = tap { selected.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_clear_selection)) }
                     Text(pluralStringResource(R.plurals.browser_selected_count, selected.size, selected.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = true); selected.clear() }) { Icon(Icons.Rounded.Share, stringResource(R.string.common_share)) }
-                    IconButton(onClick = tap { export(selected.mapNotNull { byPkg[it] }, share = false); selected.clear() }) { Icon(Icons.Rounded.Download, stringResource(R.string.browser_save_to_downloads)) }
+                    IconButton(onClick = tap { if (export(selected.mapNotNull { byPkg[it] }, share = true)) selected.clear() }) { Icon(Icons.Rounded.Share, stringResource(R.string.common_share)) }
+                    IconButton(onClick = tap { if (export(selected.mapNotNull { byPkg[it] }, share = false)) selected.clear() }) { Icon(Icons.Rounded.Download, stringResource(R.string.browser_save_to_downloads)) }
                 } else {
                     IconButton(onClick = tap(onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back)) }
                     Column(Modifier.weight(1f)) {
@@ -279,6 +281,9 @@ private fun AppIcon(pkg: String, sizeDp: Int) {
 private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> Unit, onForm: (Apks.Form) -> Unit, onParts: (List<File>) -> Unit) {
     val context = LocalContext.current
     val chosen = remember { mutableStateListOf<File>().apply { addAll(app.apks) } }
+    val partSizes by produceState<Map<String, Long>>(emptyMap(), app.pkg) {
+        value = withContext(Dispatchers.IO) { app.apks.associate { it.path to it.length() } }
+    }
     var parts by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -309,7 +314,7 @@ private fun SplitShareSheet(app: InstalledApp, share: Boolean, onDismiss: () -> 
                                 Checkbox(on, { Haptics.toggle(it); if (it) chosen.add(apk) else chosen.remove(apk) })
                                 Column(Modifier.weight(1f)) {
                                     Text(Apks.partLabel(context, app, apk), style = MaterialTheme.typography.titleSmall)
-                                    Text("${apk.name} · ${humanSize(apk.length())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${apk.name} · ${humanSize(partSizes[apk.path] ?: 0L)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

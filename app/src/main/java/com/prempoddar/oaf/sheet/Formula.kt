@@ -27,8 +27,10 @@ class FormulaError(val value: Value.Err) : Exception(value.code)
 class FormulaParser(input: String) {
     private val src = input.trimStart().removePrefix("=")
     private var i = 0
+    private var depth = 0
 
     fun parse(): Node {
+        if (src.length > 8192) throw FormulaError(Value.Err("#ERROR!"))
         val n = comparison()
         skip()
         if (i < src.length) throw FormulaError(Value.Err("#ERROR!"))
@@ -82,10 +84,15 @@ class FormulaParser(input: String) {
         return left
     }
 
-    private fun unary(): Node = when {
-        eat("-") -> Node.Unary('-', unary())
-        eat("+") -> unary()
-        else -> postfix()
+    private fun unary(): Node {
+        if (++depth > 100) throw FormulaError(Value.Err("#ERROR!"))
+        try {
+            return when {
+                eat("-") -> Node.Unary('-', unary())
+                eat("+") -> unary()
+                else -> postfix()
+            }
+        } finally { depth-- }
     }
 
     private fun postfix(): Node {
@@ -99,7 +106,12 @@ class FormulaParser(input: String) {
         if (i >= src.length) throw FormulaError(Value.Err("#ERROR!"))
         val c = src[i]
         when {
-            c == '(' -> { i++; val n = comparison(); if (!eat(")")) throw FormulaError(Value.Err("#ERROR!")); return n }
+            c == '(' -> {
+                i++
+                if (++depth > 100) throw FormulaError(Value.Err("#ERROR!"))
+                val n = try { comparison() } finally { depth-- }
+                if (!eat(")")) throw FormulaError(Value.Err("#ERROR!")); return n
+            }
             c == '"' -> {
                 val sb = StringBuilder(); i++
                 while (i < src.length) {
@@ -136,18 +148,26 @@ class FormulaParser(input: String) {
             val range = A1.parseRange(ref.value.replace("$", "")) ?: throw FormulaError(Value.REF)
             return if (ref.value.contains(':')) Node.Area(sheet, range) else Node.Ref(sheet, range.r1, range.c1)
         }
-        if (sheet != null) throw FormulaError(Value.REF)
         // Whole-column ranges like A:A.
         val col = Regex("\\$?([A-Za-z]{1,3}):\\$?([A-Za-z]{1,3})").find(src, i)
         if (col != null && col.range.first == i) {
             i = col.range.last + 1
             val a = A1.colIndex(col.groupValues[1]); val b = A1.colIndex(col.groupValues[2])
-            return Node.Area(null, CellRange(0, minOf(a, b), 1_048_575, maxOf(a, b)))
+            return Node.Area(sheet, CellRange(0, minOf(a, b), 1_048_575, maxOf(a, b)))
         }
+        val rowRange = Regex("\\$?(\\d+):\\$?(\\d+)").find(src, i)
+        if (rowRange != null && rowRange.range.first == i) {
+            i = rowRange.range.last + 1
+            val a = rowRange.groupValues[1].toInt() - 1; val b = rowRange.groupValues[2].toInt() - 1
+            if (a < 0 || b < 0) throw FormulaError(Value.REF)
+            return Node.Area(sheet, CellRange(minOf(a, b), 0, maxOf(a, b), 16_383))
+        }
+        if (sheet != null) throw FormulaError(Value.REF)
         val name = Regex("[A-Za-z_][A-Za-z0-9_.]*").find(src, i)?.takeIf { it.range.first == i } ?: throw FormulaError(Value.Err("#ERROR!"))
         i = name.range.last + 1
         val upper = name.value.uppercase()
         if (eat("(")) {
+            if (++depth > 100) throw FormulaError(Value.Err("#ERROR!"))
             val args = ArrayList<Node>()
             if (!eat(")")) {
                 do {
@@ -156,6 +176,7 @@ class FormulaParser(input: String) {
                 } while (eat(",") || eat(";"))
                 if (!eat(")")) throw FormulaError(Value.Err("#ERROR!"))
             }
+            depth--
             return Node.Call(upper.removePrefix("_XLFN."), args)
         }
         return when (upper) {
@@ -193,7 +214,10 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             e.value
         } catch (e: StackOverflowError) {
             Value.CIRC
+        } catch (e: RuntimeException) {
+            Value.VALUE
         }
+        if (v is Value.Num && !v.v.isFinite()) v = Value.NUM
         if (v == Value.NAME) cell.cached?.let { v = it }
         visiting.remove(key)
         done[key] = v
@@ -202,17 +226,29 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
 
     /** Evaluates a formula typed somewhere, e.g. for tests or a preview. */
     fun evaluate(formula: String, sheet: Sheet = wb.sheets.first()): Value = try {
-        when (val r = eval(FormulaParser(formula).parse(), sheet)) {
+        val v = when (val r = eval(FormulaParser(formula).parse(), sheet)) {
             is R.S -> r.v
             is R.A -> scalar(r)
         }
+        if (v is Value.Num && !v.v.isFinite()) Value.NUM else v
     } catch (e: FormulaError) {
         e.value
+    } catch (e: StackOverflowError) {
+        Value.CIRC
+    } catch (e: RuntimeException) {
+        Value.VALUE
     }
 
     private fun sheetOf(name: String?, current: Sheet) = if (name == null) current else wb.sheet(name) ?: throw FormulaError(Value.REF)
 
-    private fun eval(n: Node, sheet: Sheet): R = when (n) {
+    private var evalDepth = 0
+
+    private fun eval(n: Node, sheet: Sheet): R {
+        if (++evalDepth > 500) { evalDepth--; throw FormulaError(Value.VALUE) }
+        try { return evalNode(n, sheet) } finally { evalDepth-- }
+    }
+
+    private fun evalNode(n: Node, sheet: Sheet): R = when (n) {
         is Node.Num -> R.S(Value.Num(n.v))
         is Node.Str -> R.S(Value.Text(n.v))
         is Node.Bool -> R.S(Value.Bool(n.v))
@@ -225,8 +261,15 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
         is Node.Call -> call(n.name, n.args, sheet)
     }
 
-    /** Whole-column ranges only go as far as the data does. */
-    private fun clip(s: Sheet, r: CellRange) = if (r.r2 - r.r1 > 100_000) r.copy(r2 = maxOf(r.r1, s.maxRow)) else r
+    /** Whole-column/row ranges only go as far as the data does. */
+    private fun clip(s: Sheet, r: CellRange): CellRange {
+        // Only ranges too big to walk cell by cell are cut back to the used extent;
+        // empties past the data then don't count (e.g. in COUNTBLANK over a whole column).
+        if (areaSize(r) <= 2_000_000) return r
+        return r.copy(r2 = maxOf(r.r1, minOf(r.r2, s.maxRow)), c2 = maxOf(r.c1, minOf(r.c2, s.maxCol)))
+    }
+
+    private fun areaSize(r: CellRange): Long = (r.r2.toLong() - r.r1 + 1) * (r.c2.toLong() - r.c1 + 1)
 
     private fun scalar(r: R): Value = when (r) {
         is R.S -> r.v.also { if (it is Value.Err) throw FormulaError(it) }
@@ -240,7 +283,7 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
     private fun toNum(v: Value): Double = when (v) {
         is Value.Num -> v.v
         is Value.Bool -> if (v.v) 1.0 else 0.0
-        is Value.Text -> v.v.trim().replace(",", "").toDoubleOrNull() ?: (if (v.v.trim().endsWith("%")) v.v.trim().dropLast(1).toDoubleOrNull()?.div(100) else null) ?: throw FormulaError(Value.VALUE)
+        is Value.Text -> (v.v.trim().replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() } ?: (if (v.v.trim().endsWith("%")) v.v.trim().dropLast(1).toDoubleOrNull()?.takeIf { it.isFinite() }?.div(100) else null) ?: throw FormulaError(Value.VALUE))
         Value.Empty -> 0.0
         is Value.Err -> throw FormulaError(v)
     }
@@ -298,6 +341,7 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
     }
 
     private fun cellsOf(r: R.A): List<Value> {
+        if (areaSize(r.range) > 2_000_000) throw FormulaError(Value.VALUE)
         val out = ArrayList<Value>()
         for (row in r.range.r1..r.range.r2) for (col in r.range.c1..r.range.c2) out += cellValue(r.sheet, row, col)
         return out
@@ -305,7 +349,10 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
 
     private fun grid(r: R): List<List<Value>> = when (r) {
         is R.S -> listOf(listOf(r.v))
-        is R.A -> (r.range.r1..r.range.r2).map { row -> (r.range.c1..r.range.c2).map { col -> cellValue(r.sheet, row, col) } }
+        is R.A -> {
+            if (areaSize(r.range) > 2_000_000) throw FormulaError(Value.VALUE)
+            (r.range.r1..r.range.r2).map { row -> (r.range.c1..r.range.c2).map { col -> cellValue(r.sheet, row, col) } }
+        }
     }
 
     /** Numbers for SUM-like functions: from ranges only real numbers count; typed values are coerced. */
@@ -341,7 +388,40 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
         if (args.size < min || args.size > max) throw FormulaError(Value.VALUE)
     }
 
+    /** Argument counts each function accepts; null for unknown names (which answer #NAME?). */
+    private fun arity(name: String): IntRange? = when (name) {
+        "SUM", "PRODUCT", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNTBLANK", "MEDIAN", "MODE", "MODE.SNGL",
+        "STDEV", "STDEV.S", "VAR", "VAR.S", "STDEV.P", "STDEVP", "VAR.P", "VARP", "SUMPRODUCT",
+        "AND", "OR", "XOR", "CONCAT", "CONCATENATE" -> 1..255
+        "LARGE", "SMALL", "MOD", "POWER", "RANDBETWEEN", "DAYS", "EDATE", "EOMONTH", "EXACT", "TEXT", "IFERROR", "IFNA" -> 2..2
+        "RANK", "RANK.EQ", "SUMIF", "AVERAGEIF", "VLOOKUP", "HLOOKUP", "MATCH", "INDEX", "FIND", "SEARCH" -> 2..4
+        "COUNTIF" -> 2..2
+        "SUMIFS", "AVERAGEIFS" -> 3..255
+        "COUNTIFS", "IFS" -> 2..255
+        "ABS", "INT", "SIGN", "SQRT", "EXP", "LN", "LOG10", "NOT", "ISBLANK", "ISNUMBER", "ISTEXT", "ISERROR", "ISNA",
+        "LEN", "LOWER", "UPPER", "PROPER", "TRIM", "VALUE", "ROWS", "COLUMNS",
+        "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND" -> 1..1
+        "ROUND", "ROUNDUP", "ROUNDDOWN", "CEILING", "CEILING.MATH", "FLOOR", "FLOOR.MATH", "LOG", "LEFT", "RIGHT", "WEEKDAY" -> 1..2
+        "PI", "RAND", "TODAY", "NOW", "NA", "TRUE", "FALSE" -> 0..0
+        "IF" -> 2..3
+        "CHOOSE", "TEXTJOIN" -> 2..255
+        "MID", "REPT", "DATE", "TIME", "DATEDIF" -> 3..3
+        "SUBSTITUTE" -> 3..4
+        "REPLACE" -> 4..4
+        "XLOOKUP" -> 3..6
+        else -> null
+    }
+
     private fun call(name: String, a: List<Node>, s: Sheet): R {
+        val arityRange = arity(name)
+        if (arityRange != null) {
+            if (a.size !in arityRange) throw FormulaError(Value.VALUE)
+            // Paired-argument functions need whole pairs.
+            if (name in setOf("COUNTIFS", "IFS") && a.size % 2 != 0) throw FormulaError(Value.VALUE)
+            if (name in setOf("SUMIFS", "AVERAGEIFS") && a.size % 2 == 0) throw FormulaError(Value.VALUE)
+            if (name == "TEXTJOIN" && a.size < 3) throw FormulaError(Value.VALUE)
+            if (name in setOf("MATCH", "INDEX") && a.size > 3) throw FormulaError(Value.VALUE)
+        }
         fun n(i: Int) = num(eval(a[i], s))
         fun t(i: Int) = text(eval(a[i], s))
         fun b(i: Int) = bool(eval(a[i], s))
@@ -378,6 +458,7 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
                 if (k < 1 || k > l.size) R.S(Value.NUM) else v(l[k - 1])
             }
             "RANK", "RANK.EQ" -> {
+                need(a, 2, 3)
                 val x = n(0)
                 val l = numbers(listOf(a[1]), s)
                 val desc = a.size < 3 || n(2) == 0.0
@@ -406,13 +487,15 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             "PI" -> v(Math.PI)
             "SIGN" -> v(kotlin.math.sign(n(0)))
             "RAND" -> v(Math.random())
-            "RANDBETWEEN" -> v((n(0).toLong() + (Math.random() * (n(1) - n(0) + 1)).toLong()).toDouble())
+            "RANDBETWEEN" -> { val lo = n(0); val hi = n(1); if (hi < lo || kotlin.math.abs(lo) > 9e15 || kotlin.math.abs(hi) > 9e15) R.S(Value.NUM) else v((lo.toLong() + (Math.random() * (hi - lo + 1)).toLong()).toDouble()) }
             "SUMPRODUCT" -> {
                 val grids = a.map { grid(eval(it, s)).flatten() }
+                grids.forEach { g -> g.forEach { if (it is Value.Err) throw FormulaError(it) } }
                 if (grids.map { it.size }.distinct().size != 1) R.S(Value.VALUE)
                 else v(grids[0].indices.sumOf { i -> grids.fold(1.0) { acc, g -> acc * ((g[i] as? Value.Num)?.v ?: 0.0) } })
             }
             "SUMIF", "AVERAGEIF", "COUNTIF" -> {
+                if (name == "COUNTIF") need(a, 2) else need(a, 2, 3)
                 val range = grid(eval(a[0], s)).flatten()
                 val test = criteria(scalar(eval(a[1], s)))
                 val target = if (name != "COUNTIF" && a.size > 2) grid(eval(a[2], s)).flatten() else range
@@ -443,9 +526,19 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             } catch (e: FormulaError) {
                 if (name == "IFNA" && e.value.code != "#N/A") throw e else eval(a[1], s)
             }
-            "AND" -> bl(values(a, s).filter { it.first != Value.Empty }.all { toBool(it.first) })
-            "OR" -> bl(values(a, s).filter { it.first != Value.Empty }.any { toBool(it.first) })
-            "XOR" -> bl(values(a, s).filter { it.first != Value.Empty }.count { toBool(it.first) } % 2 == 1)
+            "AND", "OR", "XOR" -> {
+                // Text and empties inside ranges are ignored; typed values must be logical.
+                val logical = values(a, s).mapNotNull { (v, direct) ->
+                    when {
+                        v is Value.Err -> throw FormulaError(v)
+                        v is Value.Bool || v is Value.Num -> toBool(v)
+                        direct && v != Value.Empty -> toBool(v)
+                        else -> null
+                    }
+                }
+                if (logical.isEmpty()) R.S(Value.VALUE)
+                else bl(when (name) { "AND" -> logical.all { it }; "OR" -> logical.any { it }; else -> logical.count { it } % 2 == 1 })
+            }
             "NOT" -> bl(!b(0))
             "TRUE" -> bl(true)
             "FALSE" -> bl(false)
@@ -458,7 +551,7 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             "ISNA" -> bl((scalarOrErr(a[0], s) as? Value.Err)?.code == "#N/A")
             "NA" -> R.S(Value.NA)
             // Text
-            "CONCAT", "CONCATENATE" -> str(values(a, s).joinToString("") { toText(it.first) })
+            "CONCAT", "CONCATENATE" -> values(a, s).joinToString("") { toText(it.first) }.let { if (it.length > 1_000_000) R.S(Value.VALUE) else str(it) }
             "TEXTJOIN" -> {
                 val sep = t(0); val skipEmpty = b(1)
                 str(values(a.drop(2), s).map { toText(it.first) }.filter { !skipEmpty || it.isNotEmpty() }.joinToString(sep))
@@ -473,24 +566,33 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             "TRIM" -> str(t(0).trim().replace(Regex(" +"), " "))
             "SUBSTITUTE" -> {
                 val x = t(0); val old = t(1); val new = t(2)
-                if (a.size > 3) {
-                    val which = n(3).toInt(); var idx = -1
-                    repeat(which) { idx = x.indexOf(old, idx + 1); if (idx < 0) return R.S(Value.Text(x)) }
-                    str(x.replaceRange(idx, idx + old.length, new))
-                } else str(if (old.isEmpty()) x else x.replace(old, new))
+                if (old.isEmpty()) str(x)
+                else if (a.size > 3) {
+                    val which = n(3).toInt()
+                    if (which < 1) R.S(Value.VALUE) else {
+                        var idx = -1; var seen = 0
+                        while (seen < which) { idx = x.indexOf(old, idx + 1); if (idx < 0) break; seen++ }
+                        if (idx < 0) str(x) else str(x.replaceRange(idx, idx + old.length, new))
+                    }
+                } else str(x.replace(old, new))
             }
-            "REPLACE" -> { val x = t(0); val start = (n(1).toInt() - 1).coerceIn(0, x.length); str(x.replaceRange(start, (start + n(2).toInt()).coerceAtMost(x.length), t(3))) }
+            "REPLACE" -> { val x = t(0); val start = (n(1).toInt() - 1).coerceIn(0, x.length); val len = n(2).toInt().coerceAtLeast(0); str(x.replaceRange(start, (start.toLong() + len).coerceAtMost(x.length.toLong()).toInt(), t(3))) }
             "FIND", "SEARCH" -> {
-                val needle = t(0); val hay = t(1); val from = opt(2, 1.0).toInt() - 1
+                val needle = t(0); val hay = t(1); val from = (opt(2, 1.0).toInt() - 1).coerceIn(0, hay.length)
                 val idx = if (name == "FIND") hay.indexOf(needle, from) else hay.indexOf(needle, from, ignoreCase = true)
                 if (idx < 0) R.S(Value.VALUE) else v((idx + 1).toDouble())
             }
-            "REPT" -> str(t(0).repeat(n(1).toInt().coerceIn(0, 32_767)))
+            "REPT" -> {
+                val x = t(0); val count = n(1)
+                if (count < 0 || x.length.toLong() * count.toLong() > 32_767) R.S(Value.VALUE)
+                else str(x.repeat(count.toInt()))
+            }
             "EXACT" -> bl(t(0) == t(1))
             "VALUE" -> v(toNum(Value.Text(t(0))))
             "TEXT" -> str(NumFmt.format(scalar(eval(a[0], s)), t(1)))
             // Lookup
             "VLOOKUP", "HLOOKUP" -> {
+                need(a, 3, 4)
                 val key = scalar(eval(a[0], s))
                 var table = grid(eval(a[1], s))
                 if (name == "HLOOKUP") table = table[0].indices.map { c -> table.map { it[c] } }
@@ -520,18 +622,37 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
                 if (i < 0) R.S(Value.NA) else v((i + 1).toDouble())
             }
             "INDEX" -> {
-                val g = grid(eval(a[0], s))
-                val r = n(1).toInt(); val c = if (a.size > 2) n(2).toInt() else 1
-                val rr = if (g.size == 1 && a.size == 2) 1 else r
-                val cc = if (g.size == 1 && a.size == 2) r else c
-                g.getOrNull(rr - 1)?.getOrNull(cc - 1)?.let { R.S(it) } ?: R.S(Value.REF)
+                val r = n(1).toInt(); val c = if (a.size > 2) n(2).toInt() else null
+                when (val target = eval(a[0], s)) {
+                    is R.S -> if (r == 1 && (c == null || c == 1)) R.S(target.v) else R.S(Value.REF)
+                    is R.A -> {
+                        val rows = target.range.r2 - target.range.r1 + 1
+                        val cols = target.range.c2 - target.range.c1 + 1
+                        val rr: Int; val cc: Int
+                        when {
+                            c != null -> { rr = r; cc = c }
+                            rows == 1 -> { rr = 1; cc = r }
+                            cols == 1 -> { rr = r; cc = 1 }
+                            else -> { rr = r; cc = 1 }
+                        }
+                        if (rr < 1 || cc < 1 || rr > rows || cc > cols) R.S(Value.REF)
+                        else R.S(cellValue(target.sheet, target.range.r1 + rr - 1, target.range.c1 + cc - 1))
+                    }
+                }
             }
-            "ROWS" -> v(grid(eval(a[0], s)).size.toDouble())
-            "COLUMNS" -> v((grid(eval(a[0], s)).firstOrNull()?.size ?: 0).toDouble())
+            "ROWS" -> v(when (val target = eval(a[0], s)) { is R.S -> 1.0; is R.A -> (target.range.r2 - target.range.r1 + 1).toDouble() })
+            "COLUMNS" -> v(when (val target = eval(a[0], s)) { is R.S -> 1.0; is R.A -> (target.range.c2 - target.range.c1 + 1).toDouble() })
             // Dates (Excel serial numbers, 1900 system)
             "TODAY" -> v(serial(today()))
             "NOW" -> now().let { d -> v(serial(d.toLocalDate()) + (d.toLocalTime().toSecondOfDay() / 86_400.0)) }
-            "DATE" -> v(serial(LocalDate.of(n(0).toInt(), 1, 1).plusMonths(n(1).toLong() - 1).plusDays(n(2).toLong() - 1)))
+            "DATE" -> {
+                val y = n(0); val mo = n(1); val d = n(2)
+                when {
+                    !y.isFinite() || !mo.isFinite() || !d.isFinite() || y < 0 || y > 9999 || kotlin.math.abs(mo) > 120_000 || kotlin.math.abs(d) > 3_652_425 -> R.S(Value.NUM)
+                    y.toInt() == 1900 && mo.toInt() == 2 && d.toInt() == 29 -> v(60.0) // Excel's fictitious 1900 leap day
+                    else -> runCatching { v(serial(LocalDate.of(maxOf(y.toInt(), 1900), 1, 1).plusMonths(mo.toLong() - 1).plusDays(d.toLong() - 1))) }.getOrElse { R.S(Value.NUM) }
+                }
+            }
             "TIME" -> v((n(0) * 3600 + n(1) * 60 + n(2)) / 86_400.0 % 1.0)
             "YEAR" -> v(date(n(0)).year.toDouble())
             "MONTH" -> v(date(n(0)).monthValue.toDouble())
@@ -541,8 +662,8 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
             "MINUTE" -> v(floor(((n(0) % 1) * 1440 + 1e-9) % 60))
             "SECOND" -> v(((n(0) % 1) * 86_400).roundToLong().toDouble() % 60)
             "DAYS" -> v(floor(n(0)) - floor(n(1)))
-            "EDATE" -> v(serial(date(n(0)).plusMonths(n(1).toLong())))
-            "EOMONTH" -> v(serial(date(n(0)).plusMonths(n(1).toLong()).let { it.withDayOfMonth(it.lengthOfMonth()) }))
+            "EDATE" -> if (kotlin.math.abs(n(1)) > 120_000) R.S(Value.NUM) else runCatching { v(serial(date(n(0)).plusMonths(n(1).toLong()))) }.getOrElse { R.S(Value.NUM) }
+            "EOMONTH" -> if (kotlin.math.abs(n(1)) > 120_000) R.S(Value.NUM) else runCatching { v(serial(date(n(0)).plusMonths(n(1).toLong()).let { it.withDayOfMonth(it.lengthOfMonth()) })) }.getOrElse { R.S(Value.NUM) }
             "DATEDIF" -> {
                 val d1 = date(n(0)); val d2 = date(n(1))
                 when (t(2).uppercase()) {
@@ -560,8 +681,16 @@ class Evaluator(private val wb: Workbook, private val today: () -> LocalDate = {
 
     companion object {
         private val EPOCH = LocalDate.of(1899, 12, 30)
-        fun serial(d: LocalDate): Double = ChronoUnit.DAYS.between(EPOCH, d).toDouble()
-        fun date(serial: Double): LocalDate = EPOCH.plusDays(floor(serial).toLong())
+        fun serial(d: LocalDate): Double {
+            val days = ChronoUnit.DAYS.between(EPOCH, d).toDouble()
+            // Excel counts a 29 Feb 1900 that never was: dates before 1 Mar 1900 sit one lower.
+            return if (d.isBefore(LocalDate.of(1900, 3, 1))) days - 1 else days
+        }
+        fun date(serial: Double): LocalDate {
+            if (!serial.isFinite() || serial < -100_000 || serial > 3_000_000) throw FormulaError(Value.NUM)
+            val days = floor(serial).toLong()
+            return EPOCH.plusDays(if (days < 60) days + 1 else days)
+        }
 
         /** Every function the engine knows, for the formula bar's suggestions. */
         val FUNCTIONS = listOf(
@@ -583,7 +712,9 @@ object NumFmt {
         val d = (v as? Value.Num)?.v ?: return v.display()
         val f = fmt.split(';').let { parts -> if (d < 0 && parts.size > 1) parts[1] else parts[0] }
         val lower = f.lowercase().replace("\\", "").replace("\"", "")
-        if (Regex("[dmyhs]").containsMatchIn(lower.replace("[red]", "")) && !lower.contains("0")) return date(d, lower)
+        // Date/time formats only: quoted literals and colour tags don't count, digit placeholders mean numeric.
+        val bare = f.replace(Regex("\"[^\"]*\""), "").replace(Regex("\\[[^]]*]"), "").lowercase()
+        if (!bare.contains('0') && !bare.contains('#') && Regex("(yyyy|yy|mmmm|mmm|dd|hh|ss|[dmyhs])").containsMatchIn(bare)) return date(d, lower)
         val percent = f.contains('%')
         val x = kotlin.math.abs(if (percent) d * 100 else d)
         val decimals = Regex("\\.([0#]+)").find(f)?.groupValues?.get(1)?.length ?: 0
@@ -592,7 +723,7 @@ object NumFmt {
         val body = java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols(java.util.Locale.US)).format(x)
         val prefix = Regex("^[^0#,.]*").find(f.replace("\"", ""))?.value?.replace("[Red]", "").orEmpty()
         val suffix = Regex("[^0#,.%]*$").find(f.replace("\"", "").removeSuffix("%"))?.value.orEmpty()
-        val sign = if (d < 0 && !f.contains(';')) "-" else ""
+        val sign = if (d < 0 && fmt.split(';').size == 1 && !prefix.contains('-') && !prefix.contains('(')) "-" else ""
         return sign + prefix + body + (if (percent) "%" else "") + if (!percent) suffix.trim() else ""
     }
 
@@ -650,6 +781,12 @@ object Refs {
             }
         }
         return out.toString()
+    }
+
+    /** Moves only references into rows [fromRow]..[toRow] (a sort carrying its own rows along). */
+    fun shiftSorted(formula: String, fromRow: Int, toRow: Int, dr: Int): String = map(formula) { sheet, a, b ->
+        if (sheet == null) for (e in listOfNotNull(a, b)) if (e.r in fromRow..toRow) e.r += dr
+        true
     }
 
     /** Moves relative references by ([dr], [dc]), as when copying a formula. */

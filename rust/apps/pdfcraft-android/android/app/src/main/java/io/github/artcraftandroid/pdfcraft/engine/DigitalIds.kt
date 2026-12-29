@@ -39,7 +39,19 @@ class DigitalIds(dir: File) {
     /** Keep a copy of the ID file [source] (its certificate described by [info]); one with the same certificate is replaced. */
     fun add(source: File, info: DigitalIdInfo): DigitalId = synchronized(lock) {
         val target = File(root, fileKey(info.sha256) + ".p12")
-        if (source.canonicalPath != target.canonicalPath) source.copyTo(target, overwrite = true)
+        // replace by rename, never by truncating the ID already kept
+        if (source.canonicalPath != target.canonicalPath) {
+            val tmp = File(root, target.name + ".${System.nanoTime()}.part")
+            try {
+                source.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                if (!tmp.renameTo(target)) {
+                    target.delete()
+                    check(tmp.renameTo(target)) { "could not keep the digital ID" }
+                }
+            } finally {
+                tmp.delete()
+            }
+        }
         val id = DigitalId(target, info.name, info.issuer, info.email, info.validFrom, info.validTo, info.selfSigned, info.sha256)
         all = all.filter { it.sha256 != info.sha256 } + id
         save()
@@ -47,9 +59,9 @@ class DigitalIds(dir: File) {
     }
 
     fun remove(id: DigitalId) = synchronized(lock) {
-        id.file.delete()
         all = all.filter { it.sha256 != id.sha256 }
         save()
+        id.file.delete()
     }
 
     private fun load(): List<DigitalId> = runCatching {
@@ -64,7 +76,14 @@ class DigitalIds(dir: File) {
                 o.optLong("validFrom"), o.optLong("validTo"), o.optBoolean("selfSigned"), o.optString("sha256"),
             )
         }
-    }.getOrDefault(emptyList())
+    }.getOrElse {
+        // keep a corrupt index aside instead of overwriting it with an empty list on the next save
+        runCatching {
+            val backup = File(root, index.name + ".corrupt")
+            if (index.isFile && index.length() > 0 && !backup.exists()) index.copyTo(backup)
+        }
+        emptyList()
+    }
 
     private fun save() {
         val a = JSONArray()
@@ -94,7 +113,17 @@ class TrustedCertificates(dir: File) {
     fun contains(sha256: String) = File(root, fileKey(sha256) + ".cer").isFile
 
     fun add(der: ByteArray, sha256: String) {
-        File(root, fileKey(sha256) + ".cer").writeBytes(der)
+        val target = File(root, fileKey(sha256) + ".cer")
+        val tmp = File(root, target.name + ".${System.nanoTime()}.part")
+        try {
+            tmp.writeBytes(der)
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                tmp.renameTo(target)
+            }
+        } finally {
+            tmp.delete()
+        }
         version++
     }
 

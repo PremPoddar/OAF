@@ -191,7 +191,7 @@ class Thumbnails(private val context: Context) {
         return bmp
     }
 
-    private fun sha(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun sha(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(java.util.Locale.US, it) }
 
     private companion object {
         const val MAX_COPY = 100L * 1024 * 1024

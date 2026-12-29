@@ -83,9 +83,22 @@ object Remotes {
     /** Folders first, then by name, as the phone's own folders are shown. */
     fun sorted(list: List<RemoteEntry>) = list.sortedWith(compareBy<RemoteEntry> { !it.dir }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
+    /**
+     * A message with Persian/Arabic digits turned back into ASCII ones, so the code
+     * checks below still match: our own WebDAV/FTP errors carry the server's code
+     * formatted in the app's language ("۴۰۳", "۵۳۰").
+     */
+    private fun asciiDigits(message: String?): String = (message ?: "").map { c ->
+        when (c) {
+            in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+            in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+            else -> c
+        }
+    }.joinToString("")
+
     /** [explain] in the app's language. */
     fun explain(context: Context, t: Throwable): String {
-        val m = (t.message ?: "").lowercase()
+        val m = asciiDigits(t.message).lowercase()
         return when {
             t is java.net.UnknownHostException || "unknownhost" in m || "unable to resolve" in m -> context.getString(R.string.sys_remote_not_found)
             t is java.net.ConnectException || "refused" in m -> context.getString(R.string.sys_remote_no_answer)
@@ -100,7 +113,7 @@ object Remotes {
 
     /** A clear sentence for what went wrong, rather than a library's exception text. */
     fun explain(t: Throwable): String {
-        val m = (t.message ?: "").lowercase()
+        val m = asciiDigits(t.message).lowercase()
         return when {
             t is java.net.UnknownHostException || "unknownhost" in m || "unable to resolve" in m -> "Couldn't find that server. Check the address, and that you're on the same network."
             t is java.net.ConnectException || "refused" in m -> "The server didn't answer on that port. Is file sharing turned on?"

@@ -36,12 +36,25 @@ class RecentFiles(private val file: File) {
     fun list(): List<RecentFile> = synchronized(lock) { read() }
 
     fun touch(entry: RecentFile) = synchronized(lock) {
-        val old = read().firstOrNull { it.uri == entry.uri }
+        val all = read()
+        val old = all.firstOrNull { it.uri == entry.uri }
         val merged = entry.copy(
             starred = old?.starred ?: entry.starred, reading = old?.reading ?: entry.reading,
             lastX = old?.lastX ?: entry.lastX, lastY = old?.lastY ?: entry.lastY, lastZoom = old?.lastZoom ?: entry.lastZoom,
         )
-        write(listOf(merged) + read().filter { it.uri != entry.uri })
+        write(listOf(merged) + all.filter { it.uri != entry.uri })
+    }
+
+    /** The file at [oldUri] was renamed to [entry]: it keeps its place in the list and everything remembered about it. */
+    fun rename(oldUri: String, entry: RecentFile) = synchronized(lock) {
+        val all = read()
+        val old = all.firstOrNull { it.uri == oldUri }
+        if (old == null) {
+            write(listOf(entry) + all.filter { it.uri != entry.uri })
+        } else {
+            val merged = old.copy(uri = entry.uri, name = entry.name, size = if (entry.size > 0) entry.size else old.size)
+            write(all.map { if (it.uri == oldUri) merged else it }.filterIndexed { i, r -> r.uri != entry.uri || all[i].uri == oldUri })
+        }
     }
 
     fun update(uri: String, f: (RecentFile) -> RecentFile) = synchronized(lock) {
@@ -72,7 +85,15 @@ class RecentFiles(private val file: File) {
                     lastZoom = o.optDouble("lastZoom", 1.0).toFloat(),
                 )
             }
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            // A corrupt list must not be silently treated as empty and then overwritten:
+            // keep the original aside once, so it can be recovered by hand.
+            runCatching {
+                val backup = File(file.parentFile, file.name + ".corrupt")
+                if (file.length() > 0 && !backup.exists()) file.copyTo(backup)
+            }
+            emptyList()
+        }
     }
 
     private fun write(list: List<RecentFile>) {

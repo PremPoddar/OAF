@@ -50,6 +50,8 @@ object ContentSearch {
         val candidates = withContext(Dispatchers.IO) {
             dir.walkTopDown().onEnter { showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)
                 .filter { it.isFile && it.length() <= MAX_BYTES && (showHidden || !it.name.startsWith(".")) }
+                // Bounded candidate list: never materialise a whole storage walk.
+                .take(minOf(maxFiles.coerceAtLeast(1) * 4, 20_000))
                 .toList()
         }
         val total = candidates.size
@@ -180,8 +182,22 @@ object ContentSearch {
 
     private fun zipText(f: File, wanted: (String) -> Boolean): String = ZipFile(f).use { zip ->
         buildString {
-            zip.entries().asSequence().filter { !it.isDirectory && wanted(it.name) }.forEach { e ->
-                if (length < MAX_TEXT) append(stripTags(zip.getInputStream(e).bufferedReader().readText())).append('\n')
+            // Cap before reading: each entry is read only up to the remaining
+            // budget, so a zip bomb entry is never held whole in memory.
+            zip.entries().asSequence().filter { !it.isDirectory && wanted(it.name) }.take(200).forEach { e ->
+                val budget = MAX_TEXT - length
+                if (budget <= 0) return@forEach
+                val bytes = zip.getInputStream(e).use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    while (out.size() < budget) {
+                        val n = input.read(buf, 0, minOf(buf.size, budget - out.size()))
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                append(stripTags(String(bytes, Charsets.UTF_8))).append('\n')
             }
         }
     }
@@ -192,6 +208,7 @@ object ContentSearch {
             val doc = runCatching { engine.open(f.absolutePath, null) }.getOrNull() ?: return ""
             return try {
                 (0 until minOf(doc.pages.size, PDF_PAGES)).joinToString("\n") { p -> engine.pagePlainText(doc.id, p.toUInt()) }
+                    .take(MAX_TEXT)
             } catch (e: Exception) {
                 ""
             } finally {

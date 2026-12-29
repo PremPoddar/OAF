@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +83,10 @@ import com.prempoddar.oaf.media.formatTime
 import com.prempoddar.oaf.ui.design.ChoiceChips
 import com.prempoddar.oaf.ui.design.SectionLabel
 import com.prempoddar.oaf.ui.design.SwitchRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What a media file can be saved as. */
@@ -111,14 +116,16 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
-    var range by remember { mutableStateOf(0f..1f) }
     var videoW by remember { mutableStateOf(0) }
     var videoH by remember { mutableStateOf(0) }
-    var aspect by remember { mutableFloatStateOf(0f) } // 0 = keep
-    var rotation by remember { mutableStateOf(0) }
-    var height by remember { mutableStateOf(0) } // 0 = original
-    var mute by remember { mutableStateOf(false) }
-    var output by remember { mutableStateOf(start ?: if (isVideo) MediaOutput.VIDEO else MediaOutput.AUDIO) }
+    var aspect by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(0f) } // 0 = keep
+    var rotation by rememberSaveable(source.uri.toString()) { mutableStateOf(0) }
+    var height by rememberSaveable(source.uri.toString()) { mutableStateOf(0) } // 0 = original
+    var mute by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
+    var output by rememberSaveable(source.uri.toString()) { mutableStateOf(start ?: if (isVideo) MediaOutput.VIDEO else MediaOutput.AUDIO) }
+    var rangeStart by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(0f) }
+    var rangeEnd by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(1f) }
+    val range = rangeStart..rangeEnd
     // For a video from audio: the song's own cover unless another picture is chosen.
     var picture by remember { mutableStateOf<Uri?>(null) }
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { u -> picture = u } }
@@ -129,6 +136,17 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
     var error by remember { mutableStateOf<String?>(null) }
     var transformer by remember { mutableStateOf<Transformer?>(null) }
     var outFile by remember { mutableStateOf<File?>(null) }
+    val scope = rememberCoroutineScope()
+    // Refs for onDispose, which cannot see the latest state values.
+    val liveTransformer = remember { arrayOfNulls<Transformer>(1) }
+    val liveOut = remember { arrayOfNulls<File>(1) }
+    val liveSaved = remember { booleanArrayOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            liveTransformer[0]?.cancel()
+            if (!liveSaved[0]) liveOut[0]?.delete()
+        }
+    }
 
     DisposableEffect(player) {
         val l = object : Player.Listener {
@@ -155,7 +173,24 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
     val endMs = (range.endInclusive * duration).toLong()
 
     fun export() {
-        val out = outputFor(source, output.ext).also { outFile = it }
+        if (exporting) return
+        exporting = true; saved = null; error = null; progress = null; liveSaved[0] = false
+        // Cover art is decoded off the main thread, then the export starts back on it.
+        scope.launch {
+            val cover = if (output == MediaOutput.PICTURE_VIDEO && picture == null) {
+                withContext(Dispatchers.IO) { runCatching { coverPicture(context, source) }.getOrNull() }
+            } else picture
+            if (output == MediaOutput.PICTURE_VIDEO && cover == null) {
+                exporting = false
+                error = context.getString(R.string.editor_couldnt_convert)
+                return@launch
+            }
+            startExport(cover)
+        }
+    }
+
+    fun startExport(cover: Uri?) {
+        val out = outputFor(source, output.ext).also { outFile = it; liveOut[0] = it }
         val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).apply { if (endMs < duration) setEndPositionMs(endMs) }.build()
         val item = MediaItem.Builder().setUri(source.uri).setClippingConfiguration(clip).build()
         val effects = buildList {
@@ -171,7 +206,7 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
             .build()
         val composition = if (output == MediaOutput.PICTURE_VIDEO) {
             // The sound as it is, and the picture repeated for as long as the sound lasts.
-            val still = MediaItem.Builder().setUri(picture ?: coverPicture(context, source)).setImageDurationMs(1_000).build()
+            val still = MediaItem.Builder().setUri(cover).setImageDurationMs(1_000).build()
             val frame = EditedMediaItem.Builder(still).setFrameRate(10)
                 .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(1280, 720, Presentation.LAYOUT_SCALE_TO_FIT)))).build()
             Composition.Builder(EditedMediaItemSequence(edited), EditedMediaItemSequence(listOf(frame), true)).build()
@@ -181,19 +216,18 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    saved = out; transformer = null
+                    saved = out; transformer = null; liveTransformer[0] = null; liveSaved[0] = true
                     AppGraph.clipboard.changed()
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                     out.delete()
                     error = exportException.localizedMessage ?: context.getString(R.string.editor_couldnt_convert)
-                    transformer = null
+                    transformer = null; liveTransformer[0] = null
                 }
             })
             .build()
         player.pause()
-        exporting = true; saved = null; error = null; progress = null
-        transformer = t
+        transformer = t; liveTransformer[0] = t
         t.start(composition, out.path)
     }
     LaunchedEffect(transformer) {
@@ -220,15 +254,15 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
         // The trim timeline stays left-to-right in right-to-left languages, like other players.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.padding(horizontal = 20.dp)) {
-            RangeSlider(value = range, onValueChange = { r -> if (r.endInclusive - r.start > 0.002f) range = r }, onValueChangeFinished = { player.seekTo(startMs) })
+            RangeSlider(value = range, onValueChange = { r -> if (r.endInclusive - r.start > 0.002f) { rangeStart = r.start; rangeEnd = r.endInclusive } }, onValueChangeFinished = { player.seekTo(startMs) })
             Row(Modifier.fillMaxWidth()) {
                 Text(formatTime(startMs), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text(stringResource(R.string.editor_duration_long, formatTime(endMs - startMs)), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(formatTime(endMs), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = tap { if (duration > 0) range = (position.toFloat() / duration).coerceAtMost(range.endInclusive - 0.002f)..range.endInclusive }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_start_here)) }
-                FilledTonalButton(onClick = tap { if (duration > 0) range = range.start..(position.toFloat() / duration).coerceAtLeast(range.start + 0.002f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_end_here)) }
+                FilledTonalButton(onClick = tap { if (duration > 0) rangeStart = (position.toFloat() / duration).coerceAtMost(range.endInclusive - 0.002f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_start_here)) }
+                FilledTonalButton(onClick = tap { if (duration > 0) rangeEnd = (position.toFloat() / duration).coerceAtLeast(range.start + 0.002f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.editor_end_here)) }
             }
         }
         }
@@ -278,7 +312,7 @@ fun MediaEditor(source: DocSource, onClose: () -> Unit, start: MediaOutput? = nu
 
     if (exporting) ExportDialog(
         progress, saved, error,
-        onCancel = { transformer?.cancel(); transformer = null; exporting = false; outFile?.delete() },
+        onCancel = { transformer?.cancel(); transformer = null; liveTransformer[0] = null; exporting = false; outFile?.delete() },
         onDone = { exporting = false; if (saved != null) onClose() },
     )
 }
@@ -294,7 +328,13 @@ private fun coverPicture(context: android.content.Context, source: DocSource): U
             try { setDataSource(context, source.uri); embeddedPicture } finally { release() }
         }
     }.getOrNull()
-    val bitmap = art?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } ?: run {
+    val bitmap = art?.let { bytes ->
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1280) sample *= 2
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: run {
         val b = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(b)
         c.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 1280f, 720f, 0xFF1F3B63.toInt(), 0xFF0E1A2C.toInt(), android.graphics.Shader.TileMode.CLAMP) })

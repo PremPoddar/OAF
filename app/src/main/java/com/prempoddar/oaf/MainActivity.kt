@@ -100,10 +100,32 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    /**
+     * MainActivity is exported (files are opened with it), so any app can send it the
+     * internal FTP-notification and launcher-shortcut actions. Honour the FTP action only
+     * while sharing is actually running (the notification only exists then), and shortcut
+     * actions only when the referrer is a launcher/home app, so another app cannot steer
+     * OAF onto the share or scan screen. (A determined sender can forge the referrer extra;
+     * this stops casual spoofing, and the screens themselves expose no data or controls
+     * beyond what the user sees and confirms.)
+     */
+    private fun fromLauncher(): Boolean {
+        val host = referrer?.host ?: return false
+        if (host == "android" || host == packageName) return true
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return runCatching {
+            packageManager.queryIntentActivities(home, 0).any { it.activityInfo.packageName == host }
+        }.getOrDefault(false)
+    }
+
     private fun handle(intent: Intent?) {
         intent ?: return
-        if (intent.action == com.prempoddar.oaf.files.FtpService.OPEN) { com.prempoddar.oaf.files.FtpShare.openScreen.value = true; return }
-        ShortcutAction.fromIntent(intent.action)?.let { shortcut.value = it; return }
+        if (intent.action == com.prempoddar.oaf.files.FtpService.OPEN) {
+            val share = com.prempoddar.oaf.files.FtpShare.state.value
+            if (share.running || share.starting) com.prempoddar.oaf.files.FtpShare.openScreen.value = true
+            return
+        }
+        ShortcutAction.fromIntent(intent.action)?.let { if (fromLauncher()) shortcut.value = it; return }
         val uri: Uri = when (intent.action) {
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data
             Intent.ACTION_SEND -> @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)

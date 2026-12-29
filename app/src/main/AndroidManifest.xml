@@ -21,6 +21,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- PdfCraft voice comments record from the microphone (asked for when first used).
+         The library manifest does not declare it, so without this the request is denied
+         outright and recording never works. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Reading other apps' details for APK files. -->
     <queries>

@@ -1,5 +1,7 @@
 package com.prempoddar.oaf.export
 
+import com.prempoddar.oaf.R
+import com.prempoddar.oaf.data.SysText
 import com.prempoddar.oaf.doc.Block
 import com.prempoddar.oaf.doc.DocBody
 import com.prempoddar.oaf.doc.DocStyles
@@ -35,7 +37,7 @@ pre { white-space: pre-wrap; font-family: 'Courier New', monospace; font-size: 9
     private fun page(title: String, css: String, body: String) =
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>${escape(title)}</title><style>$BASE_CSS$css</style></head><body>$body</body></html>"
 
-    private fun hex(rgb: Int) = "#%06X".format(rgb and 0xFFFFFF)
+    private fun hex(rgb: Int) = "#%06X".format(java.util.Locale.US, rgb and 0xFFFFFF)
 
     // ---------------------------------------------------------------- documents
 
@@ -98,6 +100,10 @@ pre { white-space: pre-wrap; font-family: 'Courier New', monospace; font-size: 9
     // ---------------------------------------------------------------- spreadsheets
 
     fun sheet(title: String, sheet: Sheet): String {
+        // A lone far-away cell must not turn into billions of empty table cells.
+        if ((sheet.maxRow.toLong() + 1) * (sheet.maxCol.toLong() + 1) > 2_000_000) {
+            error(SysText.get(R.string.sys_sheet_too_large_export, "This sheet is too large to export."))
+        }
         val sb = StringBuilder("<h3>${escape(sheet.name)}</h3><table style=\"font-family:Arial,sans-serif;font-size:9pt\">")
         val covered = HashSet<Long>()
         for (r in 0..sheet.maxRow) {

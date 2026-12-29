@@ -69,7 +69,7 @@ import androidx.annotation.StringRes
 import io.github.artcraftandroid.pdfcraft.R
 import io.github.artcraftandroid.pdfcraft.ui.AppViewModel
 import io.github.artcraftandroid.pdfcraft.ui.BarIcon
-import io.github.artcraftandroid.pdfcraft.ui.Inter
+import io.github.artcraftandroid.pdfcraft.ui.uiFace
 import io.github.artcraftandroid.pdfcraft.ui.LucideIcons
 import io.github.artcraftandroid.pdfcraft.ui.PdfSwitch
 import io.github.artcraftandroid.pdfcraft.ui.SheetDivider
@@ -247,7 +247,7 @@ fun SearchTab(vm: AppViewModel) {
                 value = query, onValueChange = { query = it }, singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.addRecentSearch(query) }),
-                textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
+                textStyle = TextStyle(fontFamily = uiFace, fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
                 modifier = Modifier.weight(1f).semantics { contentDescription = searchHint },
                 decorationBox = { inner -> Box { if (query.isEmpty()) Text(searchHint, color = c.textSecondary, fontSize = 16.sp); inner() } },
             )

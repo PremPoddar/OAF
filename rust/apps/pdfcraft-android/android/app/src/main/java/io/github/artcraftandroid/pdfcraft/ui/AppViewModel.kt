@@ -49,8 +49,13 @@ import io.github.artcraftandroid.pdfcraft.engine.userMessage
 import io.github.artcraftandroid.pdfcraft.ui.viewer.PageImages
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A message for the snackbar, with an optional action. */
@@ -73,6 +78,128 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private val application = app as PdfcraftApplication
     val files = DocumentFiles(app)
     val recents = RecentFiles(File(app.filesDir, "recent.json"))
+
+    init {
+        // A corrupt bookmarks file is kept aside before UserBookmarks reads it as empty and a
+        // later save overwrites it (recent.json is guarded the same way in RecentFiles).
+        runCatching {
+            val f = File(app.filesDir, "bookmarks.json")
+            if (f.isFile && f.length() > 0) {
+                runCatching { org.json.JSONObject(f.readText()) }.onFailure {
+                    val backup = File(app.filesDir, "bookmarks.json.corrupt")
+                    if (!backup.exists()) f.copyTo(backup)
+                }
+            }
+        }
+        // Plaintext leftovers of an earlier run (unlocked copies, picked files, recordings,
+        // signatures): private storage, and gone now that no job of that run can still need them.
+        val startedAt = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) { cleanPrivateTemps(app, startedAt) }
+    }
+
+    /** Saves are serialized: overlapping saves would write the same file at once. */
+    private val saveMutex = Mutex()
+
+    /** Tool jobs (combine, protect, scan…) run one at a time, for the same reason. */
+    private val jobMutex = Mutex()
+
+    /** Opens are serialized; only the latest request wins. */
+    private val openMutex = Mutex()
+    private var openToken = 0
+
+    /** Async edits (runTool, form fills) still in flight, so close/save/share can wait for them. */
+    private val editJobs = mutableListOf<Job>()
+
+    /** Documents already closed in the engine: late tool calls against them must not run. */
+    private val closedDocs = mutableSetOf<OpenDocument>()
+
+    /** Wait for every async edit queued so far (ink being committed, a form fill…) to land. */
+    suspend fun flushTools() {
+        while (true) {
+            val self = currentCoroutineContext()[Job]
+            val pending = synchronized(editJobs) {
+                editJobs.removeAll { !it.isActive }
+                editJobs.filter { it !== self }
+            }
+            if (pending.isEmpty()) return
+            pending.joinAll()
+        }
+    }
+
+    private fun trackEdit(job: Job) {
+        synchronized(editJobs) { editJobs.add(job) }
+        job.invokeOnCompletion { synchronized(editJobs) { editJobs.remove(job) } }
+    }
+
+    /** Ink not yet added to [doc]'s pages, kept here so rotation/Back can't lose it. */
+    private val inkByDoc = mutableMapOf<OpenDocument, Pair<androidx.compose.runtime.snapshots.SnapshotStateList<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>, androidx.compose.runtime.snapshots.SnapshotStateList<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>>>()
+
+    fun inkStrokes(doc: OpenDocument) = inkByDoc.getOrPut(doc) {
+        androidx.compose.runtime.mutableStateListOf<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>() to
+            androidx.compose.runtime.mutableStateListOf<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>()
+    }.first
+
+    fun inkUndone(doc: OpenDocument) = inkByDoc.getOrPut(doc) {
+        androidx.compose.runtime.mutableStateListOf<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>() to
+            androidx.compose.runtime.mutableStateListOf<io.github.artcraftandroid.pdfcraft.ui.viewer.InkStroke>()
+    }.second
+
+    /** Form text typed but not yet committed, per document and field (Back/rotation-safe). */
+    private val formDrafts = mutableMapOf<String, String>()
+
+    private fun draftKey(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo) =
+        doc.file.absolutePath + "|" + w.field + "|" + w.page
+
+    fun formDraft(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo): String? = formDrafts[draftKey(doc, w)]
+
+    fun setFormDraft(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo, text: String) {
+        formDrafts[draftKey(doc, w)] = text
+    }
+
+    fun clearFormDraft(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo) {
+        formDrafts.remove(draftKey(doc, w))
+    }
+
+    /** Commit the field being filled on [doc], if its text differs: before close/save/share. */
+    private fun commitFieldDraft(doc: OpenDocument) {
+        val edit = fieldEdit?.takeIf { it.doc === doc } ?: return
+        val draft = formDraft(doc, edit.widget) ?: return
+        clearFormDraft(doc, edit.widget)
+        if (draft != edit.widget.value.orEmpty()) {
+            fillField(doc, edit.widget.field, draft)
+            if (!edit.widget.password) rememberSuggestion(draft)
+        }
+    }
+
+    /** Everything a tool still holds on [doc] (ink, form text, paragraph typing), queued as edits. */
+    private fun commitPending(doc: OpenDocument) {
+        doc.commitTool?.invoke()
+        commitFieldDraft(doc)
+        if (editing != null) commitInlineEdit(doc)
+    }
+
+    /** Private (not cache) scratch space for plaintext temporaries. */
+    private fun privateTempDir(name: String): File =
+        File(getApplication<Application>().filesDir, name).apply { mkdirs() }
+
+    private fun cleanPrivateTemps(app: Application, before: Long) {
+        fun sweep(root: File) {
+            root.walkBottomUp().forEach { f -> if (f.lastModified() < before) f.delete() }
+        }
+        runCatching {
+            for (name in listOf("picked-private", "voice-private", "sign-private", "id-private", "image-private", "print-private", "temp-private", "attachments-private")) {
+                sweep(File(app.filesDir, name))
+            }
+            // leftovers from when these lived in the cache
+            app.cacheDir.listFiles()?.forEach { f ->
+                val n = f.name
+                if (n.startsWith("out-") || n.startsWith("voice-") || n.startsWith("sign-") ||
+                    n.startsWith("new-id-") || n.startsWith("dup-") || n.startsWith("image-") ||
+                    n == "picked" || n == "attachments"
+                ) sweep(f)
+            }
+        }
+    }
 
     var engine by mutableStateOf<Engine?>(null)
         private set
@@ -165,7 +292,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         settingsOpen = false
         showLicences = false
         openError = null
+        val token = ++openToken
         viewModelScope.launch {
+          openMutex.withLock {
+            if (token != openToken) return@withLock // a newer open superseded this one
             val eng = engine ?: application.engine.await().getOrNull() ?: run {
                 val problem = engineProblem ?: text(R.string.msg_engine_not_started)
                 tell(problem)
@@ -215,6 +345,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             } finally {
                 opening = false
             }
+          }
         }
     }
 
@@ -222,20 +353,27 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun answerPassword(password: String?) {
         val req = passwordRequest ?: return
         passwordRequest = null
-        if (password == null) return
+        if (password == null) {
+            pendingTool = null
+            return
+        }
         // OK with nothing typed: the field turns red, as a wrong password does
         if (password.isEmpty()) {
             passwordRequest = PasswordRequest(req.uri, req.file, wrong = true)
             return
         }
         val eng = engine ?: return
+        val token = ++openToken
         viewModelScope.launch {
-            openError = null
-            opening = true
-            try {
-                openFile(eng, req.uri, req.file, password)
-            } finally {
-                opening = false
+            openMutex.withLock {
+                if (token != openToken) return@withLock
+                openError = null
+                opening = true
+                try {
+                    openFile(eng, req.uri, req.file, password)
+                } finally {
+                    opening = false
+                }
             }
         }
     }
@@ -243,7 +381,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private suspend fun openFile(eng: Engine, uri: Uri, file: File, password: String?) {
         openError = null
         try {
-            document?.let { saveAndClose(eng, it) }
+            document?.let { commitPending(it); flushTools(); saveAndClose(eng, it) }
             val info = eng.command { open(file.absolutePath, password) }
             val images = PageImages(eng, info.id, viewModelScope, imageBudget)
             val source = uri.takeIf { it.scheme == "content" || it.scheme == "file" }
@@ -253,6 +391,36 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 recents.list().firstOrNull { it.uri == uri.toString() } to (source == null || files.canWrite(source))
             }
             doc.writable = writable
+            // nothing of the previous document may leak into this one
+            readAloud?.stop()
+            readAloud = null
+            selectedFill = null
+            selectedComment = null
+            fieldEdit = null
+            fieldActions = null
+            linkPrompt = null
+            passwordChoice = null
+            paragraphs.clear()
+            paragraphsDocKey = null
+            editSelection = null
+            editing = null
+            editImage = null
+            editFont.clear()
+            editAlign.clear()
+            editUnderline.clear()
+            toolScreen = null
+            organizing = false
+            imageExport = null
+            certPlacing = null
+            certSign = null
+            signFieldChoice = null
+            notePrompt = null
+            textPrompt = null
+            replyPrompt = null
+            voicePrompt = null
+            fillTextPrompt = null
+            addTextPrompt = null
+            pageMenu = null
             loadLinks(eng, doc)
             doc.controller.nightMode = savedNightMode
             doc.viewer.switchMode(savedPageMode, savedSpread)
@@ -272,6 +440,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         } catch (e: MobileException.WrongPassword) {
             passwordRequest = PasswordRequest(uri, file, wrong = true)
         } catch (e: MobileException) {
+            pendingTool = null
             val problem = e.userMessage
             tell(problem)
             openError = problem
@@ -303,12 +472,18 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Back from the viewer: ask before dropping unsaved changes, then close. */
     fun requestClose(then: () -> Unit) {
         val doc = document ?: run { then(); return }
-        if (doc.controller.tool != ViewerTool.None) leaveTool(doc)
-        if (doc.info.dirty) {
-            closePrompt = ClosePrompt(doc, then)
-            return
+        if (doc.controller.tool != ViewerTool.None) leaveTool(doc) else commitPending(doc)
+        viewModelScope.launch {
+            // ink/form edits commit asynchronously: the dirty check must wait for them
+            flushTools()
+            refresh(doc)
+            if (document !== doc) return@launch
+            if (doc.info.dirty || doc.notWrittenBack) {
+                closePrompt = ClosePrompt(doc, then)
+            } else {
+                closeDocument(then)
+            }
         }
-        closeDocument(then)
     }
 
     /** The close prompt's answer: true saves, false discards, null stays. */
@@ -325,6 +500,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private fun discardAndClose(doc: OpenDocument, then: () -> Unit) {
         val eng = engine ?: run { then(); return }
         viewModelScope.launch {
+            flushTools()
             then()
             document = null
             saveAndClose(eng, doc, keepChanges = false)
@@ -339,8 +515,11 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun closeDocument(then: () -> Unit = {}) {
         val doc = document ?: run { then(); return }
         val eng = engine ?: run { then(); return }
-        if (doc.controller.tool != ViewerTool.None) leaveTool(doc)
+        if (doc.controller.tool != ViewerTool.None) leaveTool(doc) else commitPending(doc)
         viewModelScope.launch {
+            flushTools()
+            refresh(doc)
+            if (document !== doc) return@launch
             // changes the file's place can't take (known read-only, or found so now) are offered as a copy
             if ((doc.info.dirty || doc.notWrittenBack) && (!doc.writable || !save(doc, quiet = true))) {
                 readOnlyPrompt = doc
@@ -408,7 +587,11 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 }
             }
         }
-        if (keepChanges) save(doc)
+        if (keepChanges) {
+            commitPending(doc)
+            flushTools()
+            save(doc)
+        }
         // Recent shows the size the file has now, not the size it had when opened
         withContext(Dispatchers.IO) {
             doc.source?.let { src -> files.size(src)?.let { size -> recents.update(src.toString()) { it.copy(size = size) } } }
@@ -417,9 +600,18 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     private suspend fun closeQuietly(eng: Engine, doc: OpenDocument) {
-        runCatching { eng.command { close(doc.id, true) } }
+        // no render or tool may start against this document once the engine closes it
+        closedDocs.add(doc)
         doc.images.close()
+        if (readAloud != null && (document == null || document === doc)) {
+            readAloud?.stop()
+            readAloud = null
+        }
+        inkByDoc.remove(doc)
+        formDrafts.keys.removeAll { it.startsWith(doc.file.absolutePath + "|") }
+        runCatching { eng.command { close(doc.id, true) } }
         doc.search.clear()
+        doc.selection.clear()
         // the working copy isn't kept when the original can be read again (#42)
         doc.source?.let { src -> withContext(Dispatchers.IO) { runCatching { files.dropCopyIfReachable(src) } } }
     }
@@ -428,8 +620,11 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun onPause() {
         if (closePrompt != null) return
         val doc = document ?: return
-        if (doc.controller.tool == ViewerTool.Draw) doc.commitTool?.invoke()
-        viewModelScope.launch { save(doc) }
+        commitPending(doc)
+        viewModelScope.launch {
+            flushTools()
+            save(doc)
+        }
     }
 
     /**
@@ -439,33 +634,41 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      */
     suspend fun save(doc: OpenDocument, quiet: Boolean = false): Boolean {
         val eng = engine ?: return false
-        if (!doc.info.dirty && !doc.notWrittenBack) return true
-        return try {
-            if (doc.info.dirty) eng.tool("doc_save", mapOf("doc" to doc.id))
-            refresh(doc)
-            val src = doc.source
-            if (src != null && src.scheme == "content") {
-                if (!doc.writable) {
-                    doc.notWrittenBack = true
-                    return false
+        if (doc in closedDocs) return false
+        flushTools()
+        return saveMutex.withLock {
+            if (doc in closedDocs) return@withLock false
+            if (!doc.info.dirty && !doc.notWrittenBack) return@withLock true
+            try {
+                if (doc.info.dirty) eng.tool("doc_save", mapOf("doc" to doc.id))
+                refresh(doc)
+                val src = doc.source
+                if (src != null && src.scheme == "content") {
+                    if (!doc.writable) {
+                        doc.notWrittenBack = true
+                        return@withLock false
+                    }
+                    withContext(Dispatchers.IO) { files.writeBack(doc.file, src) }
+                } else if (src != null && src.scheme == "file") {
+                    val target = File(requireNotNull(src.path))
+                    if (target.canonicalPath != doc.file.canonicalPath) withContext(Dispatchers.IO) { files.copyAtomically(doc.file, target) }
                 }
-                withContext(Dispatchers.IO) { files.writeBack(doc.file, src) }
-            } else if (src != null && src.scheme == "file") {
-                val target = File(requireNotNull(src.path))
-                if (target.canonicalPath != doc.file.canonicalPath) withContext(Dispatchers.IO) { doc.file.copyTo(target, overwrite = true) }
+                doc.notWrittenBack = false
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                doc.writable = false
+                doc.notWrittenBack = true
+                if (!quiet) tell(e.userMessage)
+                false
             }
-            doc.notWrittenBack = false
-            true
-        } catch (e: Exception) {
-            doc.writable = false
-            doc.notWrittenBack = true
-            if (!quiet) tell(e.userMessage)
-            false
         }
     }
 
     /** Read the document's state from the engine again (after an edit, undo or save). */
     suspend fun refresh(doc: OpenDocument) {
+        if (doc in closedDocs) return
         val eng = engine ?: return
         val info = runCatching { eng.command { document(doc.id) } }.getOrNull() ?: return
         val changed = info.generation != doc.info.generation
@@ -473,12 +676,24 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         if (changed) loadLinks(eng, doc)
     }
 
+    private var linksDoc: OpenDocument? = null
+    private var linksGen = -1L
+
     private suspend fun loadLinks(eng: Engine, doc: OpenDocument) {
         doc.widgets = runCatching { eng.command { widgets(doc.id) } }.getOrDefault(emptyList())
         doc.comments = runCatching { eng.command { comments(doc.id) } }.getOrDefault(emptyList())
-        doc.links = runCatching {
-            eng.command { (0 until doc.info.pages.size).associateWith { p -> links(doc.id, p.toUInt()) } }
+        // Links are one engine call per page: on a big document only the pages around the
+        // reader are loaded per edit; tapLink loads a far page on demand.
+        val pages = doc.info.pages.size
+        val around = doc.viewer.currentPage
+        val wanted = if (pages <= 100) (0 until pages).toList()
+            else ((around - 3).coerceAtLeast(0)..(around + 3).coerceAtMost(pages - 1)).toList()
+        val loaded = runCatching {
+            eng.command { wanted.associateWith { p -> links(doc.id, p.toUInt()) } }
         }.getOrDefault(emptyMap())
+        doc.links = if (linksDoc === doc && linksGen == doc.info.generation.toLong()) doc.links + loaded else loaded
+        linksDoc = doc
+        linksGen = doc.info.generation.toLong()
         loadSignatures(eng, doc)
     }
 
@@ -486,17 +701,26 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * Run engine tool [name] on [doc] (its `doc` argument is filled in), then refresh. [onDone]
      * gets the result; a refusal is told in a snackbar.
      */
-    fun runTool(doc: OpenDocument, name: String, args: Map<String, Any?> = emptyMap(), onDone: (JSONObject) -> Unit = {}) {
-        val eng = engine ?: return
-        viewModelScope.launch {
+    fun runTool(doc: OpenDocument, name: String, args: Map<String, Any?> = emptyMap(), onFinally: () -> Unit = {}, onDone: (JSONObject) -> Unit = {}) {
+        val eng = engine ?: run { onFinally(); return }
+        if (doc in closedDocs) {
+            onFinally()
+            return
+        }
+        val job = viewModelScope.launch {
             try {
                 val r = eng.tool(name, args + ("doc" to doc.id))
                 refresh(doc)
                 onDone(r)
-            } catch (e: MobileException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 tell(e.userMessage)
+            } finally {
+                onFinally()
             }
         }
+        trackEdit(job)
     }
 
     /**
@@ -563,6 +787,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun leaveTool(doc: OpenDocument) {
         doc.commitTool?.invoke()
         doc.commitTool = null
+        commitFieldDraft(doc)
         if (doc.controller.tool == ViewerTool.Edit) {
             commitInlineEdit(doc)
             editSelection = null
@@ -579,6 +804,17 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      */
     fun tapLink(doc: OpenDocument, at: PagePoint?): Boolean {
         if (at == null) return false
+        if (at.page !in doc.links) {
+            // a far page of a big document: load its links for the next tap
+            val eng = engine
+            if (eng != null && at.page in 0 until doc.pageCount) {
+                viewModelScope.launch {
+                    val loaded = runCatching { eng.command { links(doc.id, at.page.toUInt()) } }.getOrNull()
+                    if (loaded != null && doc !in closedDocs) doc.links = doc.links + (at.page to loaded)
+                }
+            }
+            return false
+        }
         val link = doc.links[at.page]?.firstOrNull { l ->
             l.rect.size == 4 && at.x in l.rect[0]..l.rect[2] && at.y in l.rect[1]..l.rect[3]
         } ?: return false
@@ -594,13 +830,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 doc.controller.rememberJump(doc.viewer.currentPage)
                 doc.viewer.goToPage(page.toInt(), link.top)
             }
-            uri != null -> {
-                val parsed = Uri.parse(uri)
-                when (parsed.scheme?.lowercase()) {
-                    "mailto", "tel" -> intents.trySend(Intent(Intent.ACTION_VIEW, parsed))
-                    else -> linkPrompt = uri
-                }
-            }
+            uri != null -> requestLink(uri)
         }
         return true
     }
@@ -612,7 +842,22 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun answerLink(open: Boolean) {
         val uri = linkPrompt ?: return
         linkPrompt = null
-        if (open) intents.trySend(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+        if (open && Uri.parse(uri).scheme?.lowercase() in setOf("http", "https", "mailto", "tel")) {
+            intents.trySend(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+        }
+    }
+
+    /**
+     * A link out of the document (a page link, a form button, a script): only web, mail and
+     * phone addresses are offered, and web ones only after asking. Anything else (file:,
+     * intent:, a custom scheme another app claims) is refused in words.
+     */
+    private fun requestLink(uri: String) {
+        when (Uri.parse(uri).scheme?.lowercase()) {
+            "mailto", "tel" -> intents.trySend(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+            "http", "https" -> linkPrompt = uri
+            else -> tell(text(R.string.msg_link_blocked, uri))
+        }
     }
 
     /** Find ended: say so when nothing was found. */
@@ -635,9 +880,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Share a copy of [doc] through the system's share sheet (saved first, with the ink being drawn). */
     fun share(doc: OpenDocument) {
-        if (doc.controller.tool == ViewerTool.Draw) doc.commitTool?.invoke()
+        commitPending(doc)
         handOut {
-            // the ink is queued in the engine: reading the document back waits for it, so the save has it
+            flushTools()
             refresh(doc)
             save(doc)
             val uri = withContext(Dispatchers.IO) { files.shareable(doc.file, doc.name) }
@@ -703,7 +948,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             tell(text(R.string.msg_print_disabled))
             return
         }
+        commitPending(doc)
         viewModelScope.launch {
+            flushTools()
             save(doc)
             // the system's printing can't open a password-protected file: print an unlocked copy
             val file = if (doc.info.encrypted) unlockedCopy(doc) ?: doc.file else doc.file
@@ -715,7 +962,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private suspend fun unlockedCopy(doc: OpenDocument): File? {
         val eng = engine ?: return null
         return runCatching {
-            val out = tempFile("pdf")
+            // private storage, and the print host deletes it once printing is done with it
+            val out = File(privateTempDir("print-private"), "print-${System.nanoTime()}.pdf")
             val copy = eng.tool("doc_open", mapOf("path" to doc.file.absolutePath, "password" to doc.password)).optLong("doc")
             try {
                 eng.tool("doc_unprotect", mapOf("doc" to copy))
@@ -747,11 +995,15 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         val then = afterCopy
         afterCopy = null
         if (target == null) return
+        commitPending(doc)
         viewModelScope.launch {
             try {
+                flushTools()
                 // a read-only source can't take the changes, but the working copy has them all
-                if (doc.info.dirty) engine?.tool("doc_save", mapOf("doc" to doc.id))
-                withContext(Dispatchers.IO) { files.writeBack(doc.file, target) }
+                saveMutex.withLock {
+                    if (doc.info.dirty) engine?.tool("doc_save", mapOf("doc" to doc.id))
+                    withContext(Dispatchers.IO) { files.writeBack(doc.file, target) }
+                }
                 refresh(doc)
                 tell(text(R.string.msg_saved_copy))
                 then?.invoke()
@@ -1074,7 +1326,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             try {
                 val list = eng.command { attachments(doc.id) }
                 val index = list.indexOfFirst { it.name == name }.takeIf { it >= 0 } ?: return@launch
-                val dir = File(getApplication<Application>().cacheDir, "attachments/${System.nanoTime()}").apply { mkdirs() }
+                val dir = File(privateTempDir("attachments-private"), System.nanoTime().toString()).apply { mkdirs() }
                 val out = File(dir, DocumentFiles.safeName(name).let { if (name.lowercase().endsWith(".pdf")) it else name.replace(Regex("[\\\\/:*?\"<>|]"), "_") })
                 eng.command { saveAttachment(doc.id, index.toUInt(), out.absolutePath) }
                 if (out.name.lowercase().endsWith(".pdf")) {
@@ -1083,6 +1335,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     val uri = files.shareable(out, out.name)
                     val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*"
                     intents.trySend(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+                    withContext(Dispatchers.IO) { dir.deleteRecursively() }
                 }
             } catch (e: Exception) {
                 tell(e.userMessage)
@@ -1172,7 +1425,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Record a voice comment at [at], once the microphone is allowed. */
     fun startVoice(doc: OpenDocument, at: PagePoint) {
         val app = getApplication<Application>()
-        if (app.cacheDir.usableSpace < 60L * 1024 * 1024) {
+        if (app.filesDir.usableSpace < 60L * 1024 * 1024) {
             tell(text(R.string.msg_voice_no_storage))
             return
         }
@@ -1202,7 +1455,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     /** A cache file for a new recording. */
-    fun voiceFile(): File = File(getApplication<Application>().cacheDir, "voice-${System.nanoTime()}.wav")
+    fun voiceFile(): File = File(privateTempDir("voice-private"), "voice-${System.nanoTime()}.wav")
 
     /** Post [file] (a WAV recording) as a voice comment at the prompt's point. */
     fun postVoice(prompt: VoicePrompt, file: File) {
@@ -1214,13 +1467,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 "page" to at.page + 1, "type" to "sound", "at" to listOf(at.x.toDouble(), at.y.toDouble()),
                 "path" to file.absolutePath, "color" to toolPrefs.color(StyledTool.Note).hex(), "author" to author,
             ),
-        ) { file.delete() }
+            onFinally = { file.delete() },
+        )
     }
 
     /** Voice comment [c]'s recording as a WAV file to play, or null when it can't be read. */
     suspend fun voiceRecording(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo): File? {
         val eng = engine ?: return null
-        val f = File(getApplication<Application>().cacheDir, "voice-play.wav")
+        val f = File(privateTempDir("voice-private"), "voice-play.wav")
         return withContext(eng.commands) {
             runCatching { eng.session.saveSound(doc.id, c.page, c.index, f.absolutePath); f }.getOrNull()
         }
@@ -1229,7 +1483,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun postReply(prompt: ReplyPrompt, text: String) {
         replyPrompt = null
         if (text.isBlank()) return
-        runTool(prompt.doc, "comment_reply", mapOf("page" to prompt.comment.page.toInt() + 1, "index" to prompt.comment.index.toInt() + 1, "text" to text, "author" to author))
+        val now = resolveComment(prompt.doc, prompt.comment) ?: return
+        runTool(prompt.doc, "comment_reply", mapOf("page" to now.page.toInt() + 1, "index" to now.index.toInt() + 1, "text" to text, "author" to author))
     }
 
     /** Put [text] on the clipboard (Android 13 and later confirm it themselves). */
@@ -1317,7 +1572,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 } else {
                     tell(text(R.string.msg_ocr_nothing))
                 }
-            } catch (e: MobileException) {
+            } catch (e: Exception) {
                 tell(e.userMessage)
             } finally {
                 busy = null
@@ -1400,7 +1655,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         signaturePad = null
         importedSignature = null
         viewModelScope.launch {
-            val target = if (save) signatures.fileFor(pad.initials) else File(getApplication<Application>().cacheDir, "sign-${System.nanoTime()}.png")
+            val target = if (save) signatures.fileFor(pad.initials) else File(privateTempDir("sign-private"), "sign-${System.nanoTime()}.png")
             withContext(Dispatchers.IO) { target.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
             signaturesChanged++
                 fillElement = if (pad.initials) FillElement.Initials else FillElement.Signature
@@ -1410,7 +1665,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 runTool(doc, "fill_sign_add", mapOf(
                     "page" to at.page + 1, "type" to if (pad.initials) "initials" else "signature",
                     "at" to listOf(at.x.toDouble(), at.y.toDouble()), "path" to target.absolutePath, "author" to author,
-                ))
+                ), onFinally = { if (!save) target.delete() })
             } else {
                 tell(text(if (pad.initials) R.string.msg_place_initials else R.string.msg_place_signature))
             }
@@ -1545,7 +1800,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         val eng = engine ?: return
         viewModelScope.launch {
             busy = text(R.string.msg_busy_creating_id)
-            val tmp = File(getApplication<Application>().cacheDir, "new-id-${System.nanoTime()}.p12")
+            val tmp = File(privateTempDir("id-private"), "new-id-${System.nanoTime()}.p12")
             try {
                 eng.tool("sign_id_create", mapOf(
                     "name" to name.trim(), "email" to email.trim().ifEmpty { null }, "organization" to organization.trim().ifEmpty { null },
@@ -1586,8 +1841,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         viewModelScope.launch {
             busy = text(R.string.msg_busy_signing)
             try {
+                val signedOut = File(privateTempDir("temp-private"), "signed-${System.nanoTime()}.pdf")
                 val args = mutableMapOf<String, Any?>(
-                    "doc" to doc.id, "id" to id.file.absolutePath, "password" to password, "out" to doc.file.absolutePath,
+                    "doc" to doc.id, "id" to id.file.absolutePath, "password" to password, "out" to signedOut.absolutePath,
                     "reason" to reason.trim().ifEmpty { null }, "location" to location.trim().ifEmpty { null },
                 )
                 if (t.field != null) {
@@ -1601,7 +1857,12 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     io.github.artcraftandroid.pdfcraft.ui.viewer.CertLook.Typed -> args["graphic"] = mapOf("text" to id.name)
                     io.github.artcraftandroid.pdfcraft.ui.viewer.CertLook.Drawn -> args["graphic"] = mapOf("image" to signatures.signature.absolutePath)
                 }
-                eng.tool("sign_document", args)
+                try {
+                    eng.tool("sign_document", args)
+                    withContext(Dispatchers.IO) { files.copyAtomically(signedOut, doc.file) }
+                } finally {
+                    signedOut.delete()
+                }
                 certSign = null
                 certSignError = null
                 if (doc.controller.tool == ViewerTool.FillSign) leaveTool(doc)
@@ -1707,6 +1968,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Each page's paragraphs (0-based page), read when Edit PDF shows the page. */
     val paragraphs = androidx.compose.runtime.mutableStateMapOf<Int, List<io.github.artcraftandroid.pdfcraft.ui.viewer.Paragraph>>()
     private var paragraphsGen = -1L
+    private var paragraphsDocKey: String? = null
 
     /** The paragraph tapped once (outlined), and the one open in the editor. */
     var editSelection by mutableStateOf<io.github.artcraftandroid.pdfcraft.ui.viewer.Paragraph?>(null)
@@ -1714,8 +1976,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     suspend fun loadParagraphs(doc: OpenDocument, page: Int) {
         val eng = engine ?: return
-        if (paragraphsGen != doc.info.generation.toLong()) {
+        val key = doc.id.toString() + "|" + doc.file.absolutePath
+        if (paragraphsDocKey != key || paragraphsGen != doc.info.generation.toLong()) {
             paragraphs.clear()
+            paragraphsDocKey = key
             paragraphsGen = doc.info.generation.toLong()
         }
         if (paragraphs.containsKey(page)) return
@@ -1956,7 +2220,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         viewModelScope.launch {
             try {
                 val name = files.displayName(uri).removeSuffix(".pdf")
-                val f = File(getApplication<Application>().cacheDir, "image-${System.nanoTime()}-${name}")
+                val f = File(privateTempDir("image-private"), "image-${System.nanoTime()}-${name}")
+                try {
                 withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openInputStream(uri).use { input ->
                         requireNotNull(input) { text(R.string.msg_picture_unreadable) }
@@ -1988,6 +2253,13 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 }
                 eng.tool("page_add_image", args)
                 refresh(doc)
+                } finally {
+                    withContext(Dispatchers.IO) {
+                        f.delete()
+                        // a camera photo taken for this (in the cache, for the FileProvider) goes too
+                        if (uri.scheme == "file") uri.path?.let { File(it) }?.takeIf { it.parentFile?.name == "camera" }?.delete()
+                    }
+                }
             } catch (e: Exception) {
                 tell(e.userMessage)
             }
@@ -2049,7 +2321,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     val names = act.optJSONArray("reset")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
                     runTool(doc, "form_reset", if (names.isEmpty()) emptyMap() else mapOf("fields" to names)) { tell(text(R.string.msg_form_cleared)) }
                 }
-                act.has("url") -> linkPrompt = act.optString("url")
+                act.has("url") -> requestLink(act.optString("url"))
                 act.has("page") -> doc.viewer.goToPage((act.optInt("page") - 1).coerceIn(0, doc.pageCount - 1))
                 act.has("submit") -> tell(text(R.string.msg_button_submit))
                 act.has("javascript") -> runTool(doc, "js_run", mapOf("field" to w.field, "script" to act.optString("javascript"))) { scriptOutput(doc, it) }
@@ -2059,17 +2331,23 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     fun fillField(doc: OpenDocument, field: String, value: Any) {
         val eng = engine ?: return
-        viewModelScope.launch {
+        if (doc in closedDocs) return
+        val job = viewModelScope.launch {
             try {
                 val r = eng.tool("form_fill", mapOf("doc" to doc.id, "values" to mapOf(field to value)))
                 refresh(doc)
                 scriptOutput(doc, r)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: MobileException) {
                 // the field refused the value (its format, or its own script's check): said in a
                 // dialog, in the form's own words
                 showScriptAlert(e.userMessage)
+            } catch (e: Exception) {
+                showScriptAlert(e.userMessage)
             }
         }
+        trackEdit(job)
     }
 
     /** What a form's scripts said (their alerts), shown one at a time. */
@@ -2100,7 +2378,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             val q = requests.optJSONObject(i) ?: continue
             when {
                 q.has("page") -> doc.viewer.goToPage((q.optInt("page") - 1).coerceIn(0, doc.pageCount - 1))
-                q.has("url") -> linkPrompt = q.optString("url")
+                q.has("url") -> requestLink(q.optString("url"))
                 q.has("print") -> print(doc)
                 q.has("submit") -> tell(text(R.string.msg_button_submit))
             }
@@ -2197,7 +2475,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         insertPhotosAt = null
         if (uris.isEmpty()) return
         job(text(R.string.msg_busy_adding_pages)) { eng ->
-            val files = withContext(Dispatchers.IO) { uris.map { copyIn(it) } }
+          val files = withContext(Dispatchers.IO) { uris.map { copyIn(it) } }
+          try {
             val out = tempFile("pdf")
             val created = eng.tool("doc_create", mapOf(
                 "from" to "images", "paths" to files.map { it.absolutePath }, "dpi" to 150,
@@ -2209,6 +2488,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             }
             eng.tool("page_insert_file", mapOf("doc" to doc.id, "path" to out.absolutePath, "at" to at))
             refresh(doc)
+          } finally {
+            withContext(Dispatchers.IO) { files.forEach { it.parentFile?.deleteRecursively() } }
+          }
         }
     }
 
@@ -2231,7 +2513,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 insertFileAt = null
                 viewModelScope.launch {
                     val f = withContext(Dispatchers.IO) { copyIn(uris.first()) }
-                    runTool(doc, "page_insert_file", mapOf("path" to f.absolutePath, "at" to at))
+                    runTool(doc, "page_insert_file", mapOf("path" to f.absolutePath, "at" to at),
+                        onFinally = { f.parentFile?.deleteRecursively() })
                 }
             }
             FilePickKind.Open -> open(uris.first())
@@ -2251,7 +2534,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** A copy of a picked file in the app's cache, under its own name. */
     private fun copyIn(uri: Uri): File {
-        val dir = File(getApplication<Application>().cacheDir, "picked/${System.nanoTime()}").apply { mkdirs() }
+        val dir = File(privateTempDir("picked-private"), System.nanoTime().toString()).apply { mkdirs() }
         val out = File(dir, files.displayNameRaw(uri))
         getApplication<Application>().contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { text(R.string.msg_named_file_unreadable, out.name) }
@@ -2260,17 +2543,27 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         return out
     }
 
-    /** Run [block] with the busy dialog showing [message]; failures are told in a snackbar. */
+    /** Temporaries made by the running job, deleted when it ends however it ends. */
+    private val jobTemps = mutableListOf<File>()
+
+    /** Run [block] with the busy dialog showing [message]; failures are told in a snackbar. Jobs run one at a time. */
     private fun job(message: String, block: suspend (Engine) -> Unit) {
         val eng = engine ?: return
         viewModelScope.launch {
-            busy = message
-            try {
-                block(eng)
-            } catch (e: Exception) {
-                tell(e.userMessage)
-            } finally {
-                busy = null
+            jobMutex.withLock {
+                // leftovers a non-job path registered and didn't clean up
+                synchronized(jobTemps) { jobTemps.forEach { it.delete() }; jobTemps.clear() }
+                busy = message
+                try {
+                    block(eng)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    tell(e.userMessage)
+                } finally {
+                    busy = null
+                    synchronized(jobTemps) { jobTemps.forEach { it.delete() }; jobTemps.clear() }
+                }
             }
         }
     }
@@ -2286,7 +2579,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
     }
 
-    private fun tempFile(ext: String) = File(getApplication<Application>().cacheDir, "out-${System.nanoTime()}.$ext")
+    private fun tempFile(ext: String): File =
+        File(privateTempDir("temp-private"), "out-${System.nanoTime()}.$ext").also { synchronized(jobTemps) { jobTemps.add(it) } }
 
     /** Compress PDF at [level] (0 high, 1 medium, 2 low compression). */
     fun compress(doc: OpenDocument, level: Int) = job(text(R.string.msg_busy_compressing)) { eng ->
@@ -2352,6 +2646,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         viewModelScope.launch {
             val eng = engine ?: return@launch
             val copies = withContext(Dispatchers.IO) { files.map { copyIn(it.uri) } }
+            fun dropCopies() { copies.forEach { it.parentFile?.deleteRecursively() } }
             for ((index, copy) in copies.withIndex()) {
                 val file = files[index]
                 val checked = withContext(Dispatchers.IO) {
@@ -2360,15 +2655,17 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     }.getOrNull()
                 } ?: continue
                 when (checked.optString("problem")) {
-                    "password" -> { combinePasswordFor = CombinePassword(index); return@launch }
-                    "wrong_password" -> { combinePasswordFor = CombinePassword(index, wrong = true, owner = file.owner); return@launch }
+                    "password" -> { dropCopies(); combinePasswordFor = CombinePassword(index); return@launch }
+                    "wrong_password" -> { dropCopies(); combinePasswordFor = CombinePassword(index, wrong = true, owner = file.owner); return@launch }
                     "not_permitted" -> {
                         // an open password doesn't lift the copying restriction; the permissions one does
+                        dropCopies()
                         if (!file.owner) combinePasswordFor = CombinePassword(index, owner = true)
                         else tell(text(R.string.msg_combine_not_allowed, file.name))
                         return@launch
                     }
                     "unreadable" -> {
+                        dropCopies()
                         tell(text(R.string.msg_combine_unreadable, file.name))
                         return@launch
                     }
@@ -2379,16 +2676,20 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     private fun runCombine(name: String, files: List<PickedFile>, copies: List<File>) = job(text(R.string.msg_busy_combining)) { eng ->
-        val out = tempFile("pdf")
-        eng.tool("doc_combine", mapOf(
-            "paths" to copies.map { it.absolutePath },
-            "passwords" to files.map { it.password },
-            "out" to out.absolutePath,
-        ))
-        toolScreen = null
-        combineFiles.clear()
-        combinePasswordFor = null
-        deliver(out, DocumentFiles.safeName(name))
+        try {
+            val out = tempFile("pdf")
+            eng.tool("doc_combine", mapOf(
+                "paths" to copies.map { it.absolutePath },
+                "passwords" to files.map { it.password },
+                "out" to out.absolutePath,
+            ))
+            toolScreen = null
+            combineFiles.clear()
+            combinePasswordFor = null
+            deliver(out, DocumentFiles.safeName(name))
+        } finally {
+            withContext(Dispatchers.IO) { copies.forEach { it.parentFile?.deleteRecursively() } }
+        }
     }
 
     fun answerCombinePassword(password: String?) {
@@ -2439,12 +2740,20 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         unlockPasswordDoc = null
         if (unlockInPlace && doc.source != null && doc.writable) {
-            // Close the reader before the file changes under it, then open the unlocked file.
+            // Write the unlocked file over the source while the working copy still exists as
+            // the recovery copy; only then close and reopen. If the write fails, the document
+            // stays open and nothing is lost (writeBack also restores the source itself).
             val src = doc.source!!
-            saveAndClose(eng, doc)
-            document = null
             writeOverSource(src, out)
             out.delete()
+            doc.notWrittenBack = false
+            // keepChanges=false: the source already has the new file; saving the old
+            // working copy again would write the still-protected version back over it
+            saveAndClose(eng, doc, keepChanges = false)
+            document = null
+            withContext(Dispatchers.IO) {
+                if (src.scheme != "file" || doc.file.canonicalPath != File(requireNotNull(src.path)).canonicalPath) doc.file.delete()
+            }
             refreshRecents()
             open(src)
             tell(text(R.string.msg_password_removed, doc.name))
@@ -2476,12 +2785,16 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         toolScreen = null
         if (inPlace && doc.source != null && doc.writable) {
-            // Close the reader before the file changes under it, then open the protected file.
+            // As unprotect: source first, working copy kept until it succeeds, then reopen.
             val src = doc.source!!
-            saveAndClose(eng, doc)
-            document = null
             writeOverSource(src, out)
             out.delete()
+            doc.notWrittenBack = false
+            saveAndClose(eng, doc, keepChanges = false)
+            document = null
+            withContext(Dispatchers.IO) {
+                if (src.scheme != "file" || doc.file.canonicalPath != File(requireNotNull(src.path)).canonicalPath) doc.file.delete()
+            }
             refreshRecents()
             open(src, password)
             tell(text(R.string.msg_password_set, doc.name))
@@ -2493,7 +2806,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Copy [file] over the document [src] came from, for a tool that changes that file itself. */
     private suspend fun writeOverSource(src: Uri, file: File) = withContext(Dispatchers.IO) {
         if (src.scheme == "content") files.writeBack(file, src)
-        else File(requireNotNull(src.path)).let { file.copyTo(it, overwrite = true) }
+        else files.copyAtomically(file, File(requireNotNull(src.path)))
     }
 
     /** Crop [page] (or every page) to [rect] (points from the page's top-left). */
@@ -2583,13 +2896,17 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         // at most 12 files at once, as the reference allows
         if (picked.size > MAX_CREATE_FILES) tell(plural(R.plurals.msg_create_first_files, MAX_CREATE_FILES, MAX_CREATE_FILES))
         val uris = picked.take(MAX_CREATE_FILES)
-        val paths = withContext(Dispatchers.IO) { uris.map { copyIn(it).absolutePath } }
-        val out = tempFile("pdf")
-        eng.tool("doc_create_multiple", mapOf("paths" to paths, "out" to out.absolutePath, "mode" to "combine"))
-        val name = files.displayNameRaw(uris.first()).substringBeforeLast('.') + ".pdf"
-        val uri = withContext(Dispatchers.IO) { files.saveToDownloads(out, DocumentFiles.safeName(name)).also { out.delete() } }
-        tell(text(R.string.msg_saved_downloads, name))
-        open(uri)
+        val copies = withContext(Dispatchers.IO) { uris.map { copyIn(it) } }
+        try {
+            val out = tempFile("pdf")
+            eng.tool("doc_create_multiple", mapOf("paths" to copies.map { it.absolutePath }, "out" to out.absolutePath, "mode" to "combine"))
+            val name = files.displayNameRaw(uris.first()).substringBeforeLast('.') + ".pdf"
+            val uri = withContext(Dispatchers.IO) { files.saveToDownloads(out, DocumentFiles.safeName(name)).also { out.delete() } }
+            tell(text(R.string.msg_saved_downloads, name))
+            open(uri)
+        } finally {
+            withContext(Dispatchers.IO) { copies.forEach { it.parentFile?.deleteRecursively() } }
+        }
     }
 
     /** Pages [pages] (0-based) of [doc] as a new PDF in Downloads. */
@@ -2634,6 +2951,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                         out
                     }.getOrDefault(f)
                 }
+                if (upright != f) f.delete()
                 addImage(Uri.fromFile(upright))
             }
             return
@@ -2757,12 +3075,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             val target = insertScanAt
             insertScanAt = null
             val chosen = scanName.trim()
-            scanPages.forEach { it.file.delete() }
-            scanPages.clear()
-            scanName = ""
-            toolScreen = null
             if (target != null) {
                 runTool(target.first, "page_insert_file", mapOf("path" to out.absolutePath, "at" to target.second))
+                flushTools()
+                out.delete()
             } else {
                 val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())
                 val name = DocumentFiles.safeName(chosen.ifEmpty { text(R.string.tools_scan_default_name, stamp) })
@@ -2781,6 +3097,11 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 )
                 open(uri)
             }
+            // the photos go only now that the PDF exists where it was asked to go
+            scanPages.forEach { it.file.delete() }
+            scanPages.clear()
+            scanName = ""
+            toolScreen = null
         } finally {
             runCatching { eng.tool("doc_close", mapOf("doc" to id, "discard_changes" to true)) }
         }
@@ -2933,22 +3254,26 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     fun localRows(): List<io.github.artcraftandroid.pdfcraft.ui.home.FileRow> {
-        // a file opened from another app is known by a different address than the scan's path,
-        // so stars are matched by the file itself (name and size)
-        val stars = recentList.filter { it.starred }.flatMap { listOf(it.uri, sameFile(it.name, it.size)) }.toSet()
+        // stars are matched by where the file is (its address, or its path for a file://
+        // recent): name+size would star every same-named copy of the same size
+        val starred = recentList.filter { it.starred }
+        val starUris = starred.mapTo(HashSet()) { it.uri }
+        val starPaths = starred.mapNotNullTo(HashSet()) { pathOf(it.uri) }
         return localFiles.map { f ->
             val key = f.uri.toString()
-            io.github.artcraftandroid.pdfcraft.ui.home.FileRow(key, f.name, f.path ?: key, f.folder, f.modified, f.size, key in stars || sameFile(f.name, f.size) in stars) { open(f.uri) }
+            io.github.artcraftandroid.pdfcraft.ui.home.FileRow(key, f.name, f.path ?: key, f.folder, f.modified, f.size, key in starUris || (f.path != null && f.path in starPaths)) { open(f.uri) }
         }
     }
 
-    private fun sameFile(name: String, size: Long) = "$name|$size"
+    /** The filesystem path of a `file://` address, or null for any other kind. */
+    private fun pathOf(uri: String): String? =
+        Uri.parse(uri).takeIf { it.scheme == "file" }?.path
 
     /** Files whose names contain [query]: the phone's and Recent's, each file once. */
     fun searchFiles(query: String): List<io.github.artcraftandroid.pdfcraft.ui.home.FileRow> {
         val q = query.trim().lowercase()
         val all = localRows() + recentRows()
-        return all.filter { q in it.name.lowercase() }.distinctBy { it.key }.distinctBy { sameFile(it.name, it.size) }
+        return all.filter { q in it.name.lowercase() }.distinctBy { pathOf(it.key) ?: it.key }
     }
 
     private fun locationOf(uri: String): String = runCatching { files.displayLocation(Uri.parse(uri)) }.getOrDefault(text(R.string.files_location_this_device))
@@ -3006,9 +3331,19 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     /** A file row's local file, for sharing and the like: the file itself, or a fresh copy. */
-    private suspend fun localFileOf(row: io.github.artcraftandroid.pdfcraft.ui.home.FileRow): File? = withContext(Dispatchers.IO) {
-        val u = Uri.parse(row.key)
-        runCatching { if (u.scheme == "file") File(requireNotNull(u.path)) else files.workingCopy(u) }.getOrNull()
+    private suspend fun localFileOf(row: io.github.artcraftandroid.pdfcraft.ui.home.FileRow): File? {
+        // the document open in the viewer: its working copy, with pending edits committed
+        // and saved first — recopied source would hand out a stale file (or destroy edits)
+        document?.takeIf { docKey(it) == row.key }?.let { doc ->
+            commitPending(doc)
+            flushTools()
+            save(doc)
+            return doc.file
+        }
+        return withContext(Dispatchers.IO) {
+            val u = Uri.parse(row.key)
+            runCatching { if (u.scheme == "file") File(requireNotNull(u.path)) else files.workingCopy(u) }.getOrNull()
+        }
     }
 
     /** Files ticked in Home's lists (a long press starts it), keyed by where they are. */
@@ -3075,8 +3410,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                             val target = File(f.parentFile, name)
                             require(!target.exists()) { text(R.string.msg_rename_exists, name) }
                             require(f.renameTo(target)) { text(R.string.msg_rename_failed) }
-                            recents.remove(setOf(row.key))
-                            recents.touch(RecentFile(Uri.fromFile(target).toString(), name, System.currentTimeMillis(), 0, target.length()))
+                            recents.rename(row.key, RecentFile(Uri.fromFile(target).toString(), name, System.currentTimeMillis(), 0, target.length()))
                             bookmarkStore.move(row.key, Uri.fromFile(target).toString())
                         }
                         // what the tools saved to Downloads: MediaStore entries keep their address when renamed
@@ -3088,8 +3422,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                         else -> {
                             val renamed = android.provider.DocumentsContract.renameDocument(getApplication<Application>().contentResolver, u, name)
                                 ?: error(text(R.string.msg_rename_not_here))
-                            recents.remove(setOf(row.key))
-                            recents.touch(RecentFile(renamed.toString(), name, System.currentTimeMillis(), 0, files.size(renamed) ?: 0))
+                            recents.rename(row.key, RecentFile(renamed.toString(), name, System.currentTimeMillis(), 0, files.size(renamed) ?: 0))
                             bookmarkStore.move(row.key, renamed.toString())
                         }
                     }
@@ -3104,7 +3437,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun duplicateFile(row: io.github.artcraftandroid.pdfcraft.ui.home.FileRow) {
         viewModelScope.launch {
             val f = localFileOf(row) ?: return@launch tell(text(R.string.common_file_unreadable))
-            val copy = withContext(Dispatchers.IO) { File(getApplication<Application>().cacheDir, "dup-${System.nanoTime()}.pdf").also { f.copyTo(it, overwrite = true) } }
+            val copy = withContext(Dispatchers.IO) { File(privateTempDir("temp-private"), "dup-${System.nanoTime()}.pdf").also { f.copyTo(it, overwrite = true) } }
             val base = row.name.removeSuffix(".pdf")
             val copyName = text(R.string.files_name_copy, base)
             val uri = withContext(Dispatchers.IO) { files.saveToDownloads(copy, copyName).also { copy.delete() } }
@@ -3198,21 +3531,80 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         appPrefs.edit().putBoolean("formSuggestions", on).apply()
     }
 
-    /** Words typed into form fields before, newest first. */
+    /**
+     * Words typed into form fields before (names, addresses, IDs), newest first. Kept
+     * encrypted with a key in the Android Keystore, never as plaintext preferences; a
+     * plaintext list from an older version is migrated and erased on first read.
+     */
+    private var suggestionsCache: List<String>? = null
+
+    private fun suggestionKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey("pdfcraft-suggestions", null) as? javax.crypto.SecretKey)?.let { return it }
+        return javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    "pdfcraft-suggestions",
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+                ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build(),
+            )
+        }.generateKey()
+    }
+
+    private fun storedSuggestions(): List<String> {
+        suggestionsCache?.let { return it }
+        val plain = appPrefs.getString("suggestions", null)
+        val all = when {
+            plain != null -> {
+                val migrated = plain.split('\n').filter { it.isNotBlank() }
+                storeSuggestions(migrated)
+                migrated
+            }
+            else -> appPrefs.getString("suggestionsEnc", null)?.let { enc ->
+                runCatching {
+                    val b = android.util.Base64.decode(enc, android.util.Base64.NO_WRAP)
+                    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply {
+                        init(javax.crypto.Cipher.DECRYPT_MODE, suggestionKey(), javax.crypto.spec.GCMParameterSpec(128, b, 0, 12))
+                    }
+                    String(cipher.doFinal(b, 12, b.size - 12), Charsets.UTF_8).split('\n').filter { it.isNotBlank() }
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+        }
+        suggestionsCache = all
+        return all
+    }
+
+    private fun storeSuggestions(all: List<String>) {
+        suggestionsCache = all
+        runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(javax.crypto.Cipher.ENCRYPT_MODE, suggestionKey())
+            }
+            val out = cipher.iv + cipher.doFinal(all.joinToString("\n").toByteArray(Charsets.UTF_8))
+            appPrefs.edit()
+                .putString("suggestionsEnc", android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP))
+                .remove("suggestions")
+                .apply()
+        }.onFailure {
+            // never fall back to plaintext
+            appPrefs.edit().remove("suggestions").apply()
+        }
+    }
+
     fun suggestionsFor(prefix: String): List<String> {
         if (!formSuggestions || prefix.isBlank()) return emptyList()
-        val all = appPrefs.getString("suggestions", "").orEmpty().split('\n').filter { it.isNotBlank() }
-        return all.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }.take(3)
+        return storedSuggestions().filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }.take(3)
     }
 
     fun rememberSuggestion(value: String) {
-        if (!formSuggestions || value.isBlank() || value.length > 200) return
-        val all = appPrefs.getString("suggestions", "").orEmpty().split('\n').filter { it.isNotBlank() && it != value }
-        appPrefs.edit().putString("suggestions", (listOf(value) + all).take(200).joinToString("\n")).apply()
+        if (!formSuggestions || value.isBlank() || value.length > 200 || '\n' in value) return
+        storeSuggestions((listOf(value) + storedSuggestions().filter { it != value }).take(200))
     }
 
     fun clearFormSuggestions() {
-        appPrefs.edit().remove("suggestions").apply()
+        suggestionsCache = emptyList()
+        appPrefs.edit().remove("suggestions").remove("suggestionsEnc").apply()
         tell(text(R.string.msg_suggestions_cleared))
     }
 
@@ -3234,51 +3626,75 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     private fun commentArgs(c: io.github.artcraftandroid.pdfcraft.core.CommentInfo) = mapOf("page" to c.page.toInt() + 1, "index" to c.index.toInt() + 1)
 
+    /**
+     * [c] as it is now: page+index shifts when another comment is deleted, so a comment with
+     * a name (/NM) is found again by that name. Null when it is gone: acting on the stale
+     * index would edit whichever comment slid into its place.
+     */
+    private fun resolveComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo): io.github.artcraftandroid.pdfcraft.core.CommentInfo? {
+        val name = c.name?.takeIf { it.isNotBlank() } ?: return c
+        val found = doc.comments.firstOrNull { it.name == name }
+        if (found == null) tell(text(R.string.msg_comment_gone))
+        return found
+    }
+
     fun deleteComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo) {
         selectedComment = null
-        runTool(doc, "comment_delete", commentArgs(c))
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_delete", commentArgs(now))
     }
 
     fun recolorComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, color: androidx.compose.ui.graphics.Color) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("color" to color.hex())) { reselect(doc, c) }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("color" to color.hex())) { reselect(doc, now) }
     }
 
     /** Change a comment's opacity or line width (one undo step each). */
     fun styleComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, style: Map<String, Any?>) {
-        runTool(doc, "comment_edit", commentArgs(c) + style) { reselect(doc, c) }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + style) { reselect(doc, now) }
     }
 
     fun editCommentText(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, text: String) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("contents" to text)) { reselect(doc, c) }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("contents" to text)) { reselect(doc, now) }
     }
 
     fun moveComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, dx: Float, dy: Float) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("move" to listOf(dx.toDouble(), dy.toDouble()))) { reselect(doc, c) }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("move" to listOf(dx.toDouble(), dy.toDouble()))) { reselect(doc, now) }
     }
 
     /** Put a comment in a new rectangle (points, top-left origin): a resize. */
     fun resizeComment(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, rect: List<Float>) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("rect" to rect.map { it.toDouble() })) { reselect(doc, c) }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("rect" to rect.map { it.toDouble() })) { reselect(doc, now) }
     }
 
     /** Move or resize a Fill & Sign element, keeping it selected. */
     fun moveFill(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, dx: Float, dy: Float) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("move" to listOf(dx.toDouble(), dy.toDouble()))) {
-            selectedFill = doc.comments.firstOrNull { it.page == c.page && it.index == c.index }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("move" to listOf(dx.toDouble(), dy.toDouble()))) {
+            selectedFill = reselectFill(doc, now)
         }
     }
 
     fun resizeFill(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo, rect: List<Float>) {
-        runTool(doc, "comment_edit", commentArgs(c) + ("rect" to rect.map { it.toDouble() })) {
-            selectedFill = doc.comments.firstOrNull { it.page == c.page && it.index == c.index }
+        val now = resolveComment(doc, c) ?: return
+        runTool(doc, "comment_edit", commentArgs(now) + ("rect" to rect.map { it.toDouble() })) {
+            selectedFill = reselectFill(doc, now)
         }
     }
 
-    /** After an edit the comment is read again (same page and position). */
+    /** After an edit the comment is read again: by its name when it has one, else its place. */
     private fun reselect(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo) {
-        val again = doc.comments.firstOrNull { it.page == c.page && it.index == c.index }
+        val again = reselectFill(doc, c)
         selectedComment = again?.let { doc to it }
     }
+
+    private fun reselectFill(doc: OpenDocument, c: io.github.artcraftandroid.pdfcraft.core.CommentInfo) =
+        c.name?.takeIf { it.isNotBlank() }?.let { name -> doc.comments.firstOrNull { it.name == name } }
+            ?: doc.comments.firstOrNull { it.page == c.page && it.index == c.index }
 
     /** The Fill & Sign element tapped (its menu shows over it). */
     var selectedFill by mutableStateOf<io.github.artcraftandroid.pdfcraft.core.CommentInfo?>(null)
@@ -3289,9 +3705,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         val w = (c.rect[2] - c.rect[0]) * factor
         val h = (c.rect[3] - c.rect[1]) * factor
         if (w < 3f || h < 3f || w > 2000f || h > 2000f) return
-        val rect = listOf(c.rect[0], c.rect[1], c.rect[0] + w, c.rect[1] + h).map { it.toDouble() }
-        runTool(doc, "comment_edit", commentArgs(c) + ("rect" to rect)) {
-            selectedFill = doc.comments.firstOrNull { it.page == c.page && it.index == c.index }
+        val now = resolveComment(doc, c) ?: return
+        val rect = listOf(now.rect[0], now.rect[1], now.rect[0] + w, now.rect[1] + h).map { it.toDouble() }
+        runTool(doc, "comment_edit", commentArgs(now) + ("rect" to rect)) {
+            selectedFill = reselectFill(doc, now)
         }
     }
 

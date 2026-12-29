@@ -54,6 +54,32 @@ object PdfToolRunner {
     fun outputDir(context: Context): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OAF PDF").apply { mkdirs() }
 
+    /** [outputDir] checked writable; without all-files access the raw write error that
+     *  followed said nothing useful, so name the actual problem instead. */
+    private fun requireOutputDir(context: Context): File {
+        val dir = outputDir(context)
+        if (!dir.isDirectory || !dir.canWrite()) throw IOException(context.getString(R.string.sys_pdf_no_access_downloads))
+        return dir
+    }
+
+    /** Saves [doc] via a cache temp file, so a failed save never leaves a partial result. */
+    private fun saveDoc(context: Context, session: MobileSession, doc: Long, toolKind: PdfTool, sourceName: String): File {
+        val tmp = File.createTempFile("pdftool-out", ".pdf", context.cacheDir)
+        try {
+            tool(session, "doc_save", mapOf("doc" to doc, "path" to tmp.absolutePath, "full" to true))
+            val out = FileOps.freeName(requireOutputDir(context), outputName(toolKind, sourceName))
+            try {
+                tmp.copyTo(out, overwrite = false)
+            } catch (t: Throwable) {
+                out.delete()
+                throw t
+            }
+            return out
+        } finally {
+            tmp.delete()
+        }
+    }
+
     /** The name the tool's result gets, from the file it came from. */
     fun outputName(tool: PdfTool, source: String): String {
         val stem = source.substringBeforeLast('.', source)
@@ -113,6 +139,8 @@ object PdfToolRunner {
             }
         } catch (e: PasswordAsk) {
             return PdfToolResult.PasswordNeeded(e.index, e.wrong)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return PdfToolResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.sys_pdf_couldnt_change))
         } finally {
@@ -194,7 +222,7 @@ object PdfToolRunner {
         ))
     }
 
-    private fun compress(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun compress(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
         val doc = info.id
@@ -203,7 +231,9 @@ object PdfToolRunner {
             val settings = if (target != null) PdfCompression.attempts() else listOf(PdfCompression.preset(options.level))
             var smallest = Long.MAX_VALUE
             for (s in settings) {
+                coroutineContext.ensureActive()
                 val tmp = File(context.cacheDir, "compress-${System.nanoTime()}.pdf")
+                try {
                 optimize(session, doc.toLong(), tmp, s)
                 if (!tmp.exists()) {
                     tmp.delete()
@@ -216,12 +246,18 @@ object PdfToolRunner {
                     return PdfToolResult.Failed(context.getString(R.string.sys_pdf_already_smallest))
                 }
                 if (target == null || size <= target) {
-                    val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Compress, source.name))
-                    tmp.copyTo(out, overwrite = true)
-                    tmp.delete()
+                    val out = FileOps.freeName(requireOutputDir(context), outputName(PdfTool.Compress, source.name))
+                    try {
+                        tmp.copyTo(out, overwrite = false)
+                    } catch (t: Throwable) {
+                        out.delete()
+                        throw t
+                    }
                     return PdfToolResult.Saved(listOf(out))
                 }
-                tmp.delete()
+                } finally {
+                    tmp.delete()
+                }
             }
             return PdfToolResult.Failed(
                 if (smallest == Long.MAX_VALUE) context.getString(R.string.sys_pdf_couldnt_make_small_unknown)
@@ -232,22 +268,20 @@ object PdfToolRunner {
         }
     }
 
-    private fun protect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun protect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
         if (info.encrypted) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_already_has_password))
         val doc = info.id
         try {
             tool(session, "doc_protect", mapOf("doc" to doc.toLong(), "open_password" to options.newPassword))
-            val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Protect, source.name))
-            tool(session, "doc_save", mapOf("doc" to doc.toLong(), "path" to out.absolutePath, "full" to true))
-            return PdfToolResult.Saved(listOf(out))
+            return PdfToolResult.Saved(listOf(saveDoc(context, session, doc.toLong(), PdfTool.Protect, source.name)))
         } finally {
             runCatching { session.close(doc, true) }
         }
     }
 
-    private fun unprotect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun unprotect(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.ownerPassword ?: options.password, 0)
         if (!info.encrypted) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_no_password))
@@ -261,17 +295,16 @@ object PdfToolRunner {
                     return PdfToolResult.PasswordNeeded(0, wrong = options.ownerPassword != null, owner = true)
                 throw e
             }
-            val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Unprotect, source.name))
-            tool(session, "doc_save", mapOf("doc" to doc.toLong(), "path" to out.absolutePath, "full" to true))
-            return PdfToolResult.Saved(listOf(out))
+            return PdfToolResult.Saved(listOf(saveDoc(context, session, doc.toLong(), PdfTool.Unprotect, source.name)))
         } finally {
             runCatching { session.close(doc, true) }
         }
     }
 
-    private fun combine(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun combine(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         if (files.size < 2) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_choose_two))
         for ((index, file) in files.withIndex()) {
+            coroutineContext.ensureActive()
             val check = tool(session, "doc_combine_check", mapOf("path" to file.absolutePath, "password" to options.passwords.getOrNull(index)))
             when (check.optString("problem")) {
                 "password" -> return PdfToolResult.PasswordNeeded(index, wrong = false)
@@ -280,53 +313,79 @@ object PdfToolRunner {
                 "unreadable" -> return PdfToolResult.Failed(context.getString(R.string.sys_pdf_file_couldnt_read, file.name))
             }
         }
-        val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Combine, files.first().name))
-        tool(session, "doc_combine", mapOf(
-            "paths" to files.map { it.absolutePath },
-            "passwords" to files.indices.map { options.passwords.getOrNull(it) },
-            "out" to out.absolutePath,
-        ))
-        return PdfToolResult.Saved(listOf(out))
+        val tmp = File.createTempFile("pdftool-combine", ".pdf", context.cacheDir)
+        try {
+            coroutineContext.ensureActive()
+            tool(session, "doc_combine", mapOf(
+                "paths" to files.map { it.absolutePath },
+                "passwords" to files.indices.map { options.passwords.getOrNull(it) },
+                "out" to tmp.absolutePath,
+            ))
+            val out = FileOps.freeName(requireOutputDir(context), outputName(PdfTool.Combine, files.first().name))
+            try {
+                tmp.copyTo(out, overwrite = false)
+            } catch (t: Throwable) {
+                out.delete()
+                throw t
+            }
+            return PdfToolResult.Saved(listOf(out))
+        } finally {
+            tmp.delete()
+        }
     }
 
-    private fun split(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun split(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
         val doc = info.id
         try {
-            val dir = File(outputDir(context), source.name.substringBeforeLast('.', source.name) + "_pages").apply { mkdirs() }
-            tool(session, "doc_split", mapOf("doc" to doc.toLong(), "every" to 1, "out_dir" to dir.absolutePath))
-            val parts = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".pdf") }.orEmpty().sortedBy { it.name }
-            if (parts.isEmpty()) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_couldnt_split))
-            return PdfToolResult.Saved(parts)
+            val staging = File(context.cacheDir, "pdfsplit-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                coroutineContext.ensureActive()
+                tool(session, "doc_split", mapOf("doc" to doc.toLong(), "every" to 1, "out_dir" to staging.absolutePath))
+                val staged = staging.listFiles()?.filter { it.isFile && it.name.endsWith(".pdf") }.orEmpty().sortedBy { it.name }
+                if (staged.isEmpty()) return PdfToolResult.Failed(context.getString(R.string.sys_pdf_couldnt_split))
+                // A fresh folder each time: re-splitting a shorter file must not leave
+                // (or report) stale pages from the previous split.
+                val dir = FileOps.freeName(requireOutputDir(context), source.name.substringBeforeLast('.', source.name) + "_pages")
+                dir.mkdirs()
+                try {
+                    val parts = staged.map { part ->
+                        coroutineContext.ensureActive()
+                        File(dir, part.name).also { part.copyTo(it, overwrite = false) }
+                    }
+                    return PdfToolResult.Saved(parts)
+                } catch (t: Throwable) {
+                    dir.deleteRecursively()
+                    throw t
+                }
+            } finally {
+                staging.deleteRecursively()
+            }
         } finally {
             runCatching { session.close(doc, true) }
         }
     }
 
-    private fun watermark(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun watermark(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
         val doc = info.id
         try {
             tool(session, "doc_watermark", mapOf("doc" to doc.toLong(), "text" to options.watermark))
-            val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Watermark, source.name))
-            tool(session, "doc_save", mapOf("doc" to doc.toLong(), "path" to out.absolutePath, "full" to true))
-            return PdfToolResult.Saved(listOf(out))
+            return PdfToolResult.Saved(listOf(saveDoc(context, session, doc.toLong(), PdfTool.Watermark, source.name)))
         } finally {
             runCatching { session.close(doc, true) }
         }
     }
 
-    private fun flatten(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
+    private suspend fun flatten(context: Context, session: MobileSession, files: List<File>, options: PdfToolOptions): PdfToolResult {
         val source = files.first()
         val info = openWith(session, source.absolutePath, options.password, 0)
         val doc = info.id
         try {
             tool(session, "doc_flatten", mapOf("doc" to doc.toLong(), "comments" to true, "fields" to true))
-            val out = FileOps.freeName(outputDir(context), outputName(PdfTool.Flatten, source.name))
-            tool(session, "doc_save", mapOf("doc" to doc.toLong(), "path" to out.absolutePath, "full" to true))
-            return PdfToolResult.Saved(listOf(out))
+            return PdfToolResult.Saved(listOf(saveDoc(context, session, doc.toLong(), PdfTool.Flatten, source.name)))
         } finally {
             runCatching { session.close(doc, true) }
         }

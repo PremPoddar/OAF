@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Unarchive
@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import com.prempoddar.oaf.io.readNBytesCompat
 import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.browser.KindMark
+import com.prempoddar.oaf.ui.browser.deleteTreeNoFollow
 import com.prempoddar.oaf.ui.browser.dateMedium
 import com.prempoddar.oaf.ui.browser.humanSize
 import com.prempoddar.oaf.ui.rememberChrome
@@ -102,14 +104,19 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
             }.getOrElse { if (it is Archives.PasswordNeeded) ArchiveState.Locked(it.wrong) else ArchiveState.Failed(it.message ?: archiveReadFailed) }
         }
     }
-    var folder by remember { mutableStateOf("") }
+    var folder by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     val cache = remember { File(context.cacheDir, "archive/${source.uri.toString().hashCode().toUInt()}") }
 
     fun open(s: ArchiveState.Ready, e: ArchiveEntry) = scope.launch {
+        // An entry name must not be able to write outside the cache folder.
+        val f = File(cache, e.path).canonicalFile
+        if (!f.path.startsWith(cache.canonicalFile.path + File.separator)) {
+            Toast.makeText(context, context.getString(R.string.archive_couldnt_open, e.name), Toast.LENGTH_SHORT).show()
+            return@launch
+        }
         working = true
-        val f = File(cache, e.path)
         val ok = withContext(Dispatchers.IO) { runCatching { if (!f.exists() || f.length() != e.size) Archives.extract(s.file, s.type, e.path, f, password) } }
         working = false
         ok.onSuccess { onOpen(DocSource.fromFile(f)) }.onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.archive_couldnt_open, e.name), Toast.LENGTH_SHORT).show() }
@@ -123,12 +130,12 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
             val n = withContext(Dispatchers.IO) {
                 runCatching {
                     // Unpacked into the cache first, then copied into the chosen folder.
-                    val temp = File(context.cacheDir, "unpack").apply { deleteRecursively(); mkdirs() }
+                    val temp = File(context.cacheDir, "unpack").apply { deleteTreeNoFollow(this); mkdirs() }
                     val count = Archives.extractAll(s.file, s.type, temp, folder, password = password)
                     val root = DocumentFile.fromTreeUri(context, tree) ?: error(cantWriteThere)
                     val base = root.createDirectory(source.name.substringBefore('.').ifBlank { extractedFolderName }) ?: root
                     copyInto(context, temp, base)
-                    temp.deleteRecursively()
+                    deleteTreeNoFollow(temp)
                     count
                 }
             }
@@ -189,20 +196,22 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                     s.entries.filter { it.parent == folder.trimEnd('/') && it.path != folder }
                         .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
                 }
+                val childCounts = remember(s) { s.entries.groupingBy { it.parent }.eachCount() }
                 if (here.isEmpty()) Text(stringResource(R.string.archive_nothing_here), color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 4.dp, bottom = 24.dp)) {
-                    items(here, key = { it.path }) { e ->
+                    // Duplicate entry names are legal in an archive; the path alone is no key.
+                    itemsIndexed(here, key = { i, e -> "$i:${e.path}" }) { _, e ->
                         Row(
                             Modifier.fillMaxWidth().clickable { if (e.isDirectory) folder = e.path.trimEnd('/') + "/" else open(s, e) }.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             KindMark(
-                                if (e.isDirectory) null else kindOf(e.name),
-                                filled = e.isDirectory && s.entries.any { it.parent == e.path.trimEnd('/') },
+                                if (e.isDirectory) null else remember(e.name) { kindOf(e.name) },
+                                filled = e.isDirectory && (childCounts[e.path.trimEnd('/')] ?: 0) > 0,
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val itemCount = s.entries.count { it.parent == e.path.trimEnd('/') }
+                                val itemCount = childCounts[e.path.trimEnd('/')] ?: 0
                                 val bits = listOfNotNull(
                                     if (e.isDirectory) pluralStringResource(R.plurals.archive_item_count, itemCount, itemCount) else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
                                     e.modified?.let { dateMedium(java.util.Locale.getDefault(), it) },

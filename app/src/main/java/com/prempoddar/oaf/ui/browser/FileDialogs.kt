@@ -93,7 +93,8 @@ private fun badName(name: String, dir: File, except: File? = null): Int? = when 
 @Composable
 fun RenameDialog(file: File, onDismiss: () -> Unit, onRename: (String) -> Unit) {
     var value by remember { mutableStateOf(selectStem(file.name)) }
-    val error = badName(value.text, file.parentFile!!, except = file)?.let { stringResource(it) }
+    val errorRes = remember(value.text, file) { badName(value.text, file.parentFile!!, except = file) }
+    val error = errorRes?.let { stringResource(it) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.common_rename)) },
@@ -108,7 +109,8 @@ fun RenameDialog(file: File, onDismiss: () -> Unit, onRename: (String) -> Unit) 
 fun NewItemDialog(dir: File, onDismiss: () -> Unit, onCreate: (name: String, folder: Boolean) -> Unit) {
     var folder by remember { mutableStateOf(true) }
     var value by remember { mutableStateOf(TextFieldValue("")) }
-    val error = badName(value.text, dir)?.let { stringResource(it) }
+    val errorRes = remember(value.text, dir) { badName(value.text, dir) }
+    val error = errorRes?.let { stringResource(it) }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { androidx.compose.material3.Icon(if (folder) Icons.Rounded.CreateNewFolder else Icons.Rounded.NoteAdd, null) },
@@ -180,28 +182,36 @@ fun ConflictDialog(question: Clipboard.Question) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortSheet(sort: SortBy, descending: Boolean, foldersFirst: Boolean, showHidden: Boolean, grid: Boolean, onSort: (SortBy, Boolean) -> Unit, onFoldersFirst: (Boolean) -> Unit, onHidden: (Boolean) -> Unit, onGrid: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    // Local copies, updated on tap: the settings flow lags a DataStore write behind, so
+    // reading the props back made rapid taps look ignored and act on the previous choice.
+    // The sheet is recreated each time it opens, so these start from the saved values.
+    var sortNow by remember { mutableStateOf(sort) }
+    var descendingNow by remember { mutableStateOf(descending) }
+    var foldersFirstNow by remember { mutableStateOf(foldersFirst) }
+    var showHiddenNow by remember { mutableStateOf(showHidden) }
+    var gridNow by remember { mutableStateOf(grid) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(stringResource(R.string.browser_view_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
             Text(stringResource(R.string.browser_sort_by), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 6.dp))
             // A new field starts in the order people usually want: names A to Z, newest and largest first.
             ChoiceChips(
-                listOf(SortBy.NAME to stringResource(R.string.common_name), SortBy.DATE to stringResource(R.string.common_date), SortBy.SIZE to stringResource(R.string.common_size), SortBy.TYPE to stringResource(R.string.common_type)), sort,
-                { s -> onSort(s, s == SortBy.DATE || s == SortBy.SIZE) }, Modifier.padding(horizontal = 20.dp),
+                listOf(SortBy.NAME to stringResource(R.string.common_name), SortBy.DATE to stringResource(R.string.common_date), SortBy.SIZE to stringResource(R.string.common_size), SortBy.TYPE to stringResource(R.string.common_type)), sortNow,
+                { s -> sortNow = s; descendingNow = s == SortBy.DATE || s == SortBy.SIZE; onSort(s, descendingNow) }, Modifier.padding(horizontal = 20.dp),
             )
             Text(stringResource(R.string.browser_order_label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 6.dp))
-            val (up, down) = when (sort) {
+            val (up, down) = when (sortNow) {
                 SortBy.NAME -> stringResource(R.string.browser_a_to_z) to stringResource(R.string.browser_z_to_a)
                 SortBy.DATE -> stringResource(R.string.browser_oldest_first) to stringResource(R.string.browser_newest_first)
                 SortBy.SIZE -> stringResource(R.string.browser_smallest_first) to stringResource(R.string.browser_largest_first)
                 SortBy.TYPE -> stringResource(R.string.browser_a_to_z) to stringResource(R.string.browser_z_to_a)
             }
-            ChoiceChips(listOf(false to up, true to down), descending, { d -> onSort(sort, d) }, Modifier.padding(horizontal = 20.dp))
+            ChoiceChips(listOf(false to up, true to down), descendingNow, { d -> descendingNow = d; onSort(sortNow, d) }, Modifier.padding(horizontal = 20.dp))
             Text(stringResource(R.string.browser_layout_label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 6.dp))
-            ChoiceChips(listOf(false to stringResource(R.string.browser_list_label), true to stringResource(R.string.browser_grid_label)), grid, onGrid, Modifier.padding(horizontal = 20.dp))
+            ChoiceChips(listOf(false to stringResource(R.string.browser_list_label), true to stringResource(R.string.browser_grid_label)), gridNow, { g -> gridNow = g; onGrid(g) }, Modifier.padding(horizontal = 20.dp))
             Column(Modifier.padding(top = 12.dp)) {
-                SwitchRow(stringResource(R.string.browser_folders_first), checked = foldersFirst, onChange = onFoldersFirst)
-                SwitchRow(stringResource(R.string.browser_show_hidden), stringResource(R.string.browser_hidden_names_note), checked = showHidden, onChange = onHidden)
+                SwitchRow(stringResource(R.string.browser_folders_first), checked = foldersFirstNow, onChange = { foldersFirstNow = it; onFoldersFirst(it) })
+                SwitchRow(stringResource(R.string.browser_show_hidden), stringResource(R.string.browser_hidden_names_note), checked = showHiddenNow, onChange = { showHiddenNow = it; onHidden(it) })
             }
         }
     }
@@ -272,7 +282,7 @@ object LinuxInfo {
         if (android.system.OsConstants.S_ISLNK(st.st_mode)) {
             out += context.getString(R.string.browser_links_to) to runCatching { android.system.Os.readlink(file.path) }.getOrDefault("?")
         }
-        out += context.getString(R.string.browser_mode_label) to "${modeString(st.st_mode)} (${"%04o".format(st.st_mode and 0xFFF)})"
+        out += context.getString(R.string.browser_mode_label) to "${modeString(st.st_mode)} (${"%04o".format(java.util.Locale.US, st.st_mode and 0xFFF)})"
         out += context.getString(R.string.browser_owner_label) to context.getString(R.string.browser_owner_value, nameOf(st.st_uid), st.st_uid, nameOf(st.st_gid), st.st_gid)
         out += context.getString(R.string.browser_inode_label) to context.resources.getQuantityString(R.plurals.browser_inode_value, st.st_nlink.toInt(), st.st_ino, st.st_nlink.toInt())
         runCatching { String(android.system.Os.getxattr(file.path, "security.selinux")).trimEnd('\u0000') }.getOrNull()

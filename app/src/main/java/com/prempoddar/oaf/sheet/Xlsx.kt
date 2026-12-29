@@ -2,11 +2,12 @@ package com.prempoddar.oaf.sheet
 
 import com.prempoddar.oaf.R
 import com.prempoddar.oaf.data.SysText
+import com.prempoddar.oaf.xml.Xml
+import java.util.Locale
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node as XNode
 import org.xml.sax.Attributes
-import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -16,7 +17,6 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.SAXParserFactory
 import javax.xml.transform.OutputKeys
 import javax.xml.transform.TransformerFactory
@@ -59,7 +59,15 @@ object Xlsx {
     // ---------------------------------------------------------------- reading
 
     fun read(file: File): XlsxDoc = ZipFile(file).use { zip ->
-        val bytes = { name: String -> zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { it.readBytes() } } }
+        var total = 0L
+        val bytes = { name: String ->
+            zip.getEntry(name)?.let { e ->
+                zip.getInputStream(e).use { Xml.readCapped(it) }.also {
+                    total += it.size
+                    if (total > Xml.MAX_TOTAL_BYTES) Xml.tooLarge()
+                }
+            }
+        }
         read(bytes)
     }
 
@@ -73,7 +81,10 @@ object Xlsx {
         wbDoc.byTag("sheet").forEach { el ->
             val target = rels[el.getAttributeNS(REL, "id")]?.second ?: return@forEach
             val data = part(target) ?: return@forEach
-            val sheet = Sheet(el.getAttribute("name")).apply { sourcePart = target }
+            val sheet = Sheet(el.getAttribute("name")).apply {
+                sourcePart = target
+                hiddenState = el.getAttribute("state").takeIf { it == "hidden" || it == "veryHidden" }
+            }
             readSheet(data, sheet, strings, styles)
             wb.sheets += sheet
         }
@@ -155,8 +166,8 @@ object Xlsx {
                     "t" -> if (inInline) text = StringBuilder()
                     "col" -> {
                         val min = a.getValue("min")?.toIntOrNull() ?: return; val max = a.getValue("max")?.toIntOrNull() ?: return
-                        val w = a.getValue("width")?.toFloatOrNull() ?: return
-                        if (max - min < 256) for (c in min - 1 until max) sheet.colWidths[c] = w
+                        val w = a.getValue("width")?.toFloatOrNull()?.takeIf { it.isFinite() } ?: return
+                        if (min >= 1 && max >= min && max - min < 256) for (c in min - 1 until max) sheet.colWidths[c] = w
                     }
                     "pane" -> if (a.getValue("state")?.startsWith("frozen") == true) {
                         sheet.frozenCols = a.getValue("xSplit")?.toDoubleOrNull()?.toInt() ?: 0
@@ -194,14 +205,18 @@ object Xlsx {
                 }
                 val st = styles.getOrNull(style) ?: CellStyle.DEFAULT
                 val input = when {
-                    formula != null -> "=" + formula!!.replace(Regex("_xl(fn|ws)\\."), "")
+                    formula != null -> "=" + stripPrefixes(formula!!)
                     cached is Value.Text -> cached.v.let { if (Workbook.literal(it) !is Value.Text || it.startsWith("=") || it.startsWith("'")) "'$it" else it }
-                    cached is Value.Num -> v!!.trim()
+                    cached is Value.Num -> v?.trim().orEmpty()
                     else -> cached.display()
                 }
                 if (input.isEmpty() && st == CellStyle.DEFAULT) return
+                if (row < 0 || col < 0 || row > 1_048_575 || col > 16_383) return
                 sheet.set(row, col, input, st)
-                if (formula != null) sheet[row, col]?.let { it.cached = cached; it.value = cached }
+                sheet[row, col]?.let { cell ->
+                    cell.xfIndex = style
+                    if (formula != null || cached is Value.Err) { cell.cached = cached; if (formula != null) cell.value = cached }
+                }
             }
         })
     }
@@ -212,7 +227,15 @@ object Xlsx {
     fun write(doc: XlsxDoc, original: File?, out: OutputStream) {
         val parts = LinkedHashMap<String, ByteArray>()
         if (original != null) {
-            ZipFile(original).use { zip -> zip.entries().asSequence().filter { !it.isDirectory }.forEach { e -> parts[e.name] = zip.getInputStream(e).use { it.readBytes() } } }
+            var total = 0L
+            ZipFile(original).use { zip ->
+                zip.entries().asSequence().filter { !it.isDirectory }.forEach { e ->
+                    val data = zip.getInputStream(e).use { Xml.readCapped(it) }
+                    total += data.size
+                    if (total > Xml.MAX_TOTAL_BYTES) Xml.tooLarge()
+                    parts[e.name] = data
+                }
+            }
         } else {
             TEMPLATE.forEach { (k, v) -> parts[k] = v.toByteArray() }
         }
@@ -229,8 +252,8 @@ object Xlsx {
         val dir = wbPath.substringBeforeLast('/', "")
         val relsPath = relsPath(wbPath)
         val relsDoc = dom(parts[relsPath] ?: EMPTY_RELS.toByteArray())
-        val ctDoc = dom(parts.getValue("[Content_Types].xml"))
-        val wbDoc = dom(parts.getValue(wbPath))
+        val ctDoc = dom(parts["[Content_Types].xml"] ?: TEMPLATE.getValue("[Content_Types].xml").toByteArray())
+        val wbDoc = dom(parts[wbPath] ?: error(SysText.get(R.string.sys_not_spreadsheet, "Not a spreadsheet")))
         val rels = rels({ parts[it] }, wbPath)
 
         // Styles.
@@ -239,7 +262,8 @@ object Xlsx {
             addRel(relsDoc, T_STYLES, relTarget(dir, it))
             addOverride(ctDoc, it, "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml")
         }
-        val styles = StyleWriter(dom(parts.getValue(stylesPath)), doc.xfStyles)
+        // Original xf indexes only mean something when the original styles part is still there.
+        val styles = StyleWriter(dom(parts.getValue(stylesPath)), if (rels.values.any { it.first == T_STYLES }) doc.xfStyles else emptyList())
 
         // Shared strings: keep the original table (rich text included) and add what's new.
         val stringsPath = rels.values.firstOrNull { it.first == T_STRINGS }?.second ?: "$dir/sharedStrings.xml".removePrefix("/").also {
@@ -264,7 +288,8 @@ object Xlsx {
         }
 
         // Sheets.
-        val sheetsEl = wbDoc.byTag("sheets").first()
+        val sheetsEl = wbDoc.byTag("sheets").firstOrNull() ?: wbDoc.createElementNS(MAIN, "sheets").also { wbDoc.documentElement.appendChild(it) }
+        sanitizeSheetNames(wb)
         val oldSheets = sheetsEl.children("sheet")
         val byTarget = oldSheets.associateBy { rels[it.getAttributeNS(REL, "id")]?.second }
         var nextSheetId = (oldSheets.maxOfOrNull { it.getAttribute("sheetId").toIntOrNull() ?: 0 } ?: 0) + 1
@@ -288,6 +313,7 @@ object Xlsx {
                 sheet.sourcePart = path
             }
             el.setAttribute("name", sheet.name)
+            sheet.hiddenState?.let { el.setAttribute("state", it) } ?: el.removeAttribute("state")
             sheetsEl.appendChild(el)
             kept += path
             val sheetDoc = parts[path]?.let { dom(it) } ?: dom("""<worksheet xmlns="$MAIN" xmlns:r="$REL"><sheetData/></worksheet>""".toByteArray())
@@ -395,22 +421,30 @@ object Xlsx {
                 val cell = sheet.cells.getValue(k)
                 val c = el("c")
                 c.setAttribute("r", A1.name(r, sheet.col(k)))
-                styles.index(cell.style).takeIf { it != 0 }?.let { c.setAttribute("s", it.toString()) }
+                styles.index(cell.style, cell.xfIndex).takeIf { it != 0 }?.let { c.setAttribute("s", it.toString()) }
                 if (cell.isFormula) {
                     val f = el("f")
                     f.textContent = clean(withPrefixes(cell.input.substring(1)))
                     c.appendChild(f)
-                    when (val v = cell.value) {
-                        is Value.Num -> c.appendChild(el("v").apply { textContent = num(v.v) })
+                    // A formula OAF can't compute (#NAME?/#CIRC!) keeps the value the file had.
+                    val computed = cell.value
+                    val v = if ((computed is Value.Err && computed.code !in EXCEL_ERRORS) || computed == Value.Empty) cell.cached ?: computed else computed
+                    when (v) {
+                        is Value.Num -> if (v.v.isFinite()) c.appendChild(el("v").apply { textContent = num(v.v) })
+                            else { c.setAttribute("t", "e"); c.appendChild(el("v").apply { textContent = "#NUM!" }) }
                         is Value.Text -> { c.setAttribute("t", "str"); c.appendChild(el("v").apply { textContent = clean(v.v) }) }
                         is Value.Bool -> { c.setAttribute("t", "b"); c.appendChild(el("v").apply { textContent = if (v.v) "1" else "0" }) }
                         is Value.Err -> if (v.code in EXCEL_ERRORS) { c.setAttribute("t", "e"); c.appendChild(el("v").apply { textContent = v.code }) }
                         Value.Empty -> Unit
                     }
                 } else {
+                    val cachedErr = cell.cached as? Value.Err
                     when (val v = Workbook.literal(cell.input)) {
-                        is Value.Num -> c.appendChild(el("v").apply { textContent = num(v.v) })
-                        is Value.Text -> { c.setAttribute("t", "s"); c.appendChild(el("v").apply { textContent = stringIndex(v.v).toString() }) }
+                        is Value.Num -> if (v.v.isFinite()) c.appendChild(el("v").apply { textContent = num(v.v) })
+                            else { c.setAttribute("t", "e"); c.appendChild(el("v").apply { textContent = "#NUM!" }) }
+                        is Value.Text -> if (cachedErr != null && v.v == cachedErr.code && cachedErr.code in EXCEL_ERRORS) {
+                            c.setAttribute("t", "e"); c.appendChild(el("v").apply { textContent = cachedErr.code })
+                        } else { c.setAttribute("t", "s"); c.appendChild(el("v").apply { textContent = stringIndex(v.v).toString() }) }
                         is Value.Bool -> { c.setAttribute("t", "b"); c.appendChild(el("v").apply { textContent = if (v.v) "1" else "0" }) }
                         else -> Unit
                     }
@@ -441,10 +475,49 @@ object Xlsx {
         "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst",
     )
 
-    private fun withPrefixes(f: String): String {
-        // Leave string literals alone.
-        val parts = f.split('"')
-        return parts.mapIndexed { i, p -> if (i % 2 == 0) NEW_FN_RE.replace(p) { "_xlfn." + it.groupValues[1].uppercase() + "(" } else p }.joinToString("\"")
+    /** Applies [transform] to the parts of a formula outside string literals (doubled quotes included). */
+    private fun outsideLiterals(f: String, transform: (String) -> String): String {
+        val out = StringBuilder()
+        var i = 0
+        while (i < f.length) {
+            val q = f.indexOf('"', i)
+            if (q < 0) { out.append(transform(f.substring(i))); break }
+            out.append(transform(f.substring(i, q)))
+            var j = q + 1
+            while (j < f.length) {
+                if (f[j] == '"') {
+                    if (j + 1 < f.length && f[j + 1] == '"') { j += 2; continue }
+                    j++; break
+                }
+                j++
+            }
+            out.append(f, q, minOf(j, f.length))
+            i = j
+        }
+        return out.toString()
+    }
+
+    private fun withPrefixes(f: String): String =
+        outsideLiterals(f) { p -> NEW_FN_RE.replace(p) { "_xlfn." + it.groupValues[1].uppercase() + "(" } }
+
+    private fun stripPrefixes(f: String): String =
+        outsideLiterals(f) { p -> p.replace(Regex("_xl(fn|ws)\\.(?=[A-Za-z])"), "") }
+
+    /** Excel sheet names: at most 31 chars, none of []:*?/\\, not blank, unique ignoring case. */
+    private fun sanitizeSheetNames(wb: Workbook) {
+        val used = HashSet<String>()
+        wb.sheets.forEachIndexed { i, sheet ->
+            var name = sheet.name.replace(Regex("[\\[\\]:*?/\\\\]"), " ").trim().trim('\'').take(31).trim()
+            if (name.isEmpty()) name = "Sheet${i + 1}"
+            var candidate = name
+            var n = 2
+            while (!used.add(candidate.lowercase())) {
+                val suffix = " ($n)"
+                candidate = name.take(31 - suffix.length) + suffix
+                n++
+            }
+            sheet.name = candidate
+        }
     }
 
     private fun num(d: Double): String = if (d == Math.rint(d) && kotlin.math.abs(d) < 1e15) d.toLong().toString() else d.toString()
@@ -453,11 +526,22 @@ object Xlsx {
     private fun clean(s: String) = BAD_XML.replace(s, "")
 
     /** Maps [CellStyle]s to cellXfs indexes, adding fonts, fills, formats and xfs as needed. */
-    private class StyleWriter(private val doc: Document, loaded: List<CellStyle>) {
+    private class StyleWriter(private val doc: Document, private val loaded: List<CellStyle>) {
         private val index = HashMap<CellStyle, Int>()
         private val fonts = doc.byTag("fonts").firstOrNull() ?: doc.createElementNS(MAIN, "fonts").also { doc.documentElement.insertBefore(it, doc.documentElement.firstChild) }
-        private val fills = doc.byTag("fills").first()
-        private val xfs = doc.byTag("cellXfs").first()
+        private val fills = doc.byTag("fills").firstOrNull() ?: doc.createElementNS(MAIN, "fills").also { f ->
+            f.setAttribute("count", "2")
+            f.appendChild(doc.createElementNS(MAIN, "fill").apply { appendChild(doc.createElementNS(MAIN, "patternFill").apply { setAttribute("patternType", "none") }) })
+            f.appendChild(doc.createElementNS(MAIN, "fill").apply { appendChild(doc.createElementNS(MAIN, "patternFill").apply { setAttribute("patternType", "gray125") }) })
+            doc.documentElement.appendChild(f)
+        }
+        private val xfs = doc.byTag("cellXfs").firstOrNull() ?: doc.createElementNS(MAIN, "cellXfs").also { x ->
+            x.setAttribute("count", "1")
+            x.appendChild(doc.createElementNS(MAIN, "xf").apply {
+                setAttribute("numFmtId", "0"); setAttribute("fontId", "0"); setAttribute("fillId", "0"); setAttribute("borderId", "0"); setAttribute("xfId", "0")
+            })
+            doc.documentElement.appendChild(x)
+        }
         private val fontCache = HashMap<CellStyle, Int>()
         private val fillCache = HashMap<Int, Int>()
         private val fmtCache = HashMap<String, Int>()
@@ -469,7 +553,10 @@ object Xlsx {
             index.putIfAbsent(CellStyle.DEFAULT, 0)
         }
 
-        fun index(style: CellStyle): Int = index.getOrPut(style) {
+        fun index(style: CellStyle, origIndex: Int? = null): Int {
+            // An untouched cell keeps its exact original xf (borders and all), not the first equal one.
+            if (origIndex != null && loaded.getOrNull(origIndex) == style) return origIndex
+            return index.getOrPut(style) {
             val xf = (xfs.children("xf").firstOrNull()?.cloneNode(false) as? Element) ?: doc.createElementNS(MAIN, "xf")
             xf.setAttribute("fontId", font(style).toString()); xf.setAttribute("applyFont", "1")
             xf.setAttribute("fillId", (style.fill?.let { fill(it) } ?: 0).toString()); xf.setAttribute("applyFill", "1")
@@ -485,6 +572,7 @@ object Xlsx {
             xfs.appendChild(xf)
             xfs.setAttribute("count", xfs.children("xf").size.toString())
             xfs.children("xf").size - 1
+            }
         }
 
         private fun font(s: CellStyle): Int {
@@ -496,7 +584,7 @@ object Xlsx {
                 f.children().filter { it.localName in setOf("b", "i", "u", "strike", "color") }.forEach { f.removeChild(it) }
                 fun add(tag: String, attr: String? = null, value: String? = null) =
                     f.insertBefore(doc.createElementNS(MAIN, tag).apply { if (attr != null) setAttribute(attr, value) }, f.firstChild)
-                if (s.color != null) add("color", "rgb", "%08X".format(s.color))
+                if (s.color != null) add("color", "rgb", "%08X".format(Locale.US, s.color))
                 if (s.strike) add("strike")
                 if (s.underline) add("u")
                 if (s.italic) add("i")
@@ -511,7 +599,7 @@ object Xlsx {
         private fun fill(argb: Int): Int = fillCache.getOrPut(argb) {
             val f = doc.createElementNS(MAIN, "fill")
             val p = doc.createElementNS(MAIN, "patternFill").apply { setAttribute("patternType", "solid") }
-            p.appendChild(doc.createElementNS(MAIN, "fgColor").apply { setAttribute("rgb", "%08X".format(argb)) })
+            p.appendChild(doc.createElementNS(MAIN, "fgColor").apply { setAttribute("rgb", "%08X".format(Locale.US, argb)) })
             p.appendChild(doc.createElementNS(MAIN, "bgColor").apply { setAttribute("indexed", "64") })
             f.appendChild(p); fills.appendChild(f)
             fills.setAttribute("count", fills.children("fill").size.toString())
@@ -551,10 +639,25 @@ object Xlsx {
     }
 
     private fun resolve(dir: String, target: String): String {
-        if (target.startsWith("/")) return target.substring(1)
+        if (target.startsWith("/")) return decode(target.substring(1))
         val stack = ArrayList(if (dir.isEmpty()) emptyList() else dir.split('/'))
-        target.split('/').forEach { seg -> when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg } }
+        target.split('/').forEach { raw ->
+            val seg = decode(raw)
+            when (seg) { ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.size - 1); ".", "" -> Unit; else -> stack += seg }
+        }
         return stack.joinToString("/")
+    }
+
+    /** Percent-decoding for part names; a stray % or + stays as it is. */
+    private fun decode(s: String): String {
+        if (!s.contains('%')) return s
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val hex = if (s[i] == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { bytes.write(hex); i += 3 } else { bytes.write(s[i].toString().toByteArray(Charsets.UTF_8)); i++ }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
     }
 
     private fun relTarget(dir: String, path: String) = if (dir.isNotEmpty() && path.startsWith("$dir/")) path.substring(dir.length + 1) else "/$path"
@@ -587,18 +690,18 @@ object Xlsx {
 
     // ---------------------------------------------------------------- XML helpers
 
-    private fun dom(data: ByteArray): Document {
-        val f = DocumentBuilderFactory.newInstance()
-        f.isNamespaceAware = true
-        f.isExpandEntityReferences = false
-        runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        return f.newDocumentBuilder().parse(InputSource(ByteArrayInputStream(data)))
-    }
+    private fun dom(data: ByteArray): Document = Xml.parse(data)
 
     private fun sax(data: ByteArray, handler: DefaultHandler) {
         val f = SAXParserFactory.newInstance()
         f.isNamespaceAware = true
-        runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        val hardened = runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }.isSuccess ||
+            runCatching {
+                f.setFeature("http://xml.org/sax/features/external-general-entities", false)
+                f.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            }.isSuccess
+        if (!hardened) Xml.tooLarge()
+        runCatching { f.setXIncludeAware(false) }
         f.newSAXParser().parse(ByteArrayInputStream(data) as InputStream, handler)
     }
 

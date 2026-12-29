@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -79,6 +80,9 @@ import com.prempoddar.oaf.ui.design.SegmentedBar
 import com.prempoddar.oaf.ui.design.SheetLabel
 import com.prempoddar.oaf.ui.design.ToggleCard
 import com.prempoddar.oaf.ui.design.tap
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -93,7 +97,9 @@ fun ShareScreen(onBack: () -> Unit) {
     val s = stored ?: return
     val busy = state.running || state.starting
     fun change(f: (FtpSettings) -> FtpSettings) = FtpShare.save(context, f(s))
-    val access = Storage.hasAllFilesAccess()
+    // Re-checked on return: granting access happens in system settings, off this screen.
+    var access by remember { mutableStateOf(Storage.hasAllFilesAccess()) }
+    LifecycleResumeEffect(Unit) { access = Storage.hasAllFilesAccess(); onPauseOrDispose { } }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) FtpShare.start(context) else FtpShare.update { it.copy(error = context.getString(FtpShare.NOTIFICATION_REQUIRED_RES)) }
     }
@@ -104,7 +110,10 @@ fun ShareScreen(onBack: () -> Unit) {
     }
     val password = remember(s.secret) { FtpShare.password(s) }
     var showPassword by remember { mutableStateOf(false) }
-    var port by remember(s.port) { mutableStateOf(s.port.toString()) }
+    // Local text for the fields being typed in: binding them straight to the saved
+    // settings made keystrokes revert while the save caught up.
+    var user by remember { mutableStateOf(s.user) }
+    var port by remember { mutableStateOf(s.port.toString()) }
 
     ExpressiveScaffold(stringResource(R.string.browser_share_wifi), onBack = onBack) { pad ->
         LazyColumn(
@@ -149,8 +158,11 @@ fun ShareScreen(onBack: () -> Unit) {
                         CardGroup {
                             CardSection {
                                 PillTextField(
-                                    s.user, { u -> change { it.copy(user = u.filter { c -> !c.isWhitespace() }.take(32)) } }, stringResource(R.string.browser_user_name),
-                                    enabled = !busy, clearable = false, isError = s.user.isBlank(),
+                                    user, { u ->
+                                        user = u.filter { c -> !c.isWhitespace() }.take(32)
+                                        change { it.copy(user = user) }
+                                    }, stringResource(R.string.browser_user_name),
+                                    enabled = !busy, clearable = false, isError = user.isBlank(),
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -249,7 +261,9 @@ private fun StatusCard(state: FtpShare.State, s: FtpSettings, onStart: () -> Uni
                     }
                 }
                 state.addresses.firstOrNull()?.let { address ->
-                    val qr = remember(address.url) { qrBitmap(address.url) }
+                    val qr by produceState<ImageBitmap?>(null, address.url) {
+                        value = withContext(Dispatchers.Default) { qrBitmap(address.url) }
+                    }
                     if (qr != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
                             Image(qr, contentDescription = stringResource(R.string.browser_qr_code_for, address.url), modifier = Modifier.padding(10.dp).size(180.dp))

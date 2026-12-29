@@ -26,7 +26,9 @@ object Converters {
 
     // ---------------------------------------------------------------- Word 97–2003
 
-    fun doc(file: File): DocBody = file.inputStream().use { input ->
+    fun doc(file: File): DocBody {
+        if (file.length() > Xml.MAX_PART_BYTES) Xml.tooLarge()
+        return file.inputStream().use { input ->
         val d = HWPFDocument(input)
         val range = d.range
         val sheet = d.styleSheet
@@ -82,6 +84,7 @@ object Converters {
         }
         if (rows.isNotEmpty()) blocks += Block.T(null, rows, emptyList())
         DocBody(blocks.ifEmpty { listOf(Block.P(para(emptyList()))) })
+        }
     }
 
     // ---------------------------------------------------------------- OpenDocument text
@@ -95,7 +98,13 @@ object Converters {
     private class OdtStyle(val parent: String?, val run: RunStyle, val align: String?)
 
     fun odt(file: File): DocBody = ZipFile(file).use { zip ->
-        fun part(name: String) = zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
+        var total = 0L
+        fun part(name: String) = zip.getEntry(name)?.let { e ->
+            zip.getInputStream(e).use { Xml.readCapped(it) }.also {
+                total += it.size
+                if (total > Xml.MAX_TOTAL_BYTES) Xml.tooLarge()
+            }
+        }
         val content = Xml.parse(part("content.xml") ?: error(SysText.get(R.string.sys_not_opendocument_text, "Not an OpenDocument text")))
         val styles = HashMap<String, OdtStyle>()
         listOfNotNull(part("styles.xml")?.let { Xml.parse(it) }, content).forEach { d ->
@@ -133,19 +142,20 @@ object Converters {
             return null
         }
 
-        fun inline(el: Element, style: RunStyle, link: String?, out: MutableList<Run>) {
+        fun inline(el: Element, style: RunStyle, link: String?, out: MutableList<Run>, depth: Int = 0) {
+            if (depth > 100) return
             var n = el.firstChild
             while (n != null) {
                 when {
                     n.nodeType == org.w3c.dom.Node.TEXT_NODE -> out += Run(n.nodeValue.replace(Regex("\\s+"), " "), style, linkTarget = link)
                     n is Element && n.namespaceURI == TEXT -> when (n.localName) {
-                        "span" -> inline(n, style under runStyle(n.getAttributeNS(TEXT, "style-name")), link, out)
-                        "a" -> inline(n, style, n.getAttributeNS(XLINK, "href"), out)
-                        "s" -> out += Run(" ".repeat(n.getAttributeNS(TEXT, "c").toIntOrNull() ?: 1), style)
+                        "span" -> inline(n, style under runStyle(n.getAttributeNS(TEXT, "style-name")), link, out, depth + 1)
+                        "a" -> inline(n, style, n.getAttributeNS(XLINK, "href"), out, depth + 1)
+                        "s" -> out += Run(" ".repeat((n.getAttributeNS(TEXT, "c").toIntOrNull() ?: 1).coerceIn(0, 10_000)), style)
                         "tab" -> out += Run("\t", style)
                         "line-break" -> out += Run(" ", style)
                         "note", "bookmark", "bookmark-start", "bookmark-end", "soft-page-break", "sequence-decls" -> Unit
-                        else -> inline(n, style, link, out)
+                        else -> inline(n, style, link, out, depth + 1)
                     }
                 }
                 n = n.nextSibling
@@ -175,25 +185,27 @@ object Converters {
             return false
         }
 
-        fun blocks(parent: Element, out: MutableList<Block>, list: Pair<Boolean, Int>?) {
+        fun blocks(parent: Element, out: MutableList<Block>, list: Pair<Boolean, Int>?, depth: Int = 0) {
+            if (depth > 100) return
             for (k in parent.kids()) when (k.localName) {
                 "p", "h" -> out += Block.P(paragraph(k, list))
-                "list" -> { val bullet = list?.first ?: !numbered(k); val level = list?.let { it.second + 1 } ?: 0; k.kids("list-item").forEach { blocks(it, out, bullet to level) } }
-                "list-header" -> blocks(k, out, list)
-                "section", "index-body", "table-of-content" -> blocks(k, out, list)
+                "list" -> { val bullet = list?.first ?: !numbered(k); val level = list?.let { it.second + 1 } ?: 0; k.kids("list-item").forEach { blocks(it, out, bullet to level, depth + 1) } }
+                "list-header" -> blocks(k, out, list, depth + 1)
+                "section", "index-body", "table-of-content" -> blocks(k, out, list, depth + 1)
                 "table" -> if (k.namespaceURI == TABLE) {
                     val rows = ArrayList<List<Cell>>()
-                    fun rowsOf(e: Element) {
+                    fun rowsOf(e: Element, d: Int) {
+                        if (d > 100) return
                         for (r in e.kids()) when (r.localName) {
                             "table-row" -> rows += r.kids().filter { it.localName == "table-cell" || it.localName == "covered-table-cell" }.map { c ->
                                 val inner = ArrayList<Block>()
-                                blocks(c, inner, null)
+                                blocks(c, inner, null, depth + 1)
                                 Cell(null, inner.filterIsInstance<Block.P>().map { it.para })
                             }
-                            "table-rows", "table-header-rows" -> rowsOf(r)
+                            "table-rows", "table-header-rows" -> rowsOf(r, d + 1)
                         }
                     }
-                    rowsOf(k)
+                    rowsOf(k, 0)
                     out += Block.T(null, rows, emptyList())
                 }
             }
@@ -208,7 +220,10 @@ object Converters {
     // ---------------------------------------------------------------- RTF
 
     /** A forgiving RTF reader: text, paragraphs, character formatting, colours, alignment and simple tables. */
-    fun rtf(file: File): DocBody = rtf(file.readBytes().toString(Charsets.ISO_8859_1))
+    fun rtf(file: File): DocBody {
+        if (file.length() > Xml.MAX_PART_BYTES) Xml.tooLarge()
+        return rtf(file.inputStream().use { Xml.readCapped(it) }.toString(Charsets.ISO_8859_1))
+    }
 
     fun rtf(src: String): DocBody {
         data class State(var style: RunStyle = RunStyle(), var skip: Boolean = false, var uc: Int = 1, var colorIndex: Int = 0)
@@ -243,7 +258,7 @@ object Converters {
         while (i < src.length) {
             val ch = src[i]
             when (ch) {
-                '{' -> { flushRun(); stack.addLast(st.copy()); i++ }
+                '{' -> { flushRun(); if (stack.size < 10_000) stack.addLast(st.copy()); i++ }
                 '}' -> { flushRun(); if (inColorTable && stack.size == colorDepth) inColorTable = false; st = stack.removeLastOrNull() ?: State(); i++ }
                 '\\' -> {
                     i++

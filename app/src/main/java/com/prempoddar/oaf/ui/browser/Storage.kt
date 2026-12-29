@@ -95,6 +95,8 @@ fun humanSize(bytes: Long): String {
         java.text.NumberFormat.getNumberInstance(locale).apply {
             minimumFractionDigits = digits
             maximumFractionDigits = digits
+            // "1000 KB", not "1,000 KB": the value is already scaled to its unit.
+            isGroupingUsed = false
         }
     } as java.text.NumberFormat).format(v)
     return "$number ${units[i]}"

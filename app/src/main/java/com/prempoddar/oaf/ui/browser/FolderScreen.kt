@@ -223,7 +223,9 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             tick++
             while (true) {
-                delay(2000)
+                // FileObserver reports changes as they happen; this is only a slow
+                // safety net, since each refresh re-stats every child of the folder.
+                delay(10_000)
                 tick++
             }
         }
@@ -335,7 +337,10 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                     var seen = 0
                     for (f in dir.walkTopDown().onEnter { settings.showHidden || !it.name.startsWith(".") || it == dir }.maxDepth(12)) {
                         if (++seen % 200 == 0) ensureActive()
-                        if (f == dir || !f.isFile) continue
+                        if (f == dir) continue
+                        // onEnter only stops descending into hidden folders; hidden files
+                        // inside ordinary folders still have to be kept out here.
+                        if (!settings.showHidden && f.name.startsWith(".")) continue
                         if (!f.name.lowercase(java.util.Locale.ROOT).contains(q)) continue
                         matches += f
                         if (matches.size % 25 == 0) found = SearchFound(matches.map(::entryOf), emptyMap())
@@ -366,7 +371,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
         val at = entries?.indexOfFirst { it.file.name == name } ?: return@LaunchedEffect
         pointOut = null
         if (at < 0) return@LaunchedEffect
-        gridState.animateScrollToItem(at)
+        gridState.animateScrollToItem(sectionedIndexOf(entries, at, sortBy, settings.foldersFirst, marked = snippets.isEmpty()))
         lit = name
         kotlinx.coroutines.delay(1800)
         lit = null
@@ -395,7 +400,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             // Every item carries an icon, so the labels all line up.
                             DropdownMenuItem(text = { Text(stringResource(R.string.browser_new_folder_or_file)) }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = tap { menu = false; newItem = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.browser_select_all)) }, leadingIcon = { Icon(Icons.Rounded.SelectAll, null) }, onClick = tap { menu = false; list?.forEach { selected.add(it.file) } })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.browser_select_all)) }, leadingIcon = { Icon(Icons.Rounded.SelectAll, null) }, onClick = tap { menu = false; list?.forEach { if (it.file !in selected) selected.add(it.file) } })
                             DropdownMenuItem(
                                 text = { Text(if (isFav) stringResource(R.string.browser_remove_favourites) else stringResource(R.string.browser_add_favourites)) },
                                 leadingIcon = { Icon(if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) },
@@ -533,14 +538,14 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     }
     renaming?.let { f ->
         RenameDialog(f, onDismiss = { renaming = null }) { name ->
-            renaming = null; selected.clear()
-            AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) }
+            renaming = null
+            if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.rename(f, name) }) selected.clear()
         }
     }
     batch?.let { files ->
         BatchRenameDialog(files, onDismiss = { batch = null }) { pattern, first ->
-            batch = null; selected.clear()
-            AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, pattern, first) }
+            batch = null
+            if (AppGraph.clipboard.run(context.getString(R.string.browser_renaming_job), toast(context), context = context) { FileOps.batchRename(files, pattern, first) }) selected.clear()
         }
     }
     details?.let { DetailsSheet(it, onDismiss = { details = null }) }

@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,7 +101,7 @@ fun ImageViewer(source: DocSource, onBack: () -> Unit) {
     val pager = rememberPagerState(start) { list.size }
     var zoomed by remember { mutableStateOf(false) }
     // Zoomed in, a sideways drag moves around the picture instead of on to the next.
-    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, beyondViewportPageCount = 1, pageSpacing = 16.dp, key = { list[it].path }) { i ->
+    HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, beyondViewportPageCount = 1, pageSpacing = 16.dp, key = { "$it:${list[it].path}" }) { i ->
         val page by produceState(if (i == start) source else null, list[i]) {
             if (value == null) value = withContext(Dispatchers.IO) { DocSource.fromFile(list[i]).let { runCatching { it.detect(context) }.getOrDefault(it) } }
         }
@@ -124,7 +125,7 @@ private fun picturesAround(source: DocSource): List<java.io.File> {
 private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeState, onBack: () -> Unit, onEdit: () -> Unit, onZoom: (Boolean) -> Unit) {
     val context = LocalContext.current
     val paper = LocalPaper.current
-    var rotation by remember { mutableFloatStateOf(0f) }
+    var rotation by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(0f) }
     val screenPx = with(androidx.compose.ui.platform.LocalConfiguration.current) { (maxOf(screenWidthDp, screenHeightDp) * context.resources.displayMetrics.density).toInt() }
     val decodeFailed = stringResource(R.string.media_image_decode_failed)
     val loaded by produceState<Loaded?>(null, source) {
@@ -151,7 +152,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
             }.getOrElse { Loaded.Failed(it.message ?: decodeFailed) }
         }
     }
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     // Zoomed in: the full picture (up to 4096 pixels across), decoded once and kept.
     val zoomed = scale > 1.4f
@@ -173,7 +174,9 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    val base = Pictures.decode(context, source, 16384, software = true)
+                    // 16384 across could be a gigabyte of pixels; cap the decode and the area.
+                    val base = Pictures.decode(context, source, 8192, software = true)
+                    require(base.width.toLong() * base.height <= 64_000_000L) { "too large" }
                     val turned = if (rotation == 0f) base else Bitmap.createBitmap(base, 0, 0, base.width, base.height, android.graphics.Matrix().apply { postRotate(rotation) }, true)
                     val format = when (mime) { "image/jpeg" -> Bitmap.CompressFormat.JPEG; "image/webp" -> if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP; else -> Bitmap.CompressFormat.PNG }
                     // JPEG has no transparency: transparent areas become white rather than black.
@@ -203,7 +206,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                     DropdownMenuItem(text = { Text(stringResource(R.string.media_print_or_pdf)) }, onClick = tap {
                         menu = false
                         scope.launch {
-                            val bytes = withContext(Dispatchers.IO) { runCatching { source.open(context).use { it.readBytes() } }.getOrNull() }
+                            val bytes = withContext(Dispatchers.IO) { runCatching { if (source.size > 32L * 1024 * 1024) null else source.open(context).use { it.readBytes() } }.getOrNull() }
                             if (bytes != null) Printing.printHtml(context, source.name, PrintHtml.image(source.name, bytes, source.mime ?: "image/*"))
                         }
                     })

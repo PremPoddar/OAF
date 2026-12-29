@@ -19,6 +19,10 @@ object FileOps {
 
     /** "name.txt", "name (2).txt", "name (3).txt" … the first that doesn't exist in [dir]. */
     fun freeName(dir: File, name: String): File {
+        // Only a plain name may land in [dir]: a server/archive name like
+        // "../../x" must never write outside it.
+        val name = name.replace('\\', '/').substringAfterLast('/').trim()
+            .takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: "file"
         var f = File(dir, name)
         if (!f.exists()) return f
         val dot = name.lastIndexOf('.').takeIf { it > 0 && !File(dir, name).isDirectory }
@@ -35,13 +39,19 @@ object FileOps {
             throw Conflict(SysText.get(R.string.sys_folder_copy_into_itself, "A folder can't be copied into itself"), R.string.sys_folder_copy_into_itself)
         }
         var done = 0L
-        src.walkTopDown().forEach { f ->
-            val rel = f.relativeTo(src).path
-            val out = if (rel.isEmpty()) target else File(target, rel)
-            if (f.isDirectory) out.mkdirs() else {
-                out.parentFile?.mkdirs()
-                f.inputStream().use { i -> out.outputStream().use { o -> done += i.copyTo(o); onProgress(done) } }
+        try {
+            src.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) || it == src }.forEach { f ->
+                val rel = f.relativeTo(src).path
+                val out = if (rel.isEmpty()) target else File(target, rel)
+                if (f.isDirectory && !java.nio.file.Files.isSymbolicLink(f.toPath())) out.mkdirs() else {
+                    out.parentFile?.mkdirs()
+                    f.inputStream().use { i -> out.outputStream().use { o -> done += i.copyTo(o); onProgress(done) } }
+                }
             }
+        } catch (e: Exception) {
+            // No half-copied tree left behind to be mistaken for the real thing.
+            target.deleteRecursively()
+            throw e
         }
         return target
     }
@@ -52,9 +62,11 @@ object FileOps {
         if (src.renameTo(target)) return target
         // Different volumes: copy, then delete the original.
         copy(src, intoDir).let { copied ->
-            if (copied != target) copied.renameTo(target)
+            if (copied != target && !copied.renameTo(target)) throw Conflict(SysText.get(R.string.sys_couldnt_rename, "Couldn't rename"), R.string.sys_couldnt_rename)
         }
-        src.deleteRecursively()
+        if (!src.deleteRecursively() && src.exists()) {
+            throw Conflict(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", src.name), R.string.sys_remote_couldnt_delete, listOf(src.name))
+        }
         return target
     }
 
@@ -69,7 +81,9 @@ object FileOps {
 
     /** Creates a ZIP of [items] (files or folders) at [out]. */
     fun zip(items: List<File>, out: File) {
-        ZipOutputStream(out.outputStream().buffered()).use { zos ->
+        val tmp = File(out.parentFile, out.name + ".oaf-part-" + System.nanoTime())
+        try {
+        ZipOutputStream(tmp.outputStream().buffered()).use { zos ->
             items.forEach { root ->
                 root.walkTopDown().forEach { f ->
                     val rel = (if (f == root) root.name else root.name + "/" + f.relativeTo(root).path).replace(File.separatorChar, '/')
@@ -83,19 +97,38 @@ object FileOps {
                 }
             }
         }
+        if (!tmp.renameTo(out)) { out.delete(); if (!tmp.renameTo(out)) throw IOException(out.name) }
+        } finally { tmp.delete() }
     }
 
     /** Extracts into [dir]; entries trying to escape it ("zip slip") are refused. */
     fun unzip(zip: File, dir: File): List<File> {
         val root = dir.canonicalFile.also { it.mkdirs() }
         val made = ArrayList<File>()
+        val seen = HashSet<String>()
+        var total = 0L
         ZipInputStream(zip.inputStream().buffered()).use { zis ->
             while (true) {
                 val e = zis.nextEntry ?: break
-                val out = safeChild(root, e.name)
-                if (e.isDirectory) out.mkdirs() else {
+                if (seen.size > 10_000) throw Conflict(SysText.get(R.string.sys_archive_too_large, "This archive expands to more than %1\$d MB, so it wasn't extracted", 512), R.string.sys_archive_too_large, listOf(512))
+                var out = safeChild(root, e.name)
+                if (e.isDirectory) { seen += e.name; out.mkdirs() } else {
+                    if (!seen.add(e.name)) out = freeName(out.parentFile ?: root, out.name)
                     out.parentFile?.mkdirs()
-                    out.outputStream().use { zis.copyTo(it) }
+                    val tmp = File(out.parentFile, out.name + ".oaf-part-" + System.nanoTime())
+                    try {
+                        tmp.outputStream().use { o ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = zis.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > 512L * 1024 * 1024) throw Conflict(SysText.get(R.string.sys_archive_too_large, "This archive expands to more than %1\$d MB, so it wasn't extracted", 512), R.string.sys_archive_too_large, listOf(512))
+                                o.write(buf, 0, n)
+                            }
+                        }
+                        if (!tmp.renameTo(out)) { out.delete(); if (!tmp.renameTo(out)) throw IOException(out.name) }
+                    } finally { tmp.delete() }
                     made += out
                 }
             }
@@ -166,7 +199,7 @@ object FileOps {
                 md.update(buf, 0, n)
             }
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 }
 
@@ -183,8 +216,27 @@ class Bin(private val binDir: File) {
 
     @Synchronized fun items(): List<Item> = if (!index.exists()) emptyList() else index.readLines().mapNotNull { line ->
         val p = line.split('\t')
-        if (p.size != 5) null else Item(p[0], p[1], p[2], p[3].toLongOrNull() ?: 0, p[4].toLongOrNull() ?: 0)
+        if (p.size != 5) null else Item(p[0], unescape(p[1]), unescape(p[2]), p[3].toLongOrNull() ?: 0, p[4].toLongOrNull() ?: 0)
     }.filter { File(binDir, it.id).exists() }
+
+    // Names and paths may hold tabs/newlines; escape them so one record stays one line.
+    private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+    private fun unescape(s: String): String {
+        val out = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) {
+                    't' -> { out.append('\t'); i += 2 }
+                    'n' -> { out.append('\n'); i += 2 }
+                    'r' -> { out.append('\r'); i += 2 }
+                    '\\' -> { out.append('\\'); i += 2 }
+                    else -> { out.append(s[i]); i++ }
+                }
+            } else { out.append(s[i]); i++ }
+        }
+        return out.toString()
+    }
 
     @Synchronized fun delete(f: File, now: Long = System.currentTimeMillis()): Item {
         val id = "${now}_${(Math.random() * 1e9).toLong()}"
@@ -192,7 +244,9 @@ class Bin(private val binDir: File) {
         val target = File(binDir, id)
         if (!f.renameTo(target)) {
             f.copyRecursively(target, overwrite = true)
-            f.deleteRecursively()
+            if (!f.deleteRecursively() && f.exists()) {
+                throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", f.name))
+            }
         }
         write(items() + item)
         return item
@@ -206,15 +260,21 @@ class Bin(private val binDir: File) {
         val stored = File(binDir, item.id)
         if (!stored.renameTo(target)) {
             stored.copyRecursively(target, overwrite = true)
-            stored.deleteRecursively()
+            if (!stored.deleteRecursively() && stored.exists()) {
+                throw IOException(SysText.get(R.string.sys_remote_couldnt_delete, "Couldn't delete %1\$s", item.name))
+            }
         }
         write(items().filter { it.id != item.id })
         return target
     }
 
-    @Synchronized fun purge(item: Item) {
-        File(binDir, item.id).deleteRecursively()
+    /** True when it's really gone; a failed purge keeps its record so it can be retried. */
+    @Synchronized fun purge(item: Item): Boolean {
+        val stored = File(binDir, item.id)
+        val gone = if (java.nio.file.Files.isSymbolicLink(stored.toPath())) stored.delete() else stored.deleteRecursively()
+        if (!gone && stored.exists()) return false
         write(items().filter { it.id != item.id })
+        return true
     }
 
     @Synchronized fun empty() = items().forEach { purge(it) }
@@ -223,6 +283,11 @@ class Bin(private val binDir: File) {
     @Synchronized fun expire(now: Long, maxAgeMs: Long) = items().filter { now - it.deletedAt > maxAgeMs }.forEach { purge(it) }
 
     private fun write(list: List<Item>) {
-        index.writeText(list.joinToString("") { "${it.id}\t${it.name.replace('\t', ' ')}\t${it.originalPath}\t${it.deletedAt}\t${it.size}\n" })
+        // Temp + rename: a crash mid-write must not lose every record.
+        val tmp = File(binDir, ".index.part-" + System.nanoTime())
+        try {
+            tmp.writeText(list.joinToString("") { "${it.id}\t${escape(it.name)}\t${escape(it.originalPath)}\t${it.deletedAt}\t${it.size}\n" })
+            if (!tmp.renameTo(index)) { index.delete(); if (!tmp.renameTo(index)) tmp.copyTo(index, overwrite = true) }
+        } finally { tmp.delete() }
     }
 }

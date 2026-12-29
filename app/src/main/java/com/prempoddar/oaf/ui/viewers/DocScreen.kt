@@ -188,6 +188,8 @@ import com.prempoddar.oaf.ui.Paper
 import com.prempoddar.oaf.ui.ViewerScaffold
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -370,16 +372,16 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
     var tick by remember { mutableIntStateOf(0) }
     fun act(block: DocEditor.() -> Unit) { editor.block(); tick = editor.version }
 
-    var editing by remember { mutableStateOf(false) }
-    var scale by remember { mutableFloatStateOf(1f) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var scale by rememberSaveable { mutableFloatStateOf(1f) }
     // Page view draws the document as it prints; reading view reflows it for the screen.
     var pageView by rememberSaveable { mutableStateOf(true) }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var menu by remember { mutableStateOf(false) }
-    var finding by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var hit by remember { mutableIntStateOf(0) }
-    var contents by remember { mutableStateOf(false) }
+    var finding by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var hit by rememberSaveable { mutableIntStateOf(0) }
+    var contents by rememberSaveable { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var newTable by remember { mutableStateOf(false) }
@@ -394,7 +396,11 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
     LaunchedEffect(list, source.uri) {
         snapshotFlow { list.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { i -> runCatching { AppGraph.prefs.savePosition(source.uri.toString(), i) } }
+            .collectLatest { i ->
+                // Saving rewrites all preferences; wait for the scrolling to settle.
+                delay(600)
+                runCatching { AppGraph.prefs.savePosition(source.uri.toString(), i) }
+            }
     }
 
     val body = remember(tick) { editor.body }
@@ -438,7 +444,8 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                 }
             }
             saving = false
-            result.onSuccess { saved -> if (saved != null) act { saved(saved) } else { editor.saved(editor.body); tick = editor.version } }
+            // A copy elsewhere doesn't write the original, so it stays dirty.
+            result.onSuccess { saved -> if (saved != null) { val was = editor.unsaved; act { saved(saved) }; editor.unsaved = was } else tick = editor.version }
             Toast.makeText(context, if (result.isSuccess) R.string.viewer_saved_as_word else R.string.viewer_couldnt_save, Toast.LENGTH_SHORT).show()
         }
     }

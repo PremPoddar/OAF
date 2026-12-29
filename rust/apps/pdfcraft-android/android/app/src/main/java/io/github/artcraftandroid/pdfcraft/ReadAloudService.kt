@@ -31,12 +31,20 @@ class ReadAloudService : Service() {
 
     private var session: MediaSession? = null
 
+    override fun attachBaseContext(newBase: Context) {
+        // The notification speaks the app's chosen language, not the phone's.
+        super.attachBaseContext(localizedContext(newBase))
+    }
+
+    /** A string in the app's current language, even if it changed since the service started. */
+    private fun str(id: Int): String = localizedContext(this).getString(id)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
-        nm?.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.common_tool_read_aloud), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        nm?.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.common_tool_read_aloud), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         session = MediaSession(this, "PdfCraft read aloud").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { controls?.play() }
@@ -87,21 +95,27 @@ class ReadAloudService : Service() {
             Icon.createWithResource(this, icon), label,
             PendingIntent.getService(this, action.hashCode(), Intent(this, ReadAloudService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
         ).build()
+        // Open the host app's launcher activity. Naming PdfCraft's own MainActivity breaks
+        // when this service is embedded in another app (OAF), where that activity is not
+        // declared in the merged manifest and the tap goes nowhere.
+        val openIntent = (packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(this, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_read_aloud)
             .setContentTitle(title)
-            .setContentText(getString(if (playing) R.string.service_notification_reading else R.string.service_notification_paused))
+            .setContentText(str(if (playing) R.string.service_notification_reading else R.string.service_notification_paused))
             .setContentIntent(open)
             .setOngoing(playing)
             .setDeleteIntent(PendingIntent.getService(this, 1, Intent(this, ReadAloudService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(action(android.R.drawable.ic_media_rew, getString(R.string.service_action_back), ACTION_BACK))
-            .addAction(if (playing) action(android.R.drawable.ic_media_pause, getString(R.string.common_pause), ACTION_PAUSE) else action(android.R.drawable.ic_media_play, getString(R.string.common_play), ACTION_PLAY))
-            .addAction(action(android.R.drawable.ic_media_ff, getString(R.string.service_action_forward), ACTION_FORWARD))
-            .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.service_action_stop), ACTION_STOP))
+            .addAction(action(android.R.drawable.ic_media_rew, str(R.string.service_action_back), ACTION_BACK))
+            .addAction(if (playing) action(android.R.drawable.ic_media_pause, str(R.string.common_pause), ACTION_PAUSE) else action(android.R.drawable.ic_media_play, str(R.string.common_play), ACTION_PLAY))
+            .addAction(action(android.R.drawable.ic_media_ff, str(R.string.service_action_forward), ACTION_FORWARD))
+            .addAction(action(android.R.drawable.ic_menu_close_clear_cancel, str(R.string.service_action_stop), ACTION_STOP))
             .setStyle(Notification.MediaStyle().setMediaSession(session?.sessionToken).setShowActionsInCompactView(0, 1, 2))
             .build()
     }

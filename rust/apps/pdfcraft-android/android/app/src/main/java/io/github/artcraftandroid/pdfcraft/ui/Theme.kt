@@ -3,6 +3,7 @@ package io.github.artcraftandroid.pdfcraft.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -34,6 +35,12 @@ val Vazirmatn = FontFamily(
     Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
     Font(R.font.vazirmatn_bold, FontWeight.Bold),
 )
+
+/** Whether the interface is speaking Persian, which is set in Vazirmatn, never letter-spaced. */
+val isPersianUi: Boolean @Composable get() = LocalConfiguration.current.locales[0].language == "fa"
+
+/** The interface face for the current language: Inter has no Persian glyphs. */
+val uiFace: FontFamily @Composable get() = if (isPersianUi) Vazirmatn else Inter
 
 /** The colours the screens use beyond Material's roles (measured from the reference app's screens). */
 @Immutable
@@ -229,6 +236,9 @@ fun PdfcraftTheme(choice: ThemeChoice = ThemeChoice.System, eInk: Boolean = fals
     val base = Typography()
     val typography = Typography(
         displayLarge = base.displayLarge.inFace(),
+        displayMedium = base.displayMedium.inFace(),
+        displaySmall = base.displaySmall.inFace(),
+        headlineLarge = base.headlineLarge.inFace(),
         headlineMedium = base.headlineMedium.inFace(),
         headlineSmall = base.headlineSmall.inFace(),
         titleLarge = TextStyle(fontFamily = face, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
@@ -242,6 +252,13 @@ fun PdfcraftTheme(choice: ThemeChoice = ThemeChoice.System, eInk: Boolean = fals
         labelSmall = TextStyle(fontFamily = face, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
     )
     CompositionLocalProvider(LocalPdfColors provides c) {
-        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+        MaterialTheme(colorScheme = scheme, typography = typography) {
+            // Text drawn without a style of its own takes the interface face too, not the
+            // system font (which is not Vazirmatn in Persian).
+            CompositionLocalProvider(
+                LocalTextStyle provides TextStyle(fontFamily = face, letterSpacing = spacing ?: TextStyle.Default.letterSpacing),
+                content = content,
+            )
+        }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,7 +78,7 @@ object Sections {
 
 /** [list] in groups, each under its marker across the whole width; without markers unless [marked]. */
 fun LazyGridScope.sectioned(list: List<Entry>, by: SortBy, foldersFirst: Boolean, marked: Boolean = true, content: @Composable (Entry) -> Unit) {
-    if (!marked) { items(list, key = { it.file.path }) { content(it) }; return }
+    if (!marked) { itemsIndexed(list, key = { i, e -> "$i:${e.file.path}" }) { _, e -> content(e) }; return }
     val now = System.currentTimeMillis()
     val labels = list.map { Sections.of(it, by, foldersFirst, now) }
     var start = 0
@@ -87,9 +88,26 @@ fun LazyGridScope.sectioned(list: List<Entry>, by: SortBy, foldersFirst: Boolean
         while (end < list.size && labels[end] == label) end++
         val group = list.subList(start, end)
         item(key = "section:$start:$label", span = { GridItemSpan(maxLineSpan) }, contentType = "section") { SectionHeader(label, group.size) }
-        items(group, key = { it.file.path }) { content(it) }
+        // Index in the key: the same path can appear twice (search hits, duplicate entries).
+        itemsIndexed(group, key = { i, e -> "${start + i}:${e.file.path}" }) { _, e -> content(e) }
         start = end
     }
+}
+
+/**
+ * Where entry [index] of [list] sits in the sectioned grid, counting the header rows above it,
+ * so scrolling to an entry doesn't land short by the number of sections before it.
+ */
+fun sectionedIndexOf(list: List<Entry>, index: Int, by: SortBy, foldersFirst: Boolean, marked: Boolean = true): Int {
+    if (!marked || index < 0) return index
+    val now = System.currentTimeMillis()
+    var headers = 0
+    var previous: String? = null
+    for (i in 0..index.coerceAtMost(list.lastIndex)) {
+        val label = Sections.of(list[i], by, foldersFirst, now)
+        if (label != previous) { headers++; previous = label }
+    }
+    return index + headers
 }
 
 /**

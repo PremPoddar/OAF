@@ -42,6 +42,11 @@ class Clipboard {
     val changes: StateFlow<Int> = _changes.asStateFlow()
 
     private var running: kotlinx.coroutines.Job? = null
+    // A cancelled job whose blocking work is still unwinding is still busy: starting another
+    // job then would run two file jobs at once. Cleared only when the work really ends.
+    @Volatile private var busy = false
+    // Blocking loops don't notice coroutine cancellation; the progress callback checks this.
+    @Volatile private var cancelRequested = false
 
     fun copy(files: List<File>) { _clip.value = Clip(ClipMode.COPY, files) }
     fun cut(files: List<File>) { _clip.value = Clip(ClipMode.CUT, files) }
@@ -58,24 +63,33 @@ class Clipboard {
             discard = { AppGraph.bin.delete(it) },
         )
         run(context.getString(if (clip.mode == ClipMode.COPY) R.string.browser_copying_job else R.string.browser_moving_job), onError, context = context) {
-            transfer.run(clip, into) { p -> _job.value = Job(_job.value?.label ?: "", p) }
-            if (clip.mode == ClipMode.CUT) _clip.value = null
+            transfer.run(clip, into) { p ->
+                if (cancelRequested) throw CancellationException()
+                _job.value = Job(_job.value?.label ?: "", p)
+            }
+            // Only clear the clip that was pasted; a newer copy made meanwhile stays.
+            if (clip.mode == ClipMode.CUT && _clip.value === clip) _clip.value = null
         }
     }
 
     /** Runs [block] off the main thread with the shared progress bar. [onDone] runs on the main
-     *  thread after a successful job, once the bar is clear, so it can start another job. */
-    fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, context: Context, block: suspend () -> Unit) {
-        if (running?.isActive == true) {
+     *  thread after a successful job, once the bar is clear, so it can start another job.
+     *  Returns false when another job is running and this one was turned away, so callers
+     *  don't clear a selection for work that never started. */
+    @Synchronized fun run(label: String, onError: (String) -> Unit, onDone: () -> Unit = {}, context: Context, block: suspend () -> Unit): Boolean {
+        if (busy) {
             onError(context.getString(R.string.browser_wait_for_job, _job.value?.label.orEmpty()))
-            return
+            return false
         }
+        busy = true
+        cancelRequested = false
         _job.value = Job(label)
         running = scope.launch {
             var ok = false
             try {
                 block()
-                ok = true
+                // A blocking loop may finish despite a cancel; that isn't a success to report.
+                ok = !cancelRequested
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -88,14 +102,17 @@ class Clipboard {
                     else e.message ?: context.getString(R.string.browser_that_didnt_work)
                 launch(Dispatchers.Main) { onError(message) }
             } finally {
+                busy = false
                 _job.value = null
                 _changes.value++
                 if (ok) launch(Dispatchers.Main) { onDone() }
             }
         }
+        return true
     }
 
     fun cancel() {
+        cancelRequested = true
         running?.cancel()
         _question.value?.answer?.cancel()
     }

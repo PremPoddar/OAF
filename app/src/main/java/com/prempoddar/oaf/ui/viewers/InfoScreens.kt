@@ -120,7 +120,7 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
                     app.loadLabel(pm).toString(), runCatching { app.loadIcon(pm) }.getOrNull(), p.packageName, p.versionName ?: "—",
                     p.longVersionCode, app.minSdkVersion, app.targetSdkVersion,
                     p.requestedPermissions?.toList().orEmpty().sorted(),
-                    cert?.toByteArray()?.let { MessageDigest.getInstance("SHA-256").digest(it).joinToString(":") { b -> "%02X".format(b) } },
+                    cert?.toByteArray()?.let { MessageDigest.getInstance("SHA-256").digest(it).joinToString(":") { b -> "%02X".format(java.util.Locale.US, b) } },
                     installed, source.local(context).length(), runCatching { pm.getPackageInfo(p.packageName, 0).longVersionCode }.getOrNull(),
                 )
             }

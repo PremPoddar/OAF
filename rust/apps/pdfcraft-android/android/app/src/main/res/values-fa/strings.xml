@@ -276,7 +276,7 @@
     <string name="tools_new_password">رمز عبور جدید *</string>
     <!-- The * marks a field that must be filled in -->
     <string name="tools_repeat_password">رمز عبور را دوباره وارد کن *</string>
-    <string name="tools_password_rule">از ۶ تا ۱۲۸ نویسه استفاده کن: حرف، عدد و نشانه، بدون فاصله.</string>
+    <string name="tools_password_rule">دست‌کم ۶ نویسه به کار ببر. حرف‌های فارسی و دیگر زبان‌ها اشکالی ندارند؛ رمزهای خیلی بلند (بیش از ۱۲۷ بایت) پذیرفته نمی‌شوند.</string>
     <string name="tools_password_mismatch">رمز عبورها یکی نیستند.</string>
     <!-- "Remove password" is the name of a command in the viewer -->
     <string name="tools_about_passwords_body">نسخه با AES-256 رمزگذاری می‌شود. رمز عبور را امن نگه دار: قابل بازیابی نیست. برای برداشتن رمز عبور بعداً، نسخه را با آن باز کن و «برداشتن رمز عبور» را انتخاب کن.</string>
@@ -364,6 +364,8 @@
     <string name="root_open_link_title">باز کردن صفحه وب</string>
     <!-- %1$s is the web site's address -->
     <string name="root_open_link_body">می‌خواهی صفحه %1$s را باز کنی؟</string>
+    <string name="msg_link_blocked">این پیوند باز نشد، چون به نشانی وب، ایمیل یا تلفن اشاره نمی‌کند: %1$s</string>
+    <string name="msg_comment_gone">آن دیدگاه دیگر آنجا نیست، پس چیزی تغییر نکرد.</string>
 
     <!-- App dialogs: bookmarks and Reading Mode -->
     <string name="root_delete_bookmarks_title">همه نشانک‌ها حذف شوند؟</string>

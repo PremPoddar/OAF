@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,18 +149,28 @@ private val DockMaxHeight = 268.dp
 fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val loaded by produceState<Bitmap?>(null, source) {
+    // Result, not just a bitmap: a corrupt picture must show an error, not spin forever.
+    // The pair also carries the original size so a downscale is never silent.
+    val loadedResult by produceState<Result<Pair<Bitmap, Pair<Int, Int>>>?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                com.prempoddar.oaf.media.Pictures.decode(context, source, 4096, software = true).let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
-            }.getOrNull()
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                runCatching { source.open(context).use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) } }
+                val bmp = com.prempoddar.oaf.media.Pictures.decode(context, source, 4096, software = true)
+                    .let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+                val original = if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else bmp.width to bmp.height
+                bmp to original
+            }
         }
     }
+    val loaded = loadedResult?.getOrNull()?.first
+    val originalSize = loadedResult?.getOrNull()?.second
+    val loadFailed = loadedResult?.isFailure == true
     var edits by remember { mutableStateOf<Bitmap?>(null) }
     val undo = remember { mutableStateListOf<Bitmap>() }
     val redo = remember { mutableStateListOf<Bitmap>() }
     val bitmap = edits ?: loaded
-    var tool by remember { mutableStateOf(EditorTool.CROP) }
+    var tool by rememberSaveable(source.uri.toString()) { mutableStateOf(EditorTool.CROP) }
     var busy by remember { mutableStateOf(false) }
     var saveSheet by remember { mutableStateOf(false) }
 
@@ -169,14 +180,14 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     var crop by remember(bitmap) { mutableStateOf(bitmap?.let { Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) }) }
     var hideHow by remember { mutableStateOf(ImageOps.Hide.BLUR) }
     var shape by remember { mutableStateOf(Shape.BRUSH) }
-    var strength by remember { mutableFloatStateOf(0.5f) }
-    var brushDp by remember { mutableFloatStateOf(36f) }
+    var strength by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(0.5f) }
+    var brushDp by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(36f) }
     var box by remember { mutableStateOf<Rect?>(null) }
     val stroke = remember { mutableStateListOf<Offset>() }
     var look by remember { mutableStateOf(Look()) }
     var pen by remember { mutableStateOf(ImageEffects.Pen.PEN) }
     var ink by remember { mutableIntStateOf(INKS[2]) }
-    var penDp by remember { mutableFloatStateOf(6f) }
+    var penDp by rememberSaveable(source.uri.toString()) { mutableFloatStateOf(6f) }
     var textAt by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var comparing by remember { mutableStateOf(false) }
     var watermarking by remember { mutableStateOf(false) }
@@ -185,25 +196,29 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     // Metadata state.
     var originalMeta by remember(source) { mutableStateOf(ImageMetadata()) }
     var taken by remember(source) { mutableStateOf<LocalDateTime?>(null) }
-    var latText by remember(source) { mutableStateOf("") }
-    var lonText by remember(source) { mutableStateOf("") }
-    var caption by remember(source) { mutableStateOf("") }
-    var metadataTouched by remember(source) { mutableStateOf(false) }
+    var latText by rememberSaveable(source.uri.toString()) { mutableStateOf("") }
+    var lonText by rememberSaveable(source.uri.toString()) { mutableStateOf("") }
+    var caption by rememberSaveable(source.uri.toString()) { mutableStateOf("") }
+    var metadataTouched by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
     var metadataMessage by remember(source) { mutableStateOf<String?>(null) }
     var metadataOpen by remember { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    val dirty = edits != null || look.changed || metadataTouched
+    var downscaleWarned by rememberSaveable(source.uri.toString()) { mutableStateOf(false) }
+    // What was last saved, so dirty clears after a save and after undoing back to it.
+    var cleanEdits by remember { mutableStateOf<Bitmap?>(null) }
+    var cleanLook by remember { mutableStateOf(Look()) }
+    var cleanMetadata by remember { mutableStateOf<ImageMetadata?>(null) }
 
     LaunchedEffect(source) {
         val m = withContext(Dispatchers.IO) { readImageMetadata(context, source) }
         originalMeta = m
-        if (!metadataTouched) {
-            taken = m.taken
-            latText = m.latitude?.let(::formatCoordinateInput).orEmpty()
-            lonText = m.longitude?.let(::formatCoordinateInput).orEmpty()
-            caption = m.caption.orEmpty()
-        }
+        // Fill fields the user has not typed in yet, even if another field was edited
+        // before this load finished — otherwise saving a caption would clear the GPS.
+        if (taken == null) taken = m.taken
+        if (latText.isEmpty()) latText = m.latitude?.let(::formatCoordinateInput).orEmpty()
+        if (lonText.isEmpty()) lonText = m.longitude?.let(::formatCoordinateInput).orEmpty()
+        if (caption.isEmpty()) caption = m.caption.orEmpty()
     }
 
     val pickMetadataFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -250,6 +265,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         longitude = (locationInput as? LocationInput.Valid)?.longitude,
         caption = caption.trim().takeIf { it.isNotEmpty() },
     )
+    val dirty = edits !== cleanEdits || look != cleanLook || (metadataTouched && editedMetadata != cleanMetadata)
     val infoName = stringResource(R.string.common_name)
     val infoDimensions = stringResource(R.string.editor_dimensions)
     val infoFormat = stringResource(R.string.editor_format)
@@ -271,14 +287,20 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         }
     }
 
+    fun trimHistory(list: MutableList<Bitmap>) {
+        while (list.size > 12) list.removeAt(0)
+        while (list.size > 1 && list.sumOf { it.byteCount.toLong() } > 256L * 1024 * 1024) list.removeAt(0)
+    }
+
     fun push(from: Bitmap, next: Bitmap) {
         undo.add(from)
-        if (undo.size > 12) undo.removeAt(0)
+        trimHistory(undo)
         redo.clear()
         edits = next
     }
 
     fun smart(label: String, op: suspend (Bitmap) -> Bitmap) {
+        if (busy) return
         val b = bitmap ?: return
         busy = true
         scope.launch {
@@ -289,11 +311,16 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
     }
 
     fun apply(op: (Bitmap) -> Bitmap) {
+        // Serialize: a second op starting from the same bitmap would silently lose the first.
+        if (busy) return
         val b = bitmap ?: return
         busy = true
         scope.launch {
-            val next = withContext(Dispatchers.Default) { runCatching { op(b) }.getOrNull() }
-            if (next != null) push(b, next)
+            val result = withContext(Dispatchers.Default) { runCatching { op(b) } }
+            result.onSuccess { push(b, it) }.onFailure {
+                Haptics.reject()
+                Toast.makeText(context, if (it is OutOfMemoryError) context.getString(R.string.editor_image_too_large_memory) else context.getString(R.string.editor_op_failed), Toast.LENGTH_LONG).show()
+            }
             busy = false
         }
     }
@@ -302,15 +329,16 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         val cur = bitmap ?: return
         if (undo.isEmpty() || busy) return
         redo.add(cur)
-        if (redo.size > 12) redo.removeAt(0)
-        edits = undo.removeAt(undo.lastIndex)
+        trimHistory(redo)
+        val target = undo.removeAt(undo.lastIndex)
+        edits = if (target === loaded) null else target
     }
 
     fun redoEdit() {
         val cur = bitmap ?: return
         if (redo.isEmpty() || busy) return
         undo.add(cur)
-        if (undo.size > 12) undo.removeAt(0)
+        trimHistory(undo)
         edits = redo.removeAt(redo.lastIndex)
     }
 
@@ -331,7 +359,8 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         BoxWithConstraints(modifier.background(PREVIEW_BG).systemGestureExclusion().padding(horizontal = 16.dp, vertical = 10.dp)) {
             val b = if (comparing) loaded else bitmap
             if (b == null) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+                if (loadFailed) Text(stringResource(R.string.media_image_decode_failed), color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                else CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             } else {
                 val density = LocalDensity.current
                 val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
@@ -593,10 +622,11 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     PillTextField(h, { v -> h = v.filter(Char::isDigit).take(5); h.toIntOrNull()?.let { w = EditGeometry.scaledTo(b.width, b.height, height = it).first.toString() } }, stringResource(R.string.editor_height), Modifier.weight(1f), clearable = false, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 val nw = w.toIntOrNull(); val nh = h.toIntOrNull()
+                if (nw != null && nh != null && nw.toLong() * nh > 64_000_000L) EditorHint(stringResource(R.string.editor_resize_too_large))
                 EditorActionRow {
                     EditorButton(
                         stringResource(R.string.editor_resize_to, w, h),
-                        enabled = nw != null && nh != null && nw in 1..20000 && nh in 1..20000 && (nw != b.width || nh != b.height) && !busy,
+                        enabled = nw != null && nh != null && nw in 1..12000 && nh in 1..12000 && nw.toLong() * nh <= 64_000_000L && (nw != b.width || nh != b.height) && !busy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { apply { ImageOps.resize(it, nw!!, nh!!) } },
                     )
@@ -633,7 +663,7 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
                     Triple(Icons.Rounded.AutoFixHigh, removeBackgroundLabel) { smart(removeBackgroundLabel) { Smart.removeBackground(it) } },
                     Triple(Icons.Rounded.TextFields, stringResource(R.string.editor_copy_text)) {
                         val pic = bitmap
-                        if (pic != null) {
+                        if (pic != null && !busy) {
                             busy = true
                             scope.launch {
                                 runCatching { Smart.readText(pic) }.onSuccess { readText = it }
@@ -776,10 +806,20 @@ fun ImageEditor(source: DocSource, onClose: () -> Unit) {
         val l = look
         SaveImageSheet(
             source, b, adjust = { l.apply(it) }, metadata = editedMetadata, metadataTouched = metadataTouched,
-            onDismiss = { saveSheet = false }, onSaved = { saveSheet = false },
+            onDismiss = { saveSheet = false },
+            onSaved = { saveSheet = false; cleanEdits = edits; cleanLook = look; cleanMetadata = editedMetadata },
         )
     }
 
+    val orig = originalSize
+    if (orig != null && maxOf(orig.first, orig.second) > 4096 && !downscaleWarned) {
+        AlertDialog(
+            onDismissRequest = { downscaleWarned = true },
+            title = { Text(stringResource(R.string.editor_save_copy)) },
+            text = { Text(stringResource(R.string.editor_downscaled_warning, orig.first, orig.second)) },
+            confirmButton = { TextButton(onClick = tap { downscaleWarned = true }) { Text(stringResource(R.string.common_ok)) } },
+        )
+    }
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },

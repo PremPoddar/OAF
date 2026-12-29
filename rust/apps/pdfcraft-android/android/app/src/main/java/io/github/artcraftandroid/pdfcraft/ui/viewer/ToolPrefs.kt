@@ -130,7 +130,7 @@ class ToolPrefs(context: Context) {
 }
 
 /** `#RRGGBB` for the engine's tools. */
-fun Color.hex(): String = "#%06X".format(toArgbInt() and 0xFFFFFF)
+fun Color.hex(): String = "#%06X".format(java.util.Locale.US, toArgbInt() and 0xFFFFFF)
 
 fun Color.toArgbInt(): Int {
     val a = (alpha * 255f + 0.5f).toInt() and 0xFF

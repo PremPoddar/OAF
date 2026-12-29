@@ -65,6 +65,9 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             matchingFallbacks += listOf("release")
+            // Never inherit the release signing key: a test build must not be able to
+            // masquerade as (or install over) a release build.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

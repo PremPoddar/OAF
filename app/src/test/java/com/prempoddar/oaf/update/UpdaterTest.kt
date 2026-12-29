@@ -32,6 +32,19 @@ class UpdaterTest {
         assertNull(Updater.parseManifest("""{"versionCode":19,"versionName":"2.1.8","url":"http://example.com/a.apk"}"""))
     }
 
+    @Test fun forkBuildsNeverSelfUpdate() {
+        assertTrue(Updater.isForkPackage("com.prempoddar.oaf.fa"))
+        assertFalse(Updater.isForkPackage("com.prempoddar.oaf"))
+    }
+
+    @Test fun versionNamesCannotEscapeTheUpdatesFolder() {
+        assertEquals("4.0.0", Updater.safeVersionName("4.0.0"))
+        assertEquals("_.._.._x", Updater.safeVersionName("../../x"))
+        assertEquals("update", Updater.safeVersionName(".."))
+        assertEquals("update", Updater.safeVersionName(""))
+        assertFalse(Updater.safeVersionName("../../x").contains('/'))
+    }
+
     @Test fun knowsWhichInstallersUpdateThemselves() {
         assertTrue(Updater.isStore("org.fdroid.fdroid"))
         assertTrue(Updater.isStore("org.fdroid.fdroid.privileged"))

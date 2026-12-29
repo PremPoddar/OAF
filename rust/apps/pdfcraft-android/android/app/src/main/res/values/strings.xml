@@ -279,7 +279,7 @@
     <string name="tools_new_password">New password *</string>
     <!-- The * marks a field that must be filled in -->
     <string name="tools_repeat_password">Repeat the password *</string>
-    <string name="tools_password_rule">Use 6 to 128 characters: letters, numbers and symbols, no spaces.</string>
+    <string name="tools_password_rule">Use at least 6 characters. Persian and other letters are fine; very long passwords (over 127 bytes) are not.</string>
     <string name="tools_password_mismatch">The passwords don\'t match.</string>
     <!-- "Remove password" is the name of a command in the viewer -->
     <string name="tools_about_passwords_body">The copy is encrypted with AES-256. Keep the password safe: it can\'t be recovered. To remove the password later, open the copy with it and choose Remove password.</string>
@@ -367,6 +367,8 @@
     <string name="root_open_link_title">Open web page</string>
     <!-- %1$s is the web site's address -->
     <string name="root_open_link_body">Do you want to open the page at %1$s?</string>
+    <string name="msg_link_blocked">This link was not opened, because it does not point to a web, mail or phone address: %1$s</string>
+    <string name="msg_comment_gone">That comment is no longer there, so nothing was changed.</string>
 
     <!-- App dialogs: bookmarks and Reading Mode -->
     <string name="root_delete_bookmarks_title">Delete all bookmarks?</string>

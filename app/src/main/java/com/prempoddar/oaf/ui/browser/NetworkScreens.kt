@@ -41,7 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +77,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +105,9 @@ import com.prempoddar.oaf.ui.design.SectionLabel
 import com.prempoddar.oaf.ui.design.SettingsGroup
 import com.prempoddar.oaf.ui.design.SettingsRow
 import com.prempoddar.oaf.ui.design.tap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -246,7 +250,7 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fs by remember { mutableStateOf<RemoteFs?>(null) }
-    var path by remember { mutableStateOf(RemotePath.normal(server.path)) }
+    var path by rememberSaveable { mutableStateOf(RemotePath.normal(server.path)) }
     var entries by remember { mutableStateOf<List<RemoteEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -255,58 +259,134 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
     var renaming by remember { mutableStateOf<RemoteEntry?>(null) }
     var deleting by remember { mutableStateOf<RemoteEntry?>(null) }
     var newFolder by remember { mutableStateOf(false) }
+    var pendingUpload by remember { mutableStateOf<Pair<List<Uri>, List<String>>?>(null) }
     val start = RemotePath.normal(server.path)
+    // False once the screen is gone: work finishing after that must not navigate or toast,
+    // and a connection opened after that must be closed instead of leaked.
+    var alive by remember { mutableStateOf(true) }
+    val fsNow by rememberUpdatedState(fs)
+    DisposableEffect(Unit) {
+        onDispose {
+            alive = false
+            fsNow?.let { f ->
+                Thread {
+                    // Let a transfer already running finish before closing under it,
+                    // but don't wait forever on a hung connection.
+                    var waited = 0
+                    while (busy != null && waited < 300) { runCatching { Thread.sleep(100) }; waited++ }
+                    runCatching { f.close() }
+                }.start()
+            }
+        }
+    }
 
     suspend fun <T> io(label: String?, block: (RemoteFs) -> T): T? {
         val f = fs ?: return null
+        // One connection does one thing at a time.
+        busy?.let { Toast.makeText(context, context.getString(R.string.browser_wait_for_job, it), Toast.LENGTH_SHORT).show(); return null }
         busy = label
         return try {
             withContext(Dispatchers.IO) { block(f) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            Haptics.reject()
-            Toast.makeText(context, Remotes.explain(context, t), Toast.LENGTH_LONG).show(); null
-        } finally { busy = null }
+            if (alive) {
+                Haptics.reject()
+                Toast.makeText(context, Remotes.explain(context, t), Toast.LENGTH_LONG).show()
+            }
+            null
+        } finally { if (busy == label) busy = null }
     }
 
-    LaunchedEffect(server) {
+    suspend fun connect() {
         error = null
-        fs = runCatching { withContext(Dispatchers.IO) { Remotes.connect(server, AppGraph.servers.password(server), AppGraph.servers.knownHosts) } }
-            .onFailure { error = Remotes.explain(context, it) }.getOrNull()
+        try {
+            // NonCancellable so a connection that finishes opening after leaving the
+            // screen is handed back here and closed, not dropped on the floor.
+            val opened = withContext(NonCancellable + Dispatchers.IO) {
+                Remotes.connect(server, AppGraph.servers.password(server), AppGraph.servers.knownHosts)
+            }
+            if (alive) fs = opened else Thread { runCatching { opened.close() } }.start()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (alive) error = Remotes.explain(context, t)
+        }
     }
-    DisposableEffect(Unit) { onDispose { fs?.let { f -> Thread { runCatching { f.close() } }.start() } } }
+    LaunchedEffect(server) { connect() }
     LaunchedEffect(fs, path, tick) {
         val f = fs ?: return@LaunchedEffect
         entries = null
-        runCatching { withContext(Dispatchers.IO) { Remotes.sorted(f.list(path)) } }
-            .onSuccess { entries = it; error = null }.onFailure { error = Remotes.explain(context, it) }
+        try {
+            val listed = withContext(Dispatchers.IO) { Remotes.sorted(f.list(path)) }
+            if (alive) { entries = listed; error = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (alive) error = Remotes.explain(context, t)
+        }
     }
     BackHandler(path != start) { path = RemotePath.parent(path) }
 
+    fun startUpload(uris: List<Uri>, replace: Boolean) {
+        // The folder and listing as they are now; navigating mid-upload must not
+        // redirect the remaining files.
+        val into = path
+        val existing = entries.orEmpty()
+        scope.launch {
+            busy?.let { Toast.makeText(context, context.getString(R.string.browser_wait_for_job, it), Toast.LENGTH_SHORT).show(); return@launch }
+            var done = 0
+            for ((i, uri) in uris.withIndex()) {
+                if (!alive) break
+                val src = DocSource.fromUri(context, uri)
+                val clash = existing.firstOrNull { it.name == src.name }
+                if (clash != null && (!replace || clash.dir)) continue
+                val ok = io(if (uris.size > 1) context.getString(R.string.browser_uploading_count, src.name, i + 1, uris.size) else context.getString(R.string.browser_uploading_name, src.name)) { f ->
+                    if (clash != null) f.delete(clash)
+                    context.contentResolver.openInputStream(uri)!!.use { f.write(RemotePath.join(into, src.name), it, src.size) }
+                    true
+                }
+                if (ok == true) done++
+            }
+            if (alive && done > 0) { Haptics.confirm(); tick++ }
+        }
+    }
     val upload = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            uris.forEachIndexed { i, uri ->
-                val src = DocSource.fromUri(context, uri)
-                io(if (uris.size > 1) context.getString(R.string.browser_uploading_count, src.name, i + 1, uris.size) else context.getString(R.string.browser_uploading_name, src.name)) { f ->
-                    context.contentResolver.openInputStream(uri)!!.use { f.write(RemotePath.join(path, src.name), it, src.size) }
-                }
-            }
-            Haptics.confirm(); tick++
-        }
+        val here = entries.orEmpty().map { it.name }.toSet()
+        val clashes = uris.map { DocSource.fromUri(context, it).name }.filter { it in here }
+        // Never overwrite what's on the server without asking first.
+        if (clashes.isEmpty()) startUpload(uris, replace = false) else pendingUpload = uris to clashes
     }
 
     /** A copy on the phone: in the cache to open, or in Downloads to keep. */
     fun fetch(e: RemoteEntry, keep: Boolean) = scope.launch {
         val dir = if (keep) File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "OAF Network").apply { mkdirs() }
         else File(context.cacheDir, "network/${server.id.take(8)}${RemotePath.parent(e.path).hashCode().toUInt()}").apply { mkdirs() }
-        val target = if (keep) com.prempoddar.oaf.files.FileOps.freeName(dir, e.name) else File(dir, e.name)
+        // A server-supplied name must stay inside the download folder.
+        val safeName = e.name.substringAfterLast('/').substringAfterLast('\\')
+        if (safeName.isBlank() || safeName == "." || safeName == "..") {
+            Toast.makeText(context, R.string.browser_that_didnt_work, Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        val target = if (keep) com.prempoddar.oaf.files.FileOps.freeName(dir, safeName) else File(dir, safeName)
+        if (target.canonicalFile.parentFile != dir.canonicalFile) return@launch
         val ok = io(context.getString(if (keep) R.string.browser_downloading_name else R.string.browser_opening_name, e.name)) { f ->
             if (!keep && target.exists() && target.length() == e.size && target.lastModified() >= e.modified) return@io true
-            f.read(e.path).use { input -> target.outputStream().use { input.copyTo(it) } }
-            if (e.modified > 0) target.setLastModified(e.modified)
+            // Download beside the target and move into place, so a failed or cancelled
+            // transfer never leaves a partial file that looks complete.
+            val part = File(dir, safeName + ".part")
+            try {
+                f.read(e.path).use { input -> part.outputStream().use { input.copyTo(it) } }
+                if (e.modified > 0) part.setLastModified(e.modified)
+                if (!part.renameTo(target)) { part.copyTo(target, overwrite = true); part.delete() }
+            } catch (t: Throwable) {
+                part.delete()
+                throw t
+            }
             true
         }
-        if (ok == true) {
+        if (ok == true && alive) {
             if (keep) { Haptics.confirm(); Toast.makeText(context, R.string.browser_saved_oaf_network, Toast.LENGTH_SHORT).show() }
             else onOpen(DocSource.fromFile(target))
         }
@@ -337,17 +417,14 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
                 error != null && list == null -> EmptyState(Icons.Rounded.Lan, stringResource(R.string.browser_couldnt_open_server, server.name), error, Modifier.padding(top = 48.dp)) {
                     TextButton(onClick = tap {
                         error = null
-                        if (fs == null) scope.launch {
-                            fs = runCatching { withContext(Dispatchers.IO) { Remotes.connect(server, AppGraph.servers.password(server), AppGraph.servers.knownHosts) } }
-                                .onFailure { error = Remotes.explain(context, it) }.getOrNull()
-                        } else tick++
+                        if (fs == null) scope.launch { connect() } else tick++
                     }) { Text(stringResource(R.string.browser_try_again)) }
                 }
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() -> EmptyState(Icons.Rounded.CreateNewFolder, stringResource(R.string.browser_empty_folder), stringResource(R.string.browser_add_files_upload), Modifier.padding(top = 48.dp))
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                    items(list, key = { it.path }) { e ->
-                        val kind = if (e.dir) null else runCatching { Detector.detect(e.name, null, ByteArray(0)).kind }.getOrNull()
+                    itemsIndexed(list, key = { i, e -> "$i:${e.path}" }) { _, e ->
+                        val kind = remember(e.name, e.dir) { if (e.dir) null else runCatching { Detector.detect(e.name, null, ByteArray(0)).kind }.getOrNull() }
                         Box {
                             Row(
                                 Modifier.fillMaxWidth().combinedClickable(
@@ -385,12 +462,18 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
 
     renaming?.let { e ->
         var name by remember(e) { mutableStateOf(e.name) }
+        val clash = entries.orEmpty().any { it.path != e.path && it.name == name.trim() }
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text(stringResource(R.string.common_rename)) },
-            text = { PillTextField(name, { name = it }, stringResource(R.string.common_name)) },
+            text = {
+                PillTextField(
+                    name, { name = it }, stringResource(R.string.common_name),
+                    isError = clash, supporting = if (clash) stringResource(R.string.browser_name_taken) else null,
+                )
+            },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && name != e.name && '/' !in name, onClick = tap {
+                TextButton(enabled = name.isNotBlank() && name.trim() != e.name && '/' !in name && name.trim() != "." && name.trim() != ".." && !clash, onClick = tap {
                     renaming = null
                     scope.launch { if (io(context.getString(R.string.browser_renaming_job)) { it.rename(e.path, RemotePath.join(RemotePath.parent(e.path), name.trim())) } != null) tick++ }
                 }) { Text(stringResource(R.string.common_rename)) }
@@ -414,17 +497,37 @@ fun RemoteScreen(server: Server, onBack: () -> Unit, onOpen: (DocSource) -> Unit
     }
     if (newFolder) {
         var name by remember { mutableStateOf("") }
+        val clash = entries.orEmpty().any { it.name == name.trim() }
         AlertDialog(
             onDismissRequest = { newFolder = false },
             title = { Text(stringResource(R.string.browser_new_folder)) },
-            text = { PillTextField(name, { name = it }, stringResource(R.string.common_name)) },
+            text = {
+                PillTextField(
+                    name, { name = it }, stringResource(R.string.common_name),
+                    isError = clash, supporting = if (clash) stringResource(R.string.browser_name_taken) else null,
+                )
+            },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && '/' !in name, onClick = tap {
+                TextButton(enabled = name.isNotBlank() && '/' !in name && name.trim() != "." && name.trim() != ".." && !clash, onClick = tap {
                     newFolder = false
                     scope.launch { if (io(context.getString(R.string.browser_making_folder)) { it.mkdir(RemotePath.join(path, name.trim())) } != null) tick++ }
                 }) { Text(stringResource(R.string.browser_make_action)) }
             },
             dismissButton = { TextButton(onClick = { newFolder = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+    pendingUpload?.let { (uris, clashes) ->
+        AlertDialog(
+            onDismissRequest = { pendingUpload = null },
+            title = { Text(stringResource(R.string.browser_conflict_title, clashes.first())) },
+            text = { Text(stringResource(R.string.browser_remote_replace_body)) },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = tap { pendingUpload = null; startUpload(uris, replace = false) }) { Text(stringResource(R.string.browser_skip_action)) }
+                    TextButton(onClick = tap { pendingUpload = null; startUpload(uris, replace = true) }) { Text(stringResource(R.string.common_replace)) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingUpload = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

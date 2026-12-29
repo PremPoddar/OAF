@@ -70,7 +70,10 @@ private val Type = Typography(
 
 /** The same sizes in Vazirmatn, with no letter spacing: spacing would break Persian joining. */
 private val TypeFa = Typography(
+    displayLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 57.sp, letterSpacing = 0.em),
+    displayMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 45.sp, letterSpacing = 0.em),
     displaySmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 34.sp, letterSpacing = 0.em),
+    headlineLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 32.sp, letterSpacing = 0.em),
     headlineMedium = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 27.sp, letterSpacing = 0.em),
     headlineSmall = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 22.sp, letterSpacing = 0.em),
     titleLarge = TextStyle(fontFamily = Vazirmatn, fontWeight = FontWeight(600), fontSize = 19.sp, letterSpacing = 0.em),

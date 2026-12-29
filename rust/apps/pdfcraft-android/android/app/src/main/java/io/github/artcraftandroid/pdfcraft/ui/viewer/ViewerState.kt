@@ -81,14 +81,14 @@ class ViewerState(pages: List<PageSize>) {
                     l.nearestPage(viewW / 2f, y)
                 }
                 PageMode.SinglePage -> l.nearestPage((scrollX + viewW / 2f) / zoom, 0f)
-            }
+            }.coerceIn(0, l.rects.lastIndex)
         }
 
     /** The viewport changed size: keep the same spot of the document in view. */
     fun setViewport(w: Float, h: Float) {
         if (w == viewW && h == viewH) return
         val first = viewW == 0f
-        val anchorPage = if (first) 0 else currentPage
+        val anchorPage = if (first) 0 else currentPage.coerceIn(0, (layout.rects.size - 1).coerceAtLeast(0))
         val l0 = if (first) null else layout
         val within = if (l0 != null && l0.rects.isNotEmpty()) {
             val r = l0.rects[anchorPage]
@@ -228,7 +228,8 @@ class ViewerState(pages: List<PageSize>) {
 
     /** Page [i]'s rectangle on screen. */
     fun pageRectOnScreen(i: Int): Rect {
-        val r = layout.rects[i]
+        if (layout.rects.isEmpty()) return Rect.Zero
+        val r = layout.rects[i.coerceIn(0, layout.rects.lastIndex)]
         return Rect(r.left * zoom - scrollX, r.top * zoom - scrollY, r.right * zoom - scrollX, r.bottom * zoom - scrollY)
     }
 
@@ -256,13 +257,16 @@ class ViewerState(pages: List<PageSize>) {
     /** Screen position of a point on page [page] given in its points. */
     fun pageToScreen(page: Int, x: Float, y: Float): Offset {
         val l = layout
-        val r = l.rects[page]
-        val s = l.scaleOf(page)
+        if (l.rects.isEmpty()) return Offset.Zero
+        val p = page.coerceIn(0, l.rects.lastIndex)
+        val r = l.rects[p]
+        val s = l.scaleOf(p)
         return Offset((r.left + x * s) * zoom - scrollX, (r.top + y * s) * zoom - scrollY)
     }
 
     /** Screen pixels per point on page [page] at the current zoom. */
-    fun pixelsPerPoint(page: Int): Float = layout.scaleOf(page) * zoom
+    fun pixelsPerPoint(page: Int): Float =
+        if (layout.rects.isEmpty()) zoom else layout.scaleOf(page.coerceIn(0, layout.rects.lastIndex)) * zoom
 
     /** Visible pages, plus [extra] screens' worth beyond, in reading order from the current one. */
     fun visiblePages(extra: Float = 0f): IntRange {
@@ -280,13 +284,13 @@ class ViewerState(pages: List<PageSize>) {
         if (viewW <= 0f || pages.isEmpty()) return emptyList()
         val out = ArrayList<ImageRequest>()
         val visible = visiblePages()
-        for (i in visible) out.add(baseRequest(i, gen, maxScale))
+        for (i in visible) if (i in pages.indices) out.add(baseRequest(i, gen, maxScale))
         val level = detailLevel()
         if (level > 0) {
             for (i in visible) tilesFor(i, gen, level, maxScale, out)
         }
         val around = visiblePages(if (zoom < LOWRES_BELOW) 0.5f else 1.5f)
-        for (i in around) if (i !in visible) out.add(baseRequest(i, gen, maxScale))
+        for (i in around) if (i !in visible && i in pages.indices) out.add(baseRequest(i, gen, maxScale))
         return out
     }
 
@@ -306,8 +310,8 @@ class ViewerState(pages: List<PageSize>) {
     fun levelScale(i: Int, level: Int, maxScale: Float): Float = min(layout.scaleOf(i) * LEVEL_STEP.pow(level), maxScale)
 
     private fun tilesFor(i: Int, gen: Long, level: Int, maxScale: Float, out: MutableList<ImageRequest>) {
+        val page = pages.getOrNull(i) ?: return
         val s = levelScale(i, level, maxScale)
-        val page = pages[i]
         val pw = ceil(page.width * s).toInt()
         val ph = ceil(page.height * s).toInt()
         val screen = pageRectOnScreen(i)

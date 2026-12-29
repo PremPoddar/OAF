@@ -97,23 +97,26 @@ fun BoxScope.FieldEditor(vm: AppViewModel, edit: FieldEdit) {
         }
         return
     }
-    var text by remember(w) { mutableStateOf(w.value.orEmpty()) }
+    if (w.rect.size < 4 || doc.pageCount == 0) return
+    // the draft lives in the view model: Back or a rotation must not lose what was typed
+    var text by remember(w) { mutableStateOf(vm.formDraft(doc, w) ?: w.value.orEmpty()) }
     val focus = remember(w) { FocusRequester() }
     LaunchedEffect(w) {
         // bring the field into the upper part of the screen, clear of the keyboard
-        val top = doc.viewer.pageToScreen(w.page.toInt(), w.rect[0], w.rect[1]).y
+        val top = doc.viewer.pageToScreen(w.page.toInt().coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)), w.rect[0], w.rect[1]).y
         val want = doc.viewer.padTop + doc.viewer.viewH * 0.12f
         if (top > doc.viewer.viewH * 0.4f || top < doc.viewer.padTop) doc.viewer.scrollBy(0f, want - top)
         focus.requestFocus()
     }
     val density = LocalDensity.current
-    val page = w.page.toInt()
+    val page = w.page.toInt().coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
     val a = doc.viewer.pageToScreen(page, w.rect[0], w.rect[1])
     val b = doc.viewer.pageToScreen(page, w.rect[2], w.rect[3])
     val heightPx = (b.y - a.y).coerceAtLeast(with(density) { 14.dp.toPx() })
     // the field's own text size on the page (most forms set about 60 % of a one-line box)
     val fontSize = with(density) { (if (w.multiline) minOf(heightPx * 0.25f, 12f * doc.viewer.pixelsPerPoint(page)) else heightPx * 0.6f).toSp() }
     fun commit() {
+        vm.clearFormDraft(doc, w)
         if (text != w.value.orEmpty()) {
             vm.fillField(doc, w.field, text)
             if (!w.password) vm.rememberSuggestion(text)
@@ -124,7 +127,7 @@ fun BoxScope.FieldEditor(vm: AppViewModel, edit: FieldEdit) {
     Box(Modifier.offset { IntOffset(a.x.roundToInt(), a.y.roundToInt()) }) {
         BasicTextField(
             value = text,
-            onValueChange = { v -> text = w.maxLength?.let { v.take(it.toInt()) } ?: v },
+            onValueChange = { v -> text = w.maxLength?.let { v.take(it.toInt()) } ?: v; vm.setFormDraft(doc, w, text) },
             singleLine = !w.multiline,
             textStyle = TextStyle(color = Color.Black, fontSize = fontSize, lineHeight = fontSize * 1.15f),
             cursorBrush = SolidColor(Color(0xFF1473E6)),
@@ -147,7 +150,7 @@ fun BoxScope.FieldEditor(vm: AppViewModel, edit: FieldEdit) {
     if (suggestions.isNotEmpty()) {
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().background(c.surface).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             for (sug in suggestions) {
-                Text(sug, color = c.text, maxLines = 1, modifier = Modifier.weight(1f).clickable { text = sug }.padding(horizontal = 12.dp, vertical = 10.dp))
+                Text(sug, color = c.text, maxLines = 1, modifier = Modifier.weight(1f).clickable { text = sug; vm.setFormDraft(doc, w, sug) }.padding(horizontal = 12.dp, vertical = 10.dp))
             }
         }
     }
@@ -156,7 +159,7 @@ fun BoxScope.FieldEditor(vm: AppViewModel, edit: FieldEdit) {
         val fillable = doc.widgets.filter { !it.readOnly && (it.kind == "text" || it.kind == "combo" || it.kind == "list") }
         val i = fillable.indexOfFirst { it.field == w.field && it.page == w.page && it.rect == w.rect }
         vm.fieldActions = FieldActions(
-            reset = { text = "" },
+            reset = { text = ""; vm.setFormDraft(doc, w, "") },
             step = { forward -> commit(); vm.nextField(doc, w, forward) },
             canBack = i > 0,
             canForward = i in 0 until fillable.size - 1,
@@ -195,6 +198,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFieldTints(doc: OpenDoc
     for (w in doc.widgets) {
         if (w.readOnly || w.rect.size < 4 || w.kind == "button" || (w.kind == "signature" && w.field in signed)) continue
         val page = w.page.toInt()
+        if (page !in 0 until doc.pageCount) continue
         val a = doc.viewer.pageToScreen(page, w.rect[0], w.rect[1])
         val b = doc.viewer.pageToScreen(page, w.rect[2], w.rect[3])
         if (b.y < 0f || a.y > size.height) continue

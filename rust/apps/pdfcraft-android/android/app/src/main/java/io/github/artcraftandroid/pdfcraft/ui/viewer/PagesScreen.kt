@@ -81,7 +81,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
     val c = pdfColors
-    val organizing = vm.organizing
+    val organizing = vm.organizing && !doc.locked
     val selected = remember { mutableStateMapOf<Int, Boolean>() }
     val thumbs = remember(doc.info.generation) { mutableStateMapOf<Int, ImageBitmap>() }
     var insertMenu by remember { mutableStateOf(false) }
@@ -105,7 +105,7 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
     // organizing starts with the page being read ticked, as the reference's does
     LaunchedEffect(organizing) { if (organizing && selected.isEmpty()) selected[doc.viewer.currentPage] = true }
     val picked = selected.filterValues { it }.keys.sorted()
-    val canDrag = doc.info.allowsAssembly && doc.pageCount > 1
+    val canDrag = doc.info.allowsAssembly && doc.pageCount > 1 && !doc.locked
     // black where the camera is (the status bar stays hidden) and the viewer's band behind the
     // navigation buttons, as the reference's Pages has
     Column(
@@ -246,7 +246,7 @@ fun PagesScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit) {
             }
         }
         val enabled = picked.isNotEmpty()
-        Row(
+        if (!doc.locked) Row(
             // at least the bar's height, taller when a large font setting enlarges the labels (sp, as the reference's)
             Modifier.fillMaxWidth().heightIn(min = BottomBarHeight).barTopLine().background(c.surface),
             horizontalArrangement = Arrangement.spacedBy(if (organizing) 0.dp else 20.dp, Alignment.CenterHorizontally),

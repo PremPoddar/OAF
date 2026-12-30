@@ -10,7 +10,15 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.view.View
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -40,6 +48,9 @@ import com.prempoddar.oaf.xml.descendants
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URLDecoder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
 
 /** Which preview setting covers [kind], or null when it has no preview at all. */
@@ -60,6 +71,25 @@ fun thumbTypeOf(kind: FileKind?): ThumbType? = when (kind) {
 
 /** Previews shown as the top of a page, rather than centred. */
 fun isPage(kind: FileKind?) = thumbTypeOf(kind).let { it == ThumbType.PDF || it == ThumbType.DOCUMENTS || it == ThumbType.SHEETS || it == ThumbType.TEXT }
+
+/** Settings shared by the HTML viewer and HTML previews, so a preview looks like the page. */
+fun configureHtmlWebView(view: WebView, page: Boolean) {
+    view.settings.javaScriptEnabled = page
+    view.settings.domStorageEnabled = page
+    view.settings.allowFileAccess = true
+    // OAF has no internet permission: pages show what's on the phone, nothing from the web.
+    view.settings.blockNetworkLoads = true
+    view.settings.loadWithOverviewMode = true
+    view.settings.useWideViewPort = page
+    view.settings.builtInZoomControls = true
+    view.settings.displayZoomControls = false
+}
+
+/** Loads an HTML file into [view] with the same settings the viewer uses. */
+fun configureHtmlPreview(view: WebView, html: String, base: String?) {
+    configureHtmlWebView(view, page = true)
+    view.loadDataWithBaseURL(base ?: "file:///android_res/", html, "text/html", "utf-8", null)
+}
 
 /**
  * Previews of documents, drawn from OAF's own readers: the first page of a PDF or Word document,
@@ -86,7 +116,7 @@ object DocThumbs {
         ThumbType.SHEETS -> sheet(file, kind, px)
         ThumbType.SLIDES -> slide(file, kind, px)
         ThumbType.BOOKS -> cover(file, px)
-        ThumbType.TEXT -> text(file, px)
+        ThumbType.TEXT -> if (kind == FileKind.HTML) html(context, file, px) else text(file, px)
         ThumbType.FONTS -> font(file, px)
         ThumbType.PICTURES -> if (kind == FileKind.SVG) svg(file, px) else null
         else -> null
@@ -254,6 +284,63 @@ object DocThumbs {
             y += paint.textSize * 1.35f
         }
         return b
+    }
+
+    /** Renders the top of an HTML page the way the viewer would, using a software WebView. */
+    private fun html(context: Context, file: File, px: Int): Bitmap? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        val w = (px / PAGE).toInt().coerceAtLeast(1)
+        val h = px
+        val html = runCatching { file.readText() }.getOrNull() ?: return null
+        val base = file.parentFile?.let { Uri.fromFile(it).toString().trimEnd('/') + "/" } ?: "file:///android_res/"
+        val latch = CountDownLatch(1)
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val result = AtomicReference<Bitmap?>()
+        val main = Handler(Looper.getMainLooper())
+        var view: WebView? = null
+        fun finish(bitmap: Bitmap? = null) {
+            if (!done.compareAndSet(false, true)) return
+            if (bitmap != null) result.set(bitmap)
+            latch.countDown()
+        }
+        main.post {
+            val web = WebView(context)
+            view = web
+            web.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(v: WebView, url: String?) {
+                    // A short pause lets scripts and images paint before the snapshot.
+                    v.postDelayed({
+                        if (done.get()) return@postDelayed
+                        val shot = runCatching {
+                            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                            v.layout(0, 0, w, h)
+                            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            val c = Canvas(b)
+                            c.drawColor(Color.WHITE)
+                            v.draw(c)
+                            b
+                        }.getOrNull()
+                        finish(shot)
+                        v.post { runCatching { v.destroy() } }
+                    }, 150)
+                }
+                override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (!request.isForMainFrame) return
+                    finish()
+                    v.post { runCatching { v.destroy() } }
+                }
+            }
+            configureHtmlWebView(web, page = true)
+            web.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
+        }
+        main.postDelayed({
+            if (!done.get()) {
+                finish()
+                view?.let { v -> runCatching { v.destroy() } }
+            }
+        }, 5000)
+        return if (runCatching { latch.await(6, TimeUnit.SECONDS) }.getOrDefault(false)) result.get() else null
     }
 
     private fun font(file: File, px: Int): Bitmap? {

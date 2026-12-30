@@ -10,7 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -37,10 +39,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,6 +59,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import com.prempoddar.oaf.AppGraph
 import com.prempoddar.oaf.archive.ArchiveEntry
 import com.prempoddar.oaf.archive.ArchiveType
 import com.prempoddar.oaf.archive.Archives
@@ -91,6 +97,21 @@ private const val MAX_PREVIEW_BYTES = 64L * 1024 * 1024
 /** The cache path for an entry; [ArchiveEntry.path] is already cleaned of escapes. */
 internal fun archivePreviewPath(cache: File, entry: ArchiveEntry): File = File(cache, entry.path)
 
+/** Stages selected entries under [root] so the clipboard can copy them into a folder later. */
+internal fun stageArchiveEntries(archive: File, type: ArchiveType, entries: List<ArchiveEntry>, password: String?, root: File): List<File> {
+    root.mkdirs()
+    return entries.map { e ->
+        val target = File(root, e.name)
+        if (e.isDirectory) {
+            target.mkdirs()
+            Archives.extractAll(archive, type, target, e.path.trimEnd('/') + "/", password = password)
+        } else {
+            Archives.extract(archive, type, e.path, target, password)
+        }
+        target
+    }
+}
+
 /**
  * A preview for one entry inside an archive: unpacked into the cache on demand when the entry
  * has a preview type and is not too big. The type mark shows immediately while it unpacks.
@@ -121,6 +142,7 @@ private fun ArchiveEntryMark(
 }
 
 /** Browses an archive like a folder; files open straight from it, and it can be unpacked. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Unit) {
     val context = LocalContext.current
@@ -139,6 +161,7 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
     var folder by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<String>() }
     val cache = remember { File(context.cacheDir, "archive/${source.uri.toString().hashCode().toUInt()}") }
 
     fun open(s: ArchiveState.Ready, e: ArchiveEntry) = scope.launch {
@@ -146,7 +169,26 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
         val f = File(cache, e.path)
         val ok = withContext(Dispatchers.IO) { runCatching { if (!f.exists() || f.length() != e.size) Archives.extract(s.file, s.type, e.path, f, password) } }
         working = false
-        ok.onSuccess { onOpen(DocSource.fromFile(f)) }.onFailure { Toast.makeText(context, it.message ?: "Couldn't open ${e.name}", Toast.LENGTH_SHORT).show() }
+        ok.onSuccess { onOpen(DocSource.fromFile(f, readOnly = true)) }.onFailure { Toast.makeText(context, it.message ?: "Couldn't open ${e.name}", Toast.LENGTH_SHORT).show() }
+    }
+
+    fun copySelected(s: ArchiveState.Ready, chosen: List<ArchiveEntry>) = scope.launch {
+        if (chosen.isEmpty()) return@launch
+        working = true
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val root = File(context.cacheDir, "archive/staging/${source.uri.toString().hashCode().toUInt()}")
+                root.deleteRecursively()
+                root.mkdirs()
+                stageArchiveEntries(s.file, s.type, chosen, password, root)
+            }
+        }
+        working = false
+        result.onSuccess { files ->
+            AppGraph.clipboard.copy(files)
+            selected.clear()
+            Toast.makeText(context, "Copied ${files.size} item${if (files.size == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(context, it.message ?: "Couldn't copy", Toast.LENGTH_SHORT).show() }
     }
 
     val extractTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
@@ -201,10 +243,10 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     val what = if (folder.isEmpty()) "everything" else "this folder"
                     val parentWritable = source.file?.parentFile?.canWrite() == true
-                    if (parentWritable) DropdownMenuItem(text = { Text("Extract $what here") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extractHere(s) })
+                    if (parentWritable && !source.readOnly) DropdownMenuItem(text = { Text("Extract $what here") }, leadingIcon = { Icon(Icons.Rounded.Unarchive, null) }, onClick = tap { menu = false; extractHere(s) })
                     DropdownMenuItem(text = { Text("Extract $what to") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) }, onClick = tap { menu = false; extractTree.launch(null) })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -212,32 +254,57 @@ fun ArchiveScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> 
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 64.dp
         when (val s = state) {
             null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            is ArchiveState.Failed -> ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            is ArchiveState.Failed -> ViewerError(source.name, s.reason, onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
             is ArchiveState.Locked -> ArchivePassword(s.wrong, onBack, onUnlock = { password = it })
             is ArchiveState.Ready -> {
                 val here = remember(s, folder) {
                     s.entries.filter { it.parent == folder.trimEnd('/') && it.path != folder }
                         .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
                 }
-                if (here.isEmpty()) Text("Nothing in here", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 4.dp, bottom = 24.dp)) {
-                    items(here, key = { it.path }) { e ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { if (e.isDirectory) folder = e.path.trimEnd('/') + "/" else open(s, e) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            val entryKind = remember(e.name) { kindOf(e.name) }
-                            ArchiveEntryMark(
-                                e, if (e.isDirectory) null else entryKind, s.file, s.type, cache, password,
-                                filled = e.isDirectory && s.entries.any { it.parent == e.path.trimEnd('/') },
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val bits = listOfNotNull(
-                                    if (e.isDirectory) "${s.entries.count { it.parent == e.path.trimEnd('/') }} items" else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
-                                    e.modified?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) },
+                Box(Modifier.fillMaxSize()) {
+                    if (here.isEmpty()) Text("Nothing in here", color = paper.muted, modifier = Modifier.padding(24.dp).padding(top = top))
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 4.dp, bottom = if (selected.isEmpty()) 24.dp else 96.dp)) {
+                        items(here, key = { it.path }) { e ->
+                            val picked = e.path in selected
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(if (picked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (selected.isNotEmpty()) {
+                                                if (picked) selected.remove(e.path) else selected.add(e.path)
+                                            } else if (e.isDirectory) folder = e.path.trimEnd('/') + "/"
+                                            else open(s, e)
+                                        },
+                                        onLongClick = { if (picked) selected.remove(e.path) else selected.add(e.path) },
+                                    ).padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                val entryKind = remember(e.name) { kindOf(e.name) }
+                                ArchiveEntryMark(
+                                    e, if (e.isDirectory) null else entryKind, s.file, s.type, cache, password,
+                                    filled = e.isDirectory && s.entries.any { it.parent == e.path.trimEnd('/') },
                                 )
-                                Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = paper.muted)
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val bits = listOfNotNull(
+                                        if (e.isDirectory) "${s.entries.count { it.parent == e.path.trimEnd('/') }} items" else e.size.takeIf { it >= 0 }?.let { humanSize(it) },
+                                        e.modified?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) },
+                                    )
+                                    Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = paper.muted)
+                                }
+                            }
+                        }
+                    }
+                    if (selected.isNotEmpty()) {
+                        Surface(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 2.dp,
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                                TextButton(onClick = tap { selected.clear() }) { Text("Clear") }
+                                TextButton(onClick = tap { copySelected(s, s.entries.filter { it.path in selected }) }) { Text("Copy") }
                             }
                         }
                     }

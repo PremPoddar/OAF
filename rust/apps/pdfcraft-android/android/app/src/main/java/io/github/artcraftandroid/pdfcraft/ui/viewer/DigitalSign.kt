@@ -510,7 +510,7 @@ fun SignaturesSheet(vm: AppViewModel, doc: OpenDocument) {
                 }
                 SheetDivider()
             }
-            SheetRow(LucideIcons.ShieldCheck, stringResource(R.string.sign_add_signature), { close(); vm.startCertPlacing(doc) })
+            if (!doc.locked) SheetRow(LucideIcons.ShieldCheck, stringResource(R.string.sign_add_signature), { close(); vm.startCertPlacing(doc) })
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -573,7 +573,7 @@ private fun SignatureDetails(vm: AppViewModel, doc: OpenDocument, s: SignatureEn
                     TextButton(onClick = { vm.trustSigner(doc, s) }) { Text(stringResource(R.string.sign_trust), color = c.accent) }
                 }
             }
-            if (!s.signed) {
+            if (!s.signed && !doc.locked) {
                 TextButton(onClick = {
                     doc.controller.sheet = ViewerSheet.None
                     doc.widgets.firstOrNull { it.field == s.field }?.let { vm.signFieldWithId(doc, it) }

@@ -52,6 +52,9 @@ class OpenDocument(
     /** Whether saving can write back to [source] (else changes need Save a copy). */
     var writable by mutableStateOf(true)
 
+    /** Opened read-only from an archive preview: view only, no editing tools or Open with. */
+    var locked by mutableStateOf(false)
+
     /** Changes saved into [file] that [source] doesn't have (it couldn't be written): closing offers a copy. */
     var notWrittenBack = false
 

@@ -137,7 +137,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(if (notes) "Hide speaker notes" else "Show speaker notes") }, leadingIcon = { Icon(Icons.Rounded.Notes, null) }, onClick = tap { menu = false; notes = !notes })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -145,7 +145,7 @@ fun SlidesScreen(source: DocSource, onBack: () -> Unit) {
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 72.dp
         when {
             deck == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            d == null -> ViewerError(source.name, deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            d == null -> ViewerError(source.name, deck?.exceptionOrNull()?.message ?: "Couldn't open this presentation", onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
             else -> {
                 val list = rememberLazyListState(initialFirstVisibleItemIndex = saved.coerceIn(0, (d.slides.size - 1).coerceAtLeast(0)))
                 LaunchedEffect(list, key) {

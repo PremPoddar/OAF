@@ -1,0 +1,9 @@
+• HTML files in folders and archives show their page preview instead of raw code.
+• Moving between folders no longer flashes dark, and large folders open faster.
+• Keep screen on is now on by default and stays reliable in every viewer.
+• Open entries inside ZIPs, APKs and other archives to view them, and select files or folders to copy out. Cut, paste and editing stay off inside archives.
+• Categories ignore files inside archives.
+• Folders first is off by default.
+• About links now point to More apps by Prem at prempoddar.is-a.dev/apps and About Me at prempoddar.is-a.dev.
+• Settings search finds the spacing slider for gap and covers more appearance settings.
+• Focusing Settings search scrolls the page up as the keyboard opens, and the no results card has breathing room.

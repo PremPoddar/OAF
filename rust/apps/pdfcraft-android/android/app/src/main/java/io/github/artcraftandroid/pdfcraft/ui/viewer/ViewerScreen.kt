@@ -412,14 +412,14 @@ fun ViewerScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit = { vm
                 Column(barSides) {
                     if (ctl.tool == ViewerTool.None) {
                         QuickToolbar(
-                            tools = vm.quickToolbar.bar,
+                            tools = availableQuickTools(vm.quickToolbar.bar, doc.locked),
                             onTool = { vm.runQuickTool(doc, it) },
                             onMoreTools = { ctl.sheet = if (ctl.sheet == ViewerSheet.MoreTools) ViewerSheet.None else ViewerSheet.MoreTools },
                             moreToolsOpen = ctl.sheet == ViewerSheet.MoreTools,
-                            chips = listOf(
+                            chips = listOfNotNull(
                                 QuickChip(stringResource(if (vm.isStarred(doc)) R.string.viewer_unstar_file else R.string.viewer_star_file), LucideIcons.Star, ToolHues.combine) { vm.toggleStar(doc) },
                                 QuickChip(stringResource(R.string.common_tool_read_aloud), LucideIcons.Headphones, ToolHues.read) { vm.startReadAloud(doc) },
-                                QuickChip(stringResource(R.string.common_tool_organize), QuickTool.Organize.icon, ToolHues.organize) { vm.runQuickTool(doc, QuickTool.Organize) },
+                                if (doc.locked) null else QuickChip(stringResource(R.string.common_tool_organize), QuickTool.Organize.icon, ToolHues.organize) { vm.runQuickTool(doc, QuickTool.Organize) },
                             ),
                             onExtraHeight = { quickExtraPx = it },
                         )
@@ -472,7 +472,7 @@ fun ViewerScreen(vm: AppViewModel, doc: OpenDocument, onClose: () -> Unit = { vm
         if (vm.micRationale) MicRationaleDialog(vm)
         vm.selectedComment?.takeIf { it.first === doc }?.let { (_, cm) -> CommentPanel(vm, doc, cm) }
         // over the panel's tap-to-close area, but only where the comment is: drag it to move, corners to resize
-        if (ctl.tool == ViewerTool.None && doc.info.allowsAnnotation) {
+        if (ctl.tool == ViewerTool.None && doc.info.allowsAnnotation && !doc.locked) {
             vm.selectedComment?.takeIf { it.first === doc }?.second?.let { c ->
                 CommentDragOverlay(doc, c, onMove = { dx, dy -> vm.moveComment(doc, c, dx, dy) }, onResize = { vm.resizeComment(doc, c, it) })
             }

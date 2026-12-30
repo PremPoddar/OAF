@@ -223,7 +223,7 @@ fun BoxScope.SelectionMenu(vm: AppViewModel, doc: OpenDocument, sel: Selection) 
     val below = bottom.y + margin
     val y = if (below + menuSize.height < maxBottom) below else (top.y - margin - menuSize.height).coerceAtLeast(doc.viewer.padTop)
     val x = ((top.x + bottom.x) / 2f - menuSize.width / 2f).coerceIn(with(density) { 8.dp.toPx() }, (doc.viewer.viewW - menuSize.width - with(density) { 8.dp.toPx() }).coerceAtLeast(0f))
-    val allowed = doc.info.allowsAnnotation
+    val allowed = doc.info.allowsAnnotation && !doc.locked
     val prefs = vm.toolPrefs
     fun markup(m: TextMarkup) {
         vm.addMarkup(doc, m, page, sel.rects, prefs.color(m.styled), prefs.opacity(m.styled))
@@ -246,7 +246,7 @@ fun BoxScope.SelectionMenu(vm: AppViewModel, doc: OpenDocument, sel: Selection) 
         // an inset divider, then the rows with 8 dp above and below, as the reference's menu
         Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(1.dp).background(c.divider))
         Spacer(Modifier.height(8.dp))
-        if (doc.writable || doc.source == null) MenuRow(LucideIcons.FilePenLine, stringResource(R.string.viewer_edit_text)) {
+        if (!doc.locked && (doc.writable || doc.source == null)) MenuRow(LucideIcons.FilePenLine, stringResource(R.string.viewer_edit_text)) {
             doc.selection.clear()
             vm.enterTool(doc, ViewerTool.Edit)
         }

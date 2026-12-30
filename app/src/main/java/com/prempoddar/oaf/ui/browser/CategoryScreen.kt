@@ -86,6 +86,13 @@ private val documentMimes = listOf(
 private val apkExts = listOf("apk", "apks", "xapk", "apkm")
 private val archiveExts = listOf("zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz")
 
+/** Files unpacked from archives live under the cache's archive folder and never belong in a category. */
+internal fun isArchiveCacheFile(file: File, cacheDir: File): Boolean {
+    val root = runCatching { File(cacheDir, "archive").canonicalFile }.getOrElse { File(cacheDir, "archive").absoluteFile }
+    val path = runCatching { file.canonicalFile }.getOrElse { file.absoluteFile }
+    return path.path.startsWith(root.path + File.separator)
+}
+
 /**
  * Every file of one kind on the phone, straight from Android's media index: names, sizes and
  * dates come with the query, so nothing on disk is touched until a thumbnail is drawn.
@@ -111,6 +118,7 @@ fun queryCategory(context: Context, category: Category): List<Entry> {
             while (c.moveToNext()) {
                 val path = c.getString(1) ?: continue
                 val f = File(path)
+                if (isArchiveCacheFile(f, context.cacheDir)) continue
                 out += Entry(
                     f, kindOf(f), c.getLong(2), c.getLong(3) * 1000, 0,
                     if (thumbs) android.content.ContentUris.withAppendedId(files, c.getLong(0)) else null,

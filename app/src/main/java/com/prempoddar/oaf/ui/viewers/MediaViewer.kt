@@ -227,7 +227,7 @@ fun MediaViewer(source: DocSource, onBack: () -> Unit) {
     val context = LocalContext.current
     var editing by remember { mutableStateOf(false) }
     var editAs by remember { mutableStateOf<MediaOutput?>(null) }
-    if (editing) {
+    if (editing && !source.readOnly) {
         MediaEditor(source, onClose = { editing = false; editAs = null }, start = editAs)
         return
     }
@@ -246,7 +246,7 @@ fun MediaViewer(source: DocSource, onBack: () -> Unit) {
         }
         DisposableEffect(Unit) { onDispose { player.release() } }
         LaunchedEffect(player) { player.fillQueue(source, video = true) }
-        VideoPlayer(rememberPlayerState(player), source, onBack, onEdit = { as_ -> if (source.isStream) cantEditStream(context) else { player.pause(); editAs = as_; editing = true } })
+        VideoPlayer(rememberPlayerState(player), source, onBack, onEdit = { as_ -> if (source.readOnly) Unit else if (source.isStream) cantEditStream(context) else { player.pause(); editAs = as_; editing = true } })
         return
     }
     val controller = rememberMediaController()
@@ -264,7 +264,7 @@ fun MediaViewer(source: DocSource, onBack: () -> Unit) {
             controller.fillQueue(source, video = false)
         } else controller.play()
     }
-    AudioPlayer(rememberPlayerState(controller), source, onBack, onEdit = { as_ -> if (source.isStream) cantEditStream(context) else { controller.pause(); editAs = as_; editing = true } })
+    AudioPlayer(rememberPlayerState(controller), source, onBack, onEdit = { as_ -> if (source.readOnly) Unit else if (source.isStream) cantEditStream(context) else { controller.pause(); editAs = as_; editing = true } })
 }
 
 // ---------------------------------------------------------------- shared
@@ -397,7 +397,7 @@ private fun SleepChoices(modifier: Modifier = Modifier, onPicked: () -> Unit = {
 private fun ErrorNote(source: DocSource, message: String, onBack: () -> Unit) {
     val context = LocalContext.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        ViewerError(source.name, message, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+        ViewerError(source.name, message, onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
     }
 }
 
@@ -436,10 +436,12 @@ internal fun AudioPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
                 Box {
                     IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Trim or convert") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onEdit(null) })
-                        DropdownMenuItem(text = { Text("Make a video") }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = tap { menu = false; onEdit(MediaOutput.PICTURE_VIDEO) })
+                        if (!source.readOnly) {
+                            DropdownMenuItem(text = { Text("Trim or convert") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = tap { menu = false; onEdit(null) })
+                            DropdownMenuItem(text = { Text("Make a video") }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = tap { menu = false; onEdit(MediaOutput.PICTURE_VIDEO) })
+                        }
                         DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                        DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                        if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                     }
                 }
             }
@@ -568,13 +570,11 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
         state.setSubtitles(true)
     }
 
-    // Keep the screen on while watching; put brightness and rotation back when leaving.
+    // Put brightness and rotation back when leaving. ViewerHost owns the screen-on flag.
     DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Pip.onLeave = { if (state.player.isPlaying && activity != null) Pip.enter(activity, state.video.width, state.video.height) }
         onDispose {
             Pip.onLeave = null
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -853,6 +853,7 @@ internal fun VideoPlayer(state: PlayerState, source: DocSource, onBack: () -> Un
         onEdit = { as_ -> more = false; onEdit(as_) },
         onShare = { more = false; shareSource(context, source) },
         onOpenWith = { more = false; openElsewhere(context, source) },
+        readOnly = source.readOnly,
     )
 }
 
@@ -883,7 +884,7 @@ private fun VideoMoreSheet(
     state: PlayerState, onDismiss: () -> Unit,
     subtitleSize: Float, onSubtitleSize: (Float) -> Unit, subtitleBox: Boolean, onSubtitleBox: (Boolean) -> Unit,
     loop: Pair<Long?, Long?>, onLoop: () -> Unit,
-    onSubtitles: () -> Unit, onEdit: (MediaOutput?) -> Unit, onShare: () -> Unit, onOpenWith: () -> Unit,
+    onSubtitles: () -> Unit, onEdit: (MediaOutput?) -> Unit, onShare: () -> Unit, onOpenWith: () -> Unit, readOnly: Boolean = false,
 ) {
     val audioTracks = remember(state.player.currentTracks) {
         state.player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { g -> (0 until g.length).map { i -> g to i } }
@@ -930,14 +931,16 @@ private fun VideoMoreSheet(
             Text("Sleep timer", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
             SleepChoices(Modifier.padding(vertical = 8.dp))
             Text("Do more", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
-            val tiles = listOf(
-                Triple(Icons.Rounded.ClosedCaption, "Subtitles file", onSubtitles),
-                Triple(Icons.Rounded.ContentCut, "Trim or crop", { onEdit(null) }),
-                Triple(Icons.Rounded.MusicNote, "Save the sound", { onEdit(MediaOutput.AUDIO) }),
-                Triple(Icons.Rounded.Compress, "Make smaller", { onEdit(MediaOutput.VIDEO_SMALL) }),
-                Triple(Icons.Rounded.Share, "Share", onShare),
-                Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Open with", onOpenWith),
-            )
+            val tiles = buildList {
+                add(Triple(Icons.Rounded.ClosedCaption, "Subtitles file", onSubtitles))
+                if (!readOnly) {
+                    add(Triple(Icons.Rounded.ContentCut, "Trim or crop", { onEdit(null) }))
+                    add(Triple(Icons.Rounded.MusicNote, "Save the sound", { onEdit(MediaOutput.AUDIO) }))
+                    add(Triple(Icons.Rounded.Compress, "Make smaller", { onEdit(MediaOutput.VIDEO_SMALL) }))
+                }
+                add(Triple(Icons.Rounded.Share, "Share", onShare))
+                if (!readOnly) add(Triple(Icons.AutoMirrored.Rounded.OpenInNew, "Open with", onOpenWith))
+            }
             tiles.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (icon, label, go) ->

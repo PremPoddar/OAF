@@ -23,4 +23,10 @@ class SettingsTest {
         assertThat(fresh.grid).isTrue()
         assertThat(fresh.appearance).isEqualTo(Appearance())
     }
+
+    @Test fun defaultsKeepScreenOnAndLeaveFoldersUnpinned() {
+        val fresh = OafSettings()
+        assertThat(fresh.keepScreenOn).isTrue()
+        assertThat(fresh.foldersFirst).isFalse()
+    }
 }

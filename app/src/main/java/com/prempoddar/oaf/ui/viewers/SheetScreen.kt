@@ -204,7 +204,7 @@ fun SheetScreen(source: DocSource, onBack: () -> Unit) {
     when (val l = loaded) {
         is SheetLoaded.Ready -> SheetBody(source, l, onBack)
         else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
-            if (l is SheetLoaded.Failed) ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            if (l is SheetLoaded.Failed) ViewerError(source.name, l.reason, onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
     }
@@ -288,6 +288,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
     }
 
     fun startEditing() {
+        if (source.readOnly) return
         editing = true
         draft = draft.copy(selection = TextRange(draft.text.length))
         scope.launch { fieldFocus.requestFocus() }
@@ -393,7 +394,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
                     DropdownMenuItem(text = { Text("Export this sheet as CSV") }, leadingIcon = { Icon(Icons.Rounded.FileDownload, null) }, onClick = tap { menu = false; exportCsv.launch("$baseName - ${editor.sheet.name}.csv") })
                     DropdownMenuItem(text = { Text("Print or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.sheet(source.name, editor.sheet)) })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -402,7 +403,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
         Column(Modifier.fillMaxSize().imePadding().padding(top = insets.calculateTopPadding() + 64.dp)) {
             FormulaBar(
                 address = editor.selection.let { s -> if (s.r1 == s.r2 && s.c1 == s.c2) A1.name(s.r1, s.c1) else A1.name(s.r1, s.c1) + ":" + A1.name(minOf(s.r2, 99_999), s.c2) },
-                value = draft, editing = editing, focus = fieldFocus,
+                value = draft, editing = editing, readOnly = source.readOnly, focus = fieldFocus,
                 onAddress = { goTo = true },
                 onChange = { draft = it },
                 onFocus = { if (it && !editing) startEditing() },
@@ -434,13 +435,13 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
                     },
                     onRangeStart = { r, c -> if (editing) commit(null); act { select(r, c) } },
                     onRangeTo = { r, c -> act { select(r, c, extend = true) } },
-                    onResize = { c, w -> act { setColumnWidth(c, w) } },
+                    onResize = { c, w -> if (!source.readOnly) act { setColumnWidth(c, w) } },
                 )
                 SelectionStats(editor, tick, Modifier.align(Alignment.BottomEnd).padding(8.dp))
             }
             if (finding) FindBar(editor, onGo = { r, c -> act { select(r, c) }; grid.reveal(r, c) }, onClose = { finding = false })
-            else if (!editing) FormatBar(editor, tick, act = ::act, onCopy = ::copy, onPaste = ::paste, canPaste = true)
-            SheetTabs(editor, tick, allowAdd = l.csv == null, act = ::act, onSwitch = { if (editing) commit(null); act { active = it }; grid.sx = 0f; grid.sy = 0f })
+            else if (!editing && !source.readOnly) FormatBar(editor, tick, act = ::act, onCopy = ::copy, onPaste = ::paste, canPaste = true)
+            SheetTabs(editor, tick, allowAdd = l.csv == null && !source.readOnly, editable = !source.readOnly, act = ::act, onSwitch = { if (editing) commit(null); act { active = it }; grid.sx = 0f; grid.sy = 0f })
         }
     }
 
@@ -474,7 +475,7 @@ private fun SheetBody(source: DocSource, l: SheetLoaded.Ready, onBack: () -> Uni
 
 @Composable
 private fun FormulaBar(
-    address: String, value: TextFieldValue, editing: Boolean, focus: FocusRequester,
+    address: String, value: TextFieldValue, editing: Boolean, readOnly: Boolean, focus: FocusRequester,
     onAddress: () -> Unit, onChange: (TextFieldValue) -> Unit, onFocus: (Boolean) -> Unit, onDone: () -> Unit, onCancel: () -> Unit,
 ) {
     val paper = LocalPaper.current
@@ -486,7 +487,7 @@ private fun FormulaBar(
             )
             Text("ƒx", color = paper.faint, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp))
             BasicTextField(
-                value = value, onValueChange = onChange,
+                value = value, onValueChange = onChange, readOnly = readOnly,
                 textStyle = CodeStyle.copy(color = paper.ink), cursorBrush = SolidColor(paper.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onDone = { onDone() }),
@@ -722,7 +723,7 @@ private fun FindBar(editor: SheetEditor, onGo: (Int, Int) -> Unit, onClose: () -
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (SheetEditor.() -> Unit) -> Unit, onSwitch: (Int) -> Unit) {
+private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, editable: Boolean, act: (SheetEditor.() -> Unit) -> Unit, onSwitch: (Int) -> Unit) {
     val paper = LocalPaper.current
     val context = LocalContext.current
     var menuFor by remember { mutableStateOf<Int?>(null) }
@@ -738,7 +739,7 @@ private fun SheetTabs(editor: SheetEditor, tick: Int, allowAdd: Boolean, act: (S
                             name, style = MaterialTheme.typography.labelLarge, color = if (on) paper.accent else paper.muted, maxLines = 1,
                             modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp).clip(RoundedCornerShape(8.dp))
                                 .background(if (on) paper.accent.copy(alpha = 0.12f) else Color.Transparent)
-                                .combinedClickable(onClick = { if (!on) onSwitch(i) }, onLongClick = { menuFor = i })
+                                .combinedClickable(onClick = { if (!on) onSwitch(i) }, onLongClick = { if (editable) menuFor = i })
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                         DropdownMenu(menuFor == i, onDismissRequest = { menuFor = null }) {

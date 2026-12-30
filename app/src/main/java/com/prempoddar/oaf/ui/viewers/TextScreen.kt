@@ -112,6 +112,7 @@ import com.prempoddar.oaf.ui.LocalPaper
 import com.prempoddar.oaf.ui.Paper
 import com.prempoddar.oaf.ui.ReadingBody
 import com.prempoddar.oaf.ui.ViewerScaffold
+import com.prempoddar.oaf.ui.browser.configureHtmlWebView
 import com.prempoddar.oaf.ui.rememberChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -203,7 +204,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
     var confirmLeave by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var fontScale by remember { mutableStateOf(1f) }
-    val abilities = textAbilities(source.kind, loaded is TextLoaded.Small)
+    val abilities = textAbilities(source.kind, loaded is TextLoaded.Small).let { if (source.readOnly) it.copy(edit = false) else it }
     val htmlPage = source.kind == FileKind.HTML && rendered && !editing
 
     LaunchedEffect(loaded) { (loaded as? TextLoaded.Small)?.let { value = TextFieldValue(it.text); saved = it.text } }
@@ -316,7 +317,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                         )
                     }
                     HorizontalDivider()
-                    if (abilities.edit) {
+                    if (loaded is TextLoaded.Small) {
                         DropdownMenuItem(text = { Text("Save a copy") }, leadingIcon = { Icon(Icons.Rounded.Save, null) }, onClick = tap { menu = false; saveCopy.launch(source.name) })
                     }
                     if (loaded is TextLoaded.Small) {
@@ -327,7 +328,7 @@ fun TextScreen(source: DocSource, onBack: () -> Unit) {
                         )
                     }
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -496,15 +497,7 @@ private fun HtmlView(html: String, top: androidx.compose.ui.unit.Dp, onTap: () -
             WebView(ctx).apply {
                 // A web page runs as it would in a browser, with its scripts, saved state and the
                 // pictures and styles beside it. Markdown we render ourselves needs none of that.
-                settings.javaScriptEnabled = page
-                settings.domStorageEnabled = page
-                settings.allowFileAccess = true
-                // OAF has no internet permission: pages show what's on the phone, nothing from the web.
-                settings.blockNetworkLoads = true
-                settings.loadWithOverviewMode = true
-                settings.useWideViewPort = page
-                settings.builtInZoomControls = true
-                settings.displayZoomControls = false
+                configureHtmlWebView(this, page)
                 if (!page) setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 webViewClient = object : android.webkit.WebViewClient() {
                     // Links to other sites open in the browser; links within the page stay here.

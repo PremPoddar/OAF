@@ -95,12 +95,12 @@ private fun sdkName(level: Int) = "API $level" + when (level) {
  * installer. [known] shows given details instead of reading the file (for drawing the screen in tests).
  */
 @Composable
-internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = null) {
+internal fun ApkScreen(source: DocSource, onBack: () -> Unit, onOpen: (DocSource) -> Unit = {}, known: ApkInfo? = null) {
     val context = LocalContext.current
     val paper = LocalPaper.current
     var browsing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    if (browsing) { ArchiveScreen(source, onBack = { browsing = false }, onOpen = {}); return }
+    if (browsing) { ArchiveScreen(source, onBack = { browsing = false }, onOpen = onOpen); return }
     val info by produceState(known?.let { Result.success(it) }, source) {
         if (known != null) return@produceState
         value = withContext(Dispatchers.IO) {
@@ -129,7 +129,7 @@ internal fun ApkScreen(source: DocSource, onBack: () -> Unit, known: ApkInfo? = 
             Box {
                 IconButton(onClick = tap { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Install with another app") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Install with another app") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
                 }
             }

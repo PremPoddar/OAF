@@ -126,22 +126,24 @@ fun MoreSheet(vm: AppViewModel, doc: OpenDocument) {
                 { close(); vm.toggleBookmark(doc) },
             )
             SheetRow(LucideIcons.Volume2, stringResource(R.string.common_tool_read_aloud), { close(); vm.startReadAloud(doc) })
-            SheetRow(LucideIcons.FilePenLine, stringResource(R.string.common_tool_edit_pdf), { close(); vm.enterTool(doc, ViewerTool.Edit) })
-            GroupDivider()
-            SheetRow(LucideIcons.FileOutput, stringResource(R.string.sheet_export_as), { close(); vm.openExport(doc) })
-            SheetRow(LucideIcons.FileArchive, stringResource(R.string.common_tool_compress), { close(); vm.openCompress(doc) })
-            SheetRow(LucideIcons.Combine, stringResource(R.string.common_tool_combine), { close(); vm.openCombine(doc) })
-            SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.openProtect(doc) })
-            if (doc.info.encrypted) {
-                SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.askPasswordChoice(doc, set = false) })
-            }
-            SheetRow(LucideIcons.FilePlus2, stringResource(R.string.sheet_add_pages), { close(); ctl.sheet = ViewerSheet.AddPages }, chevron = true)
-            GroupDivider()
-            OafMoreRows(vm, doc, { close() })
-            if (doc.info.undo != null || doc.info.redo != null) {
+            if (!doc.locked) {
+                SheetRow(LucideIcons.FilePenLine, stringResource(R.string.common_tool_edit_pdf), { close(); vm.enterTool(doc, ViewerTool.Edit) })
                 GroupDivider()
-                doc.info.undo?.let { SheetRow(LucideIcons.Undo2, stringResource(R.string.sheet_undo_action, it), { close(); vm.undo(doc) }) }
-                doc.info.redo?.let { SheetRow(LucideIcons.Redo2, stringResource(R.string.sheet_redo_action, it), { close(); vm.redo(doc) }) }
+                SheetRow(LucideIcons.FileOutput, stringResource(R.string.sheet_export_as), { close(); vm.openExport(doc) })
+                SheetRow(LucideIcons.FileArchive, stringResource(R.string.common_tool_compress), { close(); vm.openCompress(doc) })
+                SheetRow(LucideIcons.Combine, stringResource(R.string.common_tool_combine), { close(); vm.openCombine(doc) })
+                SheetRow(LucideIcons.FileLock2, stringResource(R.string.common_tool_set_password), { close(); vm.openProtect(doc) })
+                if (doc.info.encrypted) {
+                    SheetRow(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), { close(); vm.askPasswordChoice(doc, set = false) })
+                }
+                SheetRow(LucideIcons.FilePlus2, stringResource(R.string.sheet_add_pages), { close(); ctl.sheet = ViewerSheet.AddPages }, chevron = true)
+                GroupDivider()
+                OafMoreRows(vm, doc, { close() })
+                if (doc.info.undo != null || doc.info.redo != null) {
+                    GroupDivider()
+                    doc.info.undo?.let { SheetRow(LucideIcons.Undo2, stringResource(R.string.sheet_undo_action, it), { close(); vm.undo(doc) }) }
+                    doc.info.redo?.let { SheetRow(LucideIcons.Redo2, stringResource(R.string.sheet_redo_action, it), { close(); vm.redo(doc) }) }
+                }
             }
             GroupDivider()
             SheetRow(LucideIcons.Copy, stringResource(R.string.common_save_copy), { close(); vm.saveCopyAs(doc) })
@@ -568,7 +570,7 @@ fun MoreToolsSheet(vm: AppViewModel, doc: OpenDocument) {
         SheetTitle(stringResource(R.string.common_tool_more_tools))
         val slots = toolbarSlots(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
         val prefs = vm.quickToolbar
-        val tools = prefs.bar.drop(slots) + prefs.grid
+        val tools = availableQuickTools(prefs.bar.drop(slots) + prefs.grid, doc.locked)
         // six to a row in 85 dp columns, as the reference lays them out
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp)) {
             val cell = minOf(85.dp, (maxWidth - 2.dp) / 6)
@@ -579,12 +581,12 @@ fun MoreToolsSheet(vm: AppViewModel, doc: OpenDocument) {
                     ctl.sheet = ViewerSheet.None
                     vm.runQuickTool(doc, t)
                 }
-                if (t == QuickTool.Protect && doc.info.encrypted) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
+                if (t == QuickTool.Protect && doc.info.encrypted && !doc.locked) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
                     ctl.sheet = ViewerSheet.None
                     vm.askPasswordChoice(doc, set = false)
                 }
             }
-            if (doc.info.encrypted && tools.none { it == QuickTool.Protect }) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
+            if (doc.info.encrypted && !doc.locked && tools.none { it == QuickTool.Protect }) tiles += Tile(LucideIcons.LockOpen, stringResource(R.string.common_tool_remove_password), ToolHues.protect) {
                 ctl.sheet = ViewerSheet.None
                 vm.askPasswordChoice(doc, set = false)
             }
@@ -599,14 +601,16 @@ fun MoreToolsSheet(vm: AppViewModel, doc: OpenDocument) {
                 }
             }
         }
-        // Customize toolbar: an outlined pill across the sheet
-        Box(
-            Modifier.padding(horizontal = 36.dp).fillMaxWidth().height(41.dp).clip(RoundedCornerShape(20.5.dp))
-                .border(2.dp, pdfColors.divider, RoundedCornerShape(20.5.dp))
-                .clickable(role = Role.Button) { customizing = true },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(stringResource(R.string.sheet_customize_toolbar), color = pdfColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (!doc.locked) {
+            // Customize toolbar: an outlined pill across the sheet
+            Box(
+                Modifier.padding(horizontal = 36.dp).fillMaxWidth().height(41.dp).clip(RoundedCornerShape(20.5.dp))
+                    .border(2.dp, pdfColors.divider, RoundedCornerShape(20.5.dp))
+                    .clickable(role = Role.Button) { customizing = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(stringResource(R.string.sheet_customize_toolbar), color = pdfColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
         Spacer(Modifier.height(16.dp))
     }

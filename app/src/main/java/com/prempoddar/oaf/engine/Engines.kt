@@ -37,7 +37,7 @@ object NativeEngine : DocumentEngine {
         FileKind.TEXT, FileKind.CODE, FileKind.MARKDOWN, FileKind.HTML, FileKind.JSON, FileKind.XML, FileKind.YAML -> { s, back, _ -> TextScreen(s, back) }
         FileKind.ZIP, FileKind.SEVEN_Z, FileKind.TAR, FileKind.GZIP, FileKind.BZIP2, FileKind.XZ, FileKind.RAR -> { s, back, open -> ArchiveScreen(s, back, open) }
         FileKind.PPTX, FileKind.PPT, FileKind.ODP -> { s, back, _ -> SlidesScreen(s, back) }
-        FileKind.APK -> { s, back, _ -> ApkScreen(s, back) }
+        FileKind.APK -> { s, back, open -> ApkScreen(s, back, open) }
         FileKind.FONT -> { s, back, _ -> FontScreen(s, back) }
         FileKind.EPUB -> { s, back, _ -> EpubScreen(s, back) }
         FileKind.PDF -> { s, back, _ -> PdfScreen(s, back) }

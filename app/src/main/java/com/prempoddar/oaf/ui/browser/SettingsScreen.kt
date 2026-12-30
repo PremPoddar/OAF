@@ -1,8 +1,12 @@
 package com.prempoddar.oaf.ui.browser
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Autorenew
@@ -33,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +45,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.prempoddar.oaf.AppGraph
@@ -59,7 +66,7 @@ import com.prempoddar.oaf.update.Updater
 import kotlinx.coroutines.launch
 
 /** One row that settings search can find. [checked] rows toggle in place; the rest open a screen. */
-private class SettingHit(
+internal class SettingHit(
     val title: String,
     val summary: String?,
     val icon: ImageVector,
@@ -85,29 +92,42 @@ fun SettingsScreen(
     // Stores update their own apps, so OAF doesn't offer to do it for them.
     val selfUpdate = remember { !Updater.managedByStore(context) }
     val q = query.trim()
-    val hits = if (q.isEmpty()) emptyList() else settingsHits(s, update, onAppearance, onThumbnails, onAbout, selfUpdate, onCheckUpdates) { confirmReset = true }.filter { hit ->
-        val text = "${hit.title} ${hit.summary.orEmpty()} ${hit.keywords}".lowercase()
-        q.lowercase().split(' ').filter { it.isNotBlank() }.all { text.contains(it) }
+    val hits = if (q.isEmpty()) emptyList() else settingsSearch(
+        settingsHits(s, update, onAppearance, onThumbnails, onAbout, selfUpdate, onCheckUpdates) { confirmReset = true },
+        q,
+    )
+    val listState = rememberLazyListState()
+    var searchFocused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Keep the field and results above the keyboard when it opens.
+    LaunchedEffect(searchFocused, imeVisible) {
+        if (searchFocused && imeVisible) listState.animateScrollToItem(0)
     }
 
     ExpressiveScaffold("Settings", onBack = onBack) { pad ->
-        LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 32.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.imePadding(), contentPadding = PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 32.dp)) {
             item {
                 PillTextField(
                     value = query, onValueChange = { query = it }, label = "Search settings",
-                    leading = Icons.Rounded.Search, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    leading = Icons.Rounded.Search,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).onFocusChanged { searchFocused = it.isFocused },
                 )
             }
             if (q.isNotEmpty()) {
                 item {
-                    SettingsGroup(if (hits.isEmpty()) null else "Results") {
-                        if (hits.isEmpty()) SettingsRow("No settings found", "Nothing matches \"$q\"", Icons.Rounded.Search)
-                        else hits.forEach { hit ->
-                            val toggle = hit.onToggle
-                            if (hit.checked != null && toggle != null) {
-                                SwitchRow(hit.title, hit.summary, hit.icon, hit.checked, hit.enabled, toggle)
-                            } else {
-                                SettingsRow(hit.title, hit.summary, hit.icon, hit.enabled, hit.onClick) { Chevron() }
+                    if (hits.isEmpty()) {
+                        SettingsGroup(modifier = Modifier.padding(top = 12.dp)) {
+                            SettingsRow("No settings found", "Nothing matches \"$q\"", Icons.Rounded.Search)
+                        }
+                    } else {
+                        SettingsGroup("Results") {
+                            hits.forEach { hit ->
+                                val toggle = hit.onToggle
+                                if (hit.checked != null && toggle != null) {
+                                    SwitchRow(hit.title, hit.summary, hit.icon, hit.checked, hit.enabled, toggle)
+                                } else {
+                                    SettingsRow(hit.title, hit.summary, hit.icon, hit.enabled, hit.onClick) { Chevron() }
+                                }
                             }
                         }
                     }
@@ -177,7 +197,16 @@ fun SettingsScreen(
 }
 
 /** Every setting the search can find, from this screen and from Appearance. */
-private fun settingsHits(
+internal fun settingsSearch(hits: List<SettingHit>, query: String): List<SettingHit> {
+    val words = query.trim().lowercase().split(' ').filter { it.isNotBlank() }
+    if (words.isEmpty()) return emptyList()
+    return hits.filter { hit ->
+        val text = "${hit.title} ${hit.summary.orEmpty()} ${hit.keywords}".lowercase()
+        words.all { text.contains(it) }
+    }
+}
+
+internal fun settingsHits(
     s: OafSettings,
     update: ((OafSettings) -> OafSettings) -> Unit,
     onAppearance: () -> Unit,
@@ -187,41 +216,65 @@ private fun settingsHits(
     onCheckUpdates: () -> Unit,
     onRestoreDefaults: () -> Unit,
 ): List<SettingHit> = buildList {
-    add(SettingHit("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, "dark mode night color colour theme font shape haptic", onClick = onAppearance))
-    add(SettingHit("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, "layout tiles", checked = s.grid, onToggle = { v -> update { it.copy(grid = v) } }))
-    add(SettingHit("Keep screen on", "While a document is open", Icons.Rounded.LightMode, "awake sleep dim timeout reading viewer", checked = s.keepScreenOn, onToggle = { v -> update { it.copy(keepScreenOn = v) } }))
-    add(SettingHit("Thumbnails", "Choose which file previews appear", Icons.Rounded.Image, "pictures videos pdf documents sheets slides books text fonts preview", onClick = onThumbnails))
-    add(SettingHit("Show hidden files", "Names that start with a dot", Icons.Rounded.VisibilityOff, "dot files", checked = s.showHidden, onToggle = { v -> update { it.copy(showHidden = v) } }))
-    add(SettingHit("Folders first", "Keep folders above files", Icons.Rounded.CreateNewFolder, "order sorting", checked = s.foldersFirst, onToggle = { v -> update { it.copy(foldersFirst = v) } }))
-    add(SettingHit("Sort by", when (s.sort) { SortBy.NAME -> "Name"; SortBy.DATE -> "Newest first"; SortBy.SIZE -> "Largest first"; SortBy.TYPE -> "Type" }, Icons.AutoMirrored.Rounded.Sort, "order name date size type newest largest", onClick = { update { it.copy(sort = SortBy.entries[(s.sort.ordinal + 1) % SortBy.entries.size]) } }))
-    add(SettingHit("Ask before deleting", "Choose bin or forever each time. Off: straight to the bin", Icons.Rounded.DeleteOutline, "confirm bin trash", checked = s.confirmDelete, onToggle = { v -> update { it.copy(confirmDelete = v) } }))
-    add(SettingHit("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, "history", enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } }))
-    add(SettingHit("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, "history queries", enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } }))
-    if (selfUpdate) {
-        add(SettingHit("Check for updates", "Look for a newer release", Icons.Rounded.SystemUpdate, "upgrade version new release", onClick = onCheckUpdates))
-        add(SettingHit("Check for updates automatically", "Once a day, from this website", Icons.Rounded.Autorenew, "daily automatic upgrade", checked = s.autoUpdate, onToggle = { v -> update { it.copy(autoUpdate = v) } }))
+    add(SettingHit("Appearance", "Theme, colours, font, shapes and haptics", Icons.Rounded.Palette, "dark mode night color colour theme font shape haptic spacing gap padding", onClick = onAppearance))
+    add(SettingHit("Grid view", "Big previews instead of a list", Icons.Rounded.GridView, "grid layout tiles thumbnails photos compact", checked = s.grid, onToggle = { v -> update { it.copy(grid = v) } }))
+    add(SettingHit("Spacing", "Space between files in a grid", Icons.Rounded.GridView, "gap spacing padding margin grid distance size slider", onClick = onAppearance))
+    add(SettingHit("Keep screen on", "While a document is open", Icons.Rounded.LightMode, "screen awake sleep dim timeout reading viewer", checked = s.keepScreenOn, onToggle = { v -> update { it.copy(keepScreenOn = v) } }))
+    add(SettingHit("Thumbnails", "Choose which file previews appear", Icons.Rounded.Image, "show thumbnails previews pictures videos pdf documents sheets slides books text fonts preview", onClick = onThumbnails))
+    add(SettingHit("Show thumbnails", "Previews of what's inside files, instead of their type", Icons.Rounded.Image, "thumbnails previews pictures images icons", checked = s.thumbnails, onToggle = { v -> update { it.copy(thumbnails = v) } }))
+    ThumbType.entries.forEach { type ->
+        val extra = when (type) {
+            ThumbType.PICTURES -> "photos photo images thumbnails previews"
+            ThumbType.VIDEOS -> "videos video movies thumbnails previews"
+            ThumbType.SONGS -> "songs music audio album covers thumbnails previews"
+            ThumbType.APPS -> "apps apk applications icons thumbnails previews"
+            ThumbType.PDF -> "pdf pdfs thumbnails previews"
+            ThumbType.DOCUMENTS -> "word doc docx documents thumbnails previews"
+            ThumbType.SHEETS -> "excel xlsx csv spreadsheets sheets thumbnails previews"
+            ThumbType.SLIDES -> "powerpoint ppt pptx slides presentations thumbnails previews"
+            ThumbType.BOOKS -> "epub books e-book covers thumbnails previews"
+            ThumbType.TEXT -> "text code html markdown json thumbnails previews"
+            ThumbType.FONTS -> "font fonts typeface ttf otf thumbnails previews"
+        }
+        add(
+            SettingHit(
+                type.label, null, Icons.Rounded.Image, "$extra thumbnails previews",
+                checked = type !in s.thumbsOff,
+                onToggle = { v -> update { it.copy(thumbsOff = if (v) it.thumbsOff - type else it.thumbsOff + type) } },
+            ),
+        )
     }
-    add(SettingHit("Restore defaults", "Reset appearance, layout and other settings", Icons.Rounded.RestartAlt, "reset default factory settings", onClick = onRestoreDefaults))
-    add(SettingHit("About OAF", "Version, licences", Icons.Rounded.Info, "version credits licence", onClick = onAbout))
+    add(SettingHit("Show hidden files", "Names that start with a dot", Icons.Rounded.VisibilityOff, "hidden dot files", checked = s.showHidden, onToggle = { v -> update { it.copy(showHidden = v) } }))
+    add(SettingHit("Folders first", "Keep folders above files", Icons.Rounded.CreateNewFolder, "folders files order sorting", checked = s.foldersFirst, onToggle = { v -> update { it.copy(foldersFirst = v) } }))
+    add(SettingHit("Sort by", when (s.sort) { SortBy.NAME -> "Name"; SortBy.DATE -> "Newest first"; SortBy.SIZE -> "Largest first"; SortBy.TYPE -> "Type" }, Icons.AutoMirrored.Rounded.Sort, "sort order name date size type newest largest", onClick = { update { it.copy(sort = SortBy.entries[(s.sort.ordinal + 1) % SortBy.entries.size]) } }))
+    add(SettingHit("Ask before deleting", "Choose bin or forever each time. Off: straight to the bin", Icons.Rounded.DeleteOutline, "delete confirm bin trash", checked = s.confirmDelete, onToggle = { v -> update { it.copy(confirmDelete = v) } }))
+    add(SettingHit("Clear recent files", "${s.recents.size} remembered", Icons.Rounded.History, "clear recent history", enabled = s.recents.isNotEmpty(), onClick = { update { it.copy(recents = emptyList()) } }))
+    add(SettingHit("Clear recent searches", "${s.recentSearches.size} remembered", Icons.Rounded.Search, "clear history queries", enabled = s.recentSearches.isNotEmpty(), onClick = { update { it.copy(recentSearches = emptyList()) } }))
+    if (selfUpdate) {
+        add(SettingHit("Check for updates", "Look for a newer release", Icons.Rounded.SystemUpdate, "update upgrade version new release", onClick = onCheckUpdates))
+        add(SettingHit("Check for updates automatically", "Once a day, from this website", Icons.Rounded.Autorenew, "auto update automatic daily upgrade", checked = s.autoUpdate, onToggle = { v -> update { it.copy(autoUpdate = v) } }))
+    }
+    add(SettingHit("Restore defaults", "Reset appearance, layout and other settings", Icons.Rounded.RestartAlt, "reset restore default factory settings", onClick = onRestoreDefaults))
+    add(SettingHit("About OAF", "Version, licences", Icons.Rounded.Info, "about version credits licence license", onClick = onAbout))
 
-    add(SettingHit("Theme", "Light, dark, OLED and more", Icons.Rounded.Wallpaper, "dark mode night auto oled", onClick = onAppearance))
-    add(SettingHit("Accent colour", "The colour of buttons and highlights", Icons.Rounded.Palette, "color theme", onClick = onAppearance))
-    add(SettingHit("Colour style", "How colours are mixed from the accent", Icons.Rounded.Contrast, "palette faithful calm vibrant playful monochrome", onClick = onAppearance))
+    add(SettingHit("Theme", "Light, dark, OLED and more", Icons.Rounded.Wallpaper, "theme dark mode light night auto oled", onClick = onAppearance))
+    add(SettingHit("Accent colour", "The colour of buttons and highlights", Icons.Rounded.Palette, "accent color colour theme", onClick = onAppearance))
+    add(SettingHit("Colour style", "How colours are mixed from the accent", Icons.Rounded.Contrast, "colour style color palette faithful calm vibrant playful monochrome", onClick = onAppearance))
     add(
         SettingHit(
             "Material You", if (dynamicColourSupported) "Colours from your wallpaper" else "Needs Android 12 or newer",
-            Icons.Rounded.Wallpaper, "dynamic wallpaper android 12", checked = s.appearance.dynamic && dynamicColourSupported,
+            Icons.Rounded.Wallpaper, "material you dynamic wallpaper android 12", checked = s.appearance.dynamic && dynamicColourSupported,
             enabled = dynamicColourSupported, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(dynamic = v)) } },
         ),
     )
-    add(SettingHit("Font", s.appearance.font.label, Icons.Rounded.TextFields, "typeface", onClick = onAppearance))
-    add(SettingHit("Text size", s.appearance.textSize.label, Icons.Rounded.FormatSize, "font scale bigger smaller", onClick = onAppearance))
-    add(SettingHit("Contrast", s.appearance.contrast.label, Icons.Rounded.Contrast, "accessibility", onClick = onAppearance))
-    add(SettingHit("Shapes", s.appearance.corners.label, Icons.Rounded.RoundedCorner, "corners rounded sharp pill", onClick = onAppearance))
-    add(SettingHit("Haptic feedback", "Gentle taps on buttons, switches and sliders", Icons.Rounded.TouchApp, "vibration buzz", checked = s.appearance.haptics, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(haptics = v)) } }))
-    add(SettingHit("Scroll long names", "Slide file names that don't fit instead of shortening them", Icons.Rounded.SwapHoriz, "marquee filenames", checked = s.appearance.scrollNames, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(scrollNames = v)) } }))
-    add(SettingHit("Compact", "Tighter spacing, more on screen", Icons.Rounded.UnfoldLess, "density small", checked = s.appearance.compact, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(compact = v)) } }))
-    add(SettingHit("Reset appearance", "The app's own colours, font and shapes", Icons.Rounded.Palette, "default restore", onClick = onAppearance))
+    add(SettingHit("Font", s.appearance.font.label, Icons.Rounded.TextFields, "font typeface fonts", onClick = onAppearance))
+    add(SettingHit("Text size", s.appearance.textSize.label, Icons.Rounded.FormatSize, "text size font scale bigger smaller", onClick = onAppearance))
+    add(SettingHit("Contrast", s.appearance.contrast.label, Icons.Rounded.Contrast, "contrast accessibility high", onClick = onAppearance))
+    add(SettingHit("Shapes", s.appearance.corners.label, Icons.Rounded.RoundedCorner, "shapes corners rounded sharp pill", onClick = onAppearance))
+    add(SettingHit("Haptic feedback", "Gentle taps on buttons, switches and sliders", Icons.Rounded.TouchApp, "haptic feedback vibration buzz", checked = s.appearance.haptics, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(haptics = v)) } }))
+    add(SettingHit("Scroll long names", "Slide file names that don't fit instead of shortening them", Icons.Rounded.SwapHoriz, "scroll long names marquee filenames", checked = s.appearance.scrollNames, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(scrollNames = v)) } }))
+    add(SettingHit("Compact", "Tighter spacing, more on screen", Icons.Rounded.UnfoldLess, "compact density small spacing", checked = s.appearance.compact, onToggle = { v -> update { it.copy(appearance = it.appearance.copy(compact = v)) } }))
+    add(SettingHit("Reset appearance", "The app's own colours, font and shapes", Icons.Rounded.Palette, "reset appearance default restore", onClick = onAppearance))
 }
 
 /** The preview switches that used to fill the main settings screen. */

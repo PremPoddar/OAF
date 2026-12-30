@@ -133,8 +133,16 @@ class QuickToolbarPrefs(context: Context) {
     }
 }
 
+/**
+ * Tools that work on [doc]: a locked archive preview offers Read Aloud only; every other
+ * document keeps all its tools.
+ */
+fun availableQuickTools(tools: List<QuickTool>, locked: Boolean): List<QuickTool> =
+    if (locked) tools.filter { it == QuickTool.ReadAloud } else tools
+
 /** Do what [tool] does on the bar or in More tools. */
 fun AppViewModel.runQuickTool(doc: OpenDocument, tool: QuickTool) {
+    if (doc.locked && tool != QuickTool.ReadAloud) return
     when (tool) {
         QuickTool.Edit -> enterTool(doc, ViewerTool.Edit)
         QuickTool.Comment -> enterTool(doc, ViewerTool.Comment)

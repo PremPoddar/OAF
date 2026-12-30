@@ -7,8 +7,6 @@ import com.prempoddar.oaf.data.gridAt
 import com.prempoddar.oaf.ui.design.tap
 import androidx.activity.compose.BackHandler
 import android.os.FileObserver
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +88,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
@@ -387,11 +384,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
     val now = remember(filter, allEntries) { System.currentTimeMillis() }
     val entries = if (querying) allEntries?.filter { filter.matches(it.kind, it.size, it.modified, now) } else allEntries
     val snippets = if (querying) found?.snippets.orEmpty() else emptyMap()
-    // While a newly entered folder is being read, keep the previous list in place instead of
-    // flashing a blank area; the crossfade below swaps in the new list when it arrives.
-    var lastShown by remember { mutableStateOf<List<Entry>?>(null) }
-    LaunchedEffect(entries, querying) { if (entries != null && !querying) lastShown = entries }
-    val list = entries ?: if (!querying) lastShown else null
+    val list = entries
     val gap = settings.appearance.spacingFor(grid).dp
     // Keep the folder's latest position, so the next visit can start there.
     LaunchedEffect(path) {
@@ -496,14 +489,7 @@ fun FolderScreen(start: File, startSearch: Boolean = false, focus: String? = nul
             }
             if (root != null) Breadcrumbs(dir, root) { go(it) }
 
-            // A quick fade when a new listing arrives, without keeping two grids around (which
-            // would share one scroll state and lose the folder's spot).
-            val listAlpha = remember { Animatable(1f) }
-            LaunchedEffect(list) {
-                listAlpha.snapTo(0.88f)
-                listAlpha.animateTo(1f, tween(150))
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = listAlpha.value }) { when {
+            Box(Modifier.weight(1f).fillMaxWidth()) { when {
                     list == null -> Box(Modifier.fillMaxSize())
                     list.isEmpty() -> {
                         val filteredOut = querying && filter.active && found?.entries?.isNotEmpty() == true

@@ -55,6 +55,7 @@ class PageMenu(val doc: OpenDocument, val at: PagePoint, val screen: Offset, val
  */
 @Composable
 fun PageMenuView(vm: AppViewModel, menu: PageMenu) {
+    if (menu.doc.locked) return
     val c = pdfColors
     val doc = menu.doc
     val density = LocalDensity.current

@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
 data class Message(val text: String, val actionLabel: String? = null, val action: (() -> Unit)? = null)
 
 /** A document waiting for its password before it opens. */
-data class PasswordRequest(val uri: Uri, val file: File, val wrong: Boolean)
+data class PasswordRequest(val uri: Uri, val file: File, val wrong: Boolean, val readOnly: Boolean = false)
 
 /** Script alerts waiting at once, at most. */
 private const val MAX_SCRIPT_ALERTS = 20
@@ -159,7 +159,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * [fromOtherApp]: another app opened it, so closing it goes back to that app rather than Home,
      * as the reference does (#47).
      */
-    fun open(uri: Uri, password: String? = null, fromOtherApp: Boolean = false) {
+    fun open(uri: Uri, password: String? = null, fromOtherApp: Boolean = false, readOnly: Boolean = false) {
         otherAppUri = uri.takeIf { fromOtherApp }
         // a file opened from another app comes to the front, not under Settings
         settingsOpen = false
@@ -178,14 +178,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                     files.keepAccess(uri)
                     files.workingCopy(uri)
                 }
-                openFile(eng, uri, file, password)
+                openFile(eng, uri, file, password, readOnly)
             } catch (e: java.io.FileNotFoundException) {
                 // Moved or deleted since it was opened, or a link a file manager lent that a
                 // restart ended (#50; its provider no longer finds it): PdfCraft's own copy opens
                 // if it kept one, as below; otherwise it leaves Recent.
                 val copy = withContext(Dispatchers.IO) { files.existingCopy(uri) }
                 if (copy != null) {
-                    openFile(eng, uri, copy, password)
+                    openFile(eng, uri, copy, password, readOnly)
                     tell(text(R.string.msg_opened_own_copy))
                 } else {
                     withContext(Dispatchers.IO) { recents.remove(setOf(uri.toString())) }
@@ -201,7 +201,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 // can't write to); the original needs opening again from the app it's in.
                 val copy = withContext(Dispatchers.IO) { files.existingCopy(uri) }
                 if (copy != null) {
-                    openFile(eng, uri, copy, password)
+                    openFile(eng, uri, copy, password, readOnly)
                     tell(text(R.string.msg_opened_own_copy))
                 } else {
                     val problem = text(R.string.msg_file_access_lost)
@@ -225,7 +225,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         if (password == null) return
         // OK with nothing typed: the field turns red, as a wrong password does
         if (password.isEmpty()) {
-            passwordRequest = PasswordRequest(req.uri, req.file, wrong = true)
+            passwordRequest = PasswordRequest(req.uri, req.file, wrong = true, readOnly = req.readOnly)
             return
         }
         val eng = engine ?: return
@@ -233,14 +233,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             openError = null
             opening = true
             try {
-                openFile(eng, req.uri, req.file, password)
+                openFile(eng, req.uri, req.file, password, req.readOnly)
             } finally {
                 opening = false
             }
         }
     }
 
-    private suspend fun openFile(eng: Engine, uri: Uri, file: File, password: String?) {
+    private suspend fun openFile(eng: Engine, uri: Uri, file: File, password: String?, readOnly: Boolean = false) {
         openError = null
         try {
             document?.let { saveAndClose(eng, it) }
@@ -252,7 +252,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             val (recent, writable) = withContext(Dispatchers.IO) {
                 recents.list().firstOrNull { it.uri == uri.toString() } to (source == null || files.canWrite(source))
             }
-            doc.writable = writable
+            doc.writable = writable && !readOnly
+            doc.locked = readOnly
             loadLinks(eng, doc)
             doc.controller.nightMode = savedNightMode
             doc.viewer.switchMode(savedPageMode, savedSpread)
@@ -268,9 +269,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             }
             refreshRecents()
         } catch (e: MobileException.NeedsPassword) {
-            passwordRequest = PasswordRequest(uri, file, wrong = false)
+            passwordRequest = PasswordRequest(uri, file, wrong = false, readOnly = readOnly)
         } catch (e: MobileException.WrongPassword) {
-            passwordRequest = PasswordRequest(uri, file, wrong = true)
+            passwordRequest = PasswordRequest(uri, file, wrong = true, readOnly = readOnly)
         } catch (e: MobileException) {
             val problem = e.userMessage
             tell(problem)
@@ -438,6 +439,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * whether the changes reached the original; [quiet] leaves a failure's message to the caller.
      */
     suspend fun save(doc: OpenDocument, quiet: Boolean = false): Boolean {
+        if (doc.locked) return false
         val eng = engine ?: return false
         if (!doc.info.dirty && !doc.notWrittenBack) return true
         return try {
@@ -487,6 +489,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * gets the result; a refusal is told in a snackbar.
      */
     fun runTool(doc: OpenDocument, name: String, args: Map<String, Any?> = emptyMap(), onDone: (JSONObject) -> Unit = {}) {
+        if (doc.locked) return
         val eng = engine ?: return
         viewModelScope.launch {
             try {
@@ -524,6 +527,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Switch the viewer to [tool], unless the document forbids what it does. */
     fun enterTool(doc: OpenDocument, tool: ViewerTool) {
+        if (doc.locked && tool != ViewerTool.None) return
         val ctl = doc.controller
         if (ctl.tool == tool) {
             leaveTool(doc)
@@ -763,6 +767,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Export PDF (to Word, RTF, Excel, PowerPoint, or images of its pages). */
     fun openExport(doc: OpenDocument) {
+        if (doc.locked) return
         toolScreen = ToolScreen.Export(doc)
     }
 
@@ -1078,8 +1083,8 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
                 val out = File(dir, DocumentFiles.safeName(name).let { if (name.lowercase().endsWith(".pdf")) it else name.replace(Regex("[\\\\/:*?\"<>|]"), "_") })
                 eng.command { saveAttachment(doc.id, index.toUInt(), out.absolutePath) }
                 if (out.name.lowercase().endsWith(".pdf")) {
-                    open(Uri.fromFile(out))
-                } else {
+                    open(Uri.fromFile(out), readOnly = doc.locked)
+                } else if (!doc.locked) {
                     val uri = files.shareable(out, out.name)
                     val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*"
                     intents.trySend(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
@@ -1171,6 +1176,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Record a voice comment at [at], once the microphone is allowed. */
     fun startVoice(doc: OpenDocument, at: PagePoint) {
+        if (doc.locked) return
         val app = getApplication<Application>()
         if (app.cacheDir.usableSpace < 60L * 1024 * 1024) {
             tell(text(R.string.msg_voice_no_storage))
@@ -1263,8 +1269,9 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** The Pages screen is organizing (not just showing thumbnails). */
     var organizing by mutableStateOf(false)
 
-    fun openCompress(doc: OpenDocument) { toolScreen = ToolScreen.Compress(doc) }
+    fun openCompress(doc: OpenDocument) { if (!doc.locked) toolScreen = ToolScreen.Compress(doc) }
     fun openCombine(doc: OpenDocument?) {
+        if (doc?.locked == true) return
         // like the reference, the open document is the first file
         if (doc != null && combineFiles.isEmpty()) {
             val uri = doc.source ?: Uri.fromFile(doc.file)
@@ -1272,7 +1279,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         }
         toolScreen = ToolScreen.Combine(doc)
     }
-    fun openProtect(doc: OpenDocument) { toolScreen = ToolScreen.Protect(doc) }
+    fun openProtect(doc: OpenDocument) { if (!doc.locked) toolScreen = ToolScreen.Protect(doc) }
 
     /** Set or remove the open password: the file itself, or a copy it leaves the original alone for. */
     data class PasswordChoice(val doc: OpenDocument, val set: Boolean, val password: String? = null)
@@ -1280,22 +1287,24 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     var passwordChoice by mutableStateOf<PasswordChoice?>(null)
         private set
 
-    fun askPasswordChoice(doc: OpenDocument, set: Boolean, password: String? = null) { passwordChoice = PasswordChoice(doc, set, password) }
+    fun askPasswordChoice(doc: OpenDocument, set: Boolean, password: String? = null) { if (!doc.locked) passwordChoice = PasswordChoice(doc, set, password) }
 
     fun answerPasswordChoice(inPlace: Boolean) {
         val choice = passwordChoice ?: return
         passwordChoice = null
+        if (choice.doc.locked) return
         if (choice.set) protect(choice.doc, requireNotNull(choice.password), inPlace) else unprotect(choice.doc, inPlace = inPlace)
     }
 
     fun dismissPasswordChoice() { passwordChoice = null }
     /** Create PDF starts on its own page of sources (photos, files, a scan), as the reference's. */
     fun openCreate() { toolScreen = ToolScreen.Create }
-    fun openCrop(doc: OpenDocument) { toolScreen = ToolScreen.Crop(doc) }
+    fun openCrop(doc: OpenDocument) { if (!doc.locked) toolScreen = ToolScreen.Crop(doc) }
     fun startScan() { toolScreen = ToolScreen.Scan }
 
     /** Recognize text: make scanned pages searchable and selectable. */
     fun recognizeText(doc: OpenDocument) {
+        if (doc.locked) return
         val eng = engine ?: return
         viewModelScope.launch {
             busy = text(R.string.msg_busy_preparing_ocr)
@@ -1476,6 +1485,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Draw the box for a new digital signature on [doc], in Fill & Sign. */
     fun startCertPlacing(doc: OpenDocument) {
+        if (doc.locked) return
         if (!doc.info.readOnlyReason.isNullOrEmpty()) {
             tell(text(R.string.msg_sign_read_only))
             return
@@ -1493,11 +1503,13 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     fun signFieldWithId(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo) {
+        if (doc.locked) return
         openCertSign(io.github.artcraftandroid.pdfcraft.ui.viewer.CertTarget(doc, w.field, w.page.toInt(), null))
     }
 
     /** A drawn (Fill & Sign) signature in signature field [w], as a tap on it did before digital IDs. */
     fun drawSignatureInField(doc: OpenDocument, w: io.github.artcraftandroid.pdfcraft.core.WidgetInfo) {
+        if (doc.locked) return
         signaturePad = io.github.artcraftandroid.pdfcraft.ui.viewer.SignaturePad(false, doc, PagePoint(w.page.toInt(), (w.rect[0] + w.rect[2]) / 2f - 40f, (w.rect[1] + w.rect[3]) / 2f - 10f))
     }
 
@@ -1867,6 +1879,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * reference's picture menu leads to editing it); elsewhere, the page menu at that point.
      */
     fun longPressPage(doc: OpenDocument, at: PagePoint, screen: androidx.compose.ui.geometry.Offset) {
+        if (doc.locked) return
         val eng = engine ?: return
         viewModelScope.launch {
             val img = imageUnder(doc, at)
@@ -1918,12 +1931,14 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private var imageAt: PagePoint? = null
 
     fun pickEditImage(doc: OpenDocument) {
+        if (doc.locked) return
         imageFor = doc
         imagePicks.trySend(doc)
     }
 
     /** Add image at a tapped point (Edit PDF's Add image mode, or the page menu): first, from where. */
     fun addImageAt(doc: OpenDocument, at: PagePoint) {
+        if (doc.locked) return
         imageSource = doc to at
     }
 
@@ -1933,6 +1948,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun addImageFrom(camera: Boolean) {
         val (doc, at) = imageSource ?: return
         imageSource = null
+        if (doc.locked) return
         imageAt = at
         if (!camera) {
             pickEditImage(doc)
@@ -2011,6 +2027,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         val w = doc.widgets.firstOrNull { w ->
             w.page.toInt() == at.page && w.rect.size == 4 && at.x in w.rect[0]..w.rect[2] && at.y in w.rect[1]..w.rect[3]
         } ?: return false
+        if (doc.locked) return true
         if (w.readOnly) return true
         if (!doc.info.allowsFormFilling) {
             tell(text(R.string.msg_tool_blocked_security))
@@ -2058,6 +2075,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     fun fillField(doc: OpenDocument, field: String, value: Any) {
+        if (doc.locked) return
         val eng = engine ?: return
         viewModelScope.launch {
             try {
@@ -2188,6 +2206,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private var insertPhotosAt: Pair<OpenDocument, Int>? = null
 
     fun pickPhotosForPages(doc: OpenDocument, at: Int) {
+        if (doc.locked) return
         insertPhotosAt = doc to at
         pagePhotoPicks.trySend(Unit)
     }
@@ -2195,7 +2214,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     fun onPagePhotosPicked(uris: List<Uri>) {
         val (doc, at) = insertPhotosAt ?: return
         insertPhotosAt = null
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || doc.locked) return
         job(text(R.string.msg_busy_adding_pages)) { eng ->
             val files = withContext(Dispatchers.IO) { uris.map { copyIn(it) } }
             val out = tempFile("pdf")
@@ -2245,6 +2264,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     fun pickInsertFile(doc: OpenDocument, at: Int) {
+        if (doc.locked) return
         insertFileAt = doc to at
         pickFiles(FilePickKind.Insert)
     }
@@ -2290,6 +2310,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Compress PDF at [level] (0 high, 1 medium, 2 low compression). */
     fun compress(doc: OpenDocument, level: Int) = job(text(R.string.msg_busy_compressing)) { eng ->
+        if (doc.locked) return@job
         val s = PdfCompression.preset(level)
         val images = mapOf("downsample" to true, "ppi" to s.ppi, "above_ppi" to s.abovePpi, "compression" to "jpeg", "quality" to s.quality)
         val out = tempFile("pdf")
@@ -2309,6 +2330,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Make the document at most [target] bytes: the best result that fits is kept, or none. */
     fun compressTo(doc: OpenDocument, target: Long) = job(text(R.string.msg_busy_compressing)) { eng ->
+        if (doc.locked) return@job
         var smallest = Long.MAX_VALUE
         for (settings in PdfCompression.attempts()) {
             val out = tempFile("pdf")
@@ -2412,6 +2434,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Save an unencrypted copy of [doc], or with [inPlace] unlock the file itself. Its open
      *  password is tried first; a file that only a permissions password unlocks asks for that one. */
     fun unprotect(doc: OpenDocument, password: String? = doc.password, fromPrompt: Boolean = false, inPlace: Boolean = false) = job(text(R.string.msg_busy_removing_password)) { eng ->
+        if (doc.locked) return@job
         save(doc)
         unlockInPlace = inPlace
         val out = tempFile("pdf")
@@ -2465,6 +2488,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
      * second, temporary engine document, so the open one keeps its file and history.
      */
     fun protect(doc: OpenDocument, password: String, inPlace: Boolean = false, name: String? = null) = job(text(R.string.msg_busy_setting_password)) { eng ->
+        if (doc.locked) return@job
         save(doc)
         val out = tempFile("pdf")
         val copy = eng.tool("doc_open", mapOf("path" to doc.file.absolutePath, "password" to doc.password)).optLong("doc")
@@ -2508,6 +2532,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Export [doc] as a Word, RTF, Excel or PowerPoint document. */
     fun exportDocument(doc: OpenDocument, ext: String) = job(text(R.string.msg_busy_exporting_to, ext.uppercase())) { eng ->
+        if (doc.locked) return@job
         val out = tempFile(ext)
         eng.tool("doc_export_office", mapOf("doc" to doc.id, "path" to out.absolutePath))
         toolScreen = null
@@ -2530,6 +2555,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Export to images: remember the format, then pick the pages in the page grid (Save or Share there). */
     fun exportImages(doc: OpenDocument, ext: String) {
+        if (doc.locked) return
         appPrefs.edit().putString("imageFormat", ext).apply()
         toolScreen = null
         imageExport = ext
@@ -2539,6 +2565,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Pictures of [pages] (0-based) at 200 dpi, saved to Pictures/PdfCraft or handed to the share sheet. */
     fun writeImages(doc: OpenDocument, ext: String, pages: List<Int>, share: Boolean) = job(text(R.string.msg_busy_exporting_images)) { eng ->
+        if (doc.locked) return@job
         val mime = if (ext == "png") "image/png" else "image/jpeg"
         val made = mutableListOf<Pair<File, String>>()
         for ((n, i) in pages.withIndex()) {
@@ -2594,6 +2621,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     /** Pages [pages] (0-based) of [doc] as a new PDF in Downloads. */
     fun extractPages(doc: OpenDocument, pages: List<Int>) = job(text(R.string.msg_busy_extracting)) { eng ->
+        if (doc.locked) return@job
         val out = tempFile("pdf")
         eng.tool("page_extract", mapOf("doc" to doc.id, "pages" to pages.map { it + 1 }, "out" to out.absolutePath))
         deliver(out, "Pages from ${doc.title}.pdf")
@@ -2761,7 +2789,7 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
             scanPages.clear()
             scanName = ""
             toolScreen = null
-            if (target != null) {
+            if (target != null && !target.first.locked) {
                 runTool(target.first, "page_insert_file", mapOf("path" to out.absolutePath, "at" to target.second))
             } else {
                 val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(java.util.Date())

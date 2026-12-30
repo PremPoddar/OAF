@@ -44,10 +44,10 @@ data class OafSettings(
     /** Light or dark pages in the viewers, whatever the rest of the app uses; SYSTEM follows the app. */
     val viewerMode: Appearance.Mode = Appearance.Mode.SYSTEM,
     /** Keep the screen awake while a document is open. */
-    val keepScreenOn: Boolean = false,
+    val keepScreenOn: Boolean = true,
     val showHidden: Boolean = false,
     val grid: Boolean = true,
-    val foldersFirst: Boolean = true,
+    val foldersFirst: Boolean = false,
     /** Ask before moving to the bin. */
     val confirmDelete: Boolean = true,
     val recents: List<Recent> = emptyList(),

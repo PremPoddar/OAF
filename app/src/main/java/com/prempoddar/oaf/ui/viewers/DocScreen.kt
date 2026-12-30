@@ -242,7 +242,7 @@ fun DocScreen(source: DocSource, onBack: () -> Unit) {
     when (val s = state) {
         is DocState.Ready -> DocBodyScreen(source, s.loaded, s.position, onBack)
         else -> ViewerScaffold(title = source.name, subtitle = source.kind.label, chrome = rememberChrome(), autoHide = false, themeToggle = false, onBack = onBack) {
-            if (s is DocState.Failed) ViewerError(source.name, s.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+            if (s is DocState.Failed) ViewerError(source.name, s.reason, onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
     }
@@ -497,7 +497,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
             if (editing) {
                 IconButton(enabled = editor.canUndo, onClick = tap { act { undo() } }) { Icon(Icons.AutoMirrored.Rounded.Undo, "Undo") }
                 IconButton(enabled = editor.canRedo, onClick = tap { act { redo() } }) { Icon(Icons.AutoMirrored.Rounded.Redo, "Redo") }
-            } else {
+            } else if (!source.readOnly) {
                 IconButton(onClick = tap { editing = true; finding = false; chrome.show() }) { Icon(Icons.Rounded.Edit, "Edit") }
             }
             IconButton(enabled = dirty && !saving, onClick = tap { save() }) {
@@ -542,7 +542,7 @@ private fun DocBodyScreen(source: DocSource, loaded: LoadedDoc, savedPosition: I
                     DropdownMenuItem(text = { Text(if (loaded.native) "Save a copy" else "Save as Word document") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = tap { menu = false; saveAs.launch("$baseName.docx") })
                     DropdownMenuItem(text = { Text("Print or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.Print, null) }, onClick = tap { menu = false; Printing.printHtml(context, source.name, PrintHtml.document(source.name, editor.body, doc.styles, doc.numbering) { doc.bytes(it) }) })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = tap { menu = false; shareSource(context, source) })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },

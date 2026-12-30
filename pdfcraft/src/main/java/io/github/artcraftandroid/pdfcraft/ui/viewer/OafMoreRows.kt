@@ -25,6 +25,7 @@ import io.github.artcraftandroid.pdfcraft.ui.SheetRow
  */
 @Composable
 fun OafMoreRows(vm: AppViewModel, doc: OpenDocument, close: () -> Unit) {
+    if (doc.locked) return
     val context = LocalContext.current
 
     // Watermark

@@ -198,7 +198,7 @@ fun CommentListScreen(vm: AppViewModel, doc: OpenDocument) {
                                     reply = i > 0,
                                     lineAbove = i > 0,
                                     lineBelow = i < thread.size - 1,
-                                    replyLink = i == thread.size - 1,
+                                    replyLink = !doc.locked && i == thread.size - 1,
                                     lastOnPage = threadIndex == pageThreads.size - 1 && i == thread.size - 1,
                                     snippet = snippets["${cm.page}-${cm.index}"],
                                     onSnippet = { snippets["${cm.page}-${cm.index}"] = it },
@@ -209,7 +209,7 @@ fun CommentListScreen(vm: AppViewModel, doc: OpenDocument) {
                                         doc.viewer.goToPage(parent.page.toInt(), (y - 40f).coerceAtLeast(0f))
                                         vm.selectedComment = doc to parent
                                     },
-                                    onReply = { vm.replyPrompt = ReplyPrompt(doc, thread.first()) },
+                                    onReply = { if (!doc.locked) vm.replyPrompt = ReplyPrompt(doc, thread.first()) },
                                     onMenu = { menuFor = cm },
                                 )
                             }
@@ -228,13 +228,13 @@ fun CommentListScreen(vm: AppViewModel, doc: OpenDocument) {
                     vm.copyText(text)
                 })
             }
-            if (text != null && !cm.locked) {
+            if (text != null && !cm.locked && !doc.locked) {
                 SheetRow(LucideIcons.Pencil, stringResource(R.string.comments_edit), {
                     menuFor = null
                     vm.selectedComment = doc to cm
                 })
             }
-            if (!cm.locked) {
+            if (!cm.locked && !doc.locked) {
                 SheetRow(LucideIcons.Trash2, stringResource(R.string.common_delete), {
                     menuFor = null
                     vm.deleteComment(doc, cm)
@@ -290,9 +290,11 @@ internal fun CommentRow(
                     )
                     commentDateLabel(cm.modified, stringResource(R.string.common_today), stringResource(R.string.common_yesterday))?.let { Text(it, color = c.textTertiary, fontSize = 16.sp) }
                 }
-                Box {
-                    BarIcon(LucideIcons.EllipsisVertical, stringResource(R.string.comments_options), onMenu, size = 40.dp)
-                    menu()
+                if (!doc.locked || text != null) {
+                    Box {
+                        BarIcon(LucideIcons.EllipsisVertical, stringResource(R.string.comments_options), onMenu, size = 40.dp)
+                        menu()
+                    }
                 }
             }
             if (hasSnippet) {

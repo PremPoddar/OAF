@@ -53,7 +53,7 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
             vm.reportOpenError("This file is empty (0 B)")
             return@LaunchedEffect
         }
-        vm.open(ready.file?.let { android.net.Uri.fromFile(it) } ?: ready.uri)
+        vm.open(ready.file?.let { android.net.Uri.fromFile(it) } ?: ready.uri, readOnly = source.readOnly)
         val doc = snapshotFlow { vm.document }.first { it != null && it !== previous } ?: return@LaunchedEffect
         val page = savedPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
         if (doc.viewer.currentPage != page) {
@@ -80,7 +80,7 @@ fun PdfScreen(source: DocSource, onBack: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             ViewerError(
                 name = source.name, reason = error,
-                onOpenWith = { openElsewhere(activity, source) },
+                onOpenWith = if (source.readOnly) null else ({ openElsewhere(activity, source) }),
                 onBack = onBack,
             )
         }

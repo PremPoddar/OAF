@@ -189,7 +189,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
         title = source.name, subtitle = (loaded as? Loaded.Still)?.bitmap?.let { "${it.width} × ${it.height}" },
         chrome = chrome, themeToggle = false, onBack = onBack,
         actions = {
-            if (source.kind != FileKind.SVG) IconButton(onClick = tap(onEdit)) { Icon(Icons.Rounded.Edit, "Edit") }
+            if (source.kind != FileKind.SVG && !source.readOnly) IconButton(onClick = tap(onEdit)) { Icon(Icons.Rounded.Edit, "Edit") }
             IconButton(onClick = tap { rotation = (rotation + 90f) % 360f }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, "Rotate") }
             IconButton(onClick = tap { shareSource(context, source) }) { Icon(Icons.Rounded.Share, "Share") }
             Box {
@@ -205,7 +205,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                             if (bytes != null) Printing.printHtml(context, source.name, PrintHtml.image(source.name, bytes, source.mime ?: "image/*"))
                         }
                     })
-                    DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
+                    if (!source.readOnly) DropdownMenuItem(text = { Text("Open with") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) }, onClick = tap { menu = false; openElsewhere(context, source) })
                 }
             }
         },
@@ -241,7 +241,7 @@ private fun ImagePage(source: DocSource, chrome: com.prempoddar.oaf.ui.ChromeSta
                 null -> CircularProgressIndicator()
                 is Loaded.Still -> Image((sharp ?: l.bitmap).asImageBitmap(), source.name, contentScale = ContentScale.Fit, modifier = m)
                 is Loaded.Animated -> AndroidView({ ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, m, update = { it.setImageDrawable(l.drawable) })
-                is Loaded.Failed -> ViewerError(source.name, l.reason, onOpenWith = { openElsewhere(context, source) }, onBack = onBack)
+                is Loaded.Failed -> ViewerError(source.name, l.reason, onOpenWith = if (source.readOnly) null else ({ openElsewhere(context, source) }), onBack = onBack)
             }
         }
     }

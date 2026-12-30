@@ -55,6 +55,7 @@ object Developer {
     const val NAME = "Prem Poddar"
     const val GITHUB = "https://github.com/PremPoddar"
     const val WEBSITE = "https://prempoddar.is-a.dev"
+    const val APPS = "https://prempoddar.is-a.dev/apps/"
     const val EMAIL = "prempoddar@yandex.com"
 }
 
@@ -121,8 +122,8 @@ fun AboutScreen(
                     val repo = "${Developer.GITHUB}/$appName"
                     SettingsRow("Source code", repo.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Code, onClick = { open(repo) })
                     SettingsRow("Report a problem", "Tell us what went wrong on GitHub", androidx.compose.material.icons.Icons.Rounded.BugReport, onClick = { open("$repo/issues") })
-                    SettingsRow("More apps by ${Developer.NAME}", Developer.GITHUB.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Apps, onClick = { open(Developer.GITHUB) })
-                    SettingsRow("Website", Developer.WEBSITE.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(Developer.WEBSITE) })
+                    SettingsRow("More apps by ${Developer.NAME}", Developer.APPS.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Apps, onClick = { open(Developer.APPS) })
+                    SettingsRow("About Me", Developer.WEBSITE.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(Developer.WEBSITE) })
                     val appSite = "https://prempoddar.is-a.dev/$appName/"
                     SettingsRow("App website", appSite.removePrefix("https://"), androidx.compose.material.icons.Icons.Rounded.Language, onClick = { open(appSite) })
                     SettingsRow("Contact me", Developer.EMAIL, androidx.compose.material.icons.Icons.Rounded.Email, onClick = { open("mailto:${Developer.EMAIL}") })

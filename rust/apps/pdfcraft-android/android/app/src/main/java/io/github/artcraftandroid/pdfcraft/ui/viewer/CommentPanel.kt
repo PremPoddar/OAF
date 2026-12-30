@@ -91,7 +91,7 @@ fun CommentPanel(vm: AppViewModel, doc: OpenDocument, c: CommentInfo) {
         doc.viewer.goToPage(to.page.toInt(), (y - 80f).coerceAtLeast(0f))
         vm.selectedComment = doc to to
     }
-    val canEdit = !c.locked && doc.info.allowsAnnotation
+    val canEdit = !c.locked && doc.info.allowsAnnotation && !doc.locked
     val snippets = remember(doc.info.generation) { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>() }
     val scroll = rememberScrollState()
     var expanded by remember(c.page, c.index) { mutableStateOf(false) }
@@ -186,7 +186,7 @@ fun CommentPanel(vm: AppViewModel, doc: OpenDocument, c: CommentInfo) {
                                             onClick = { menuFor = null; vm.copyText(text) },
                                         )
                                     }
-                                    if (!cm.locked && doc.info.allowsAnnotation) {
+                                    if (!cm.locked && doc.info.allowsAnnotation && !doc.locked) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(if (text == null && i == 0) R.string.comments_add else R.string.comments_edit), color = colors.text) },
                                             leadingIcon = { Icon(LucideIcons.Pencil, null, tint = colors.icon) },

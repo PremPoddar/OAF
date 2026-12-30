@@ -24,6 +24,8 @@ class DocSource(
     val mime: String?,
     /** Set when OAF can reach the real file (its own browser, or file:// URIs). */
     val file: File?,
+    /** True for previews unpacked from an archive: they can be read and copied out, never changed. */
+    val readOnly: Boolean = false,
 ) {
     var kind: FileKind = FileKind.UNKNOWN
         private set
@@ -34,13 +36,17 @@ class DocSource(
 
     /** True when saving back to the same file is possible. */
     fun canWrite(context: Context): Boolean = when {
+        readOnly -> false
         file != null -> file.canWrite()
         uri.scheme == ContentResolver.SCHEME_CONTENT -> runCatching { context.contentResolver.openFileDescriptor(uri, "rw")?.close(); true }.getOrDefault(false)
         else -> false
     }
 
     /** Overwrites the original file. */
-    fun openOutput(context: Context): OutputStream = file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error("Can't save $name")
+    fun openOutput(context: Context): OutputStream {
+        if (readOnly) error("$name is read-only")
+        return file?.outputStream() ?: context.contentResolver.openOutputStream(uri, "wt") ?: error("Can't save $name")
+    }
 
     /** A real file to read from: the file itself, or a copy in the cache for content URIs. */
     fun local(context: Context): File {
@@ -86,7 +92,7 @@ class DocSource(
     }.getOrNull()
 
     companion object {
-        fun fromFile(f: File) = DocSource(Uri.fromFile(f), f.name, f.length(), null, f)
+        fun fromFile(f: File, readOnly: Boolean = false) = DocSource(Uri.fromFile(f), f.name, f.length(), null, f, readOnly)
 
         /**
          * A file handed over by another app. Its permission to read usually ends when that app
